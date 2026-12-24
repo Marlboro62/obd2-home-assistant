@@ -8,6 +8,28 @@ import java.io.File
 class CoreTest {
     private fun f(eq: String, vararg b: Int) = Formula.parse(eq).eval(b)
 
+    /** Ligne K : la voiture renvoie toutes ses mesures dans une seule réponse de près de 200 octets. */
+    @Test fun longueReponseSurLigneK() {
+        val bytes = IntArray(180) { (it * 37 + 11) % 256 }
+        var long = false
+        val car = object : Transport {
+            override fun open() = Unit
+            override fun close() = Unit
+            override fun exchange(command: String, timeoutMs: Long): String = when (command) {
+                "ATAL" -> { long = true; "OK" }
+                "ATI" -> "ELM327 v1.5"
+                "ATDPN" -> "A5"
+                "0100" -> "4100BE3EA813"
+                "2101" -> ("6101" + bytes.joinToString("") { "%02X".format(it) }).let { if (long) it else it.take(14) }
+                else -> "OK"
+            } + "\r\r"
+        }
+        val elm = ElmClient(car).apply { start() }
+        assertFalse(elm.isCan)
+        assertArrayEquals(bytes, elm.read("2101"))
+        assertEquals(bytes[175] * 4 - 33.0, Formula.parse("FT*4-33").eval(elm.read("2101")!!)!!, 1e-9)
+    }
+
     @Test fun formules() {
         assertEquals(182254.0, f("A*65536+B*256+C", 0x02, 0xC7, 0xEE)!!, 0.0)
         assertEquals(79.0, f("((A*256+B)-2730)/10", 0x0D, 0xC0)!!, 0.0)

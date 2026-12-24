@@ -26,7 +26,7 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
     fun start(wanted: String = "0", lastWorking: String = "", setup: List<String> = emptyList(), altHeader: Boolean = false): String {
         current = null
         send("ATZ", 6000)
-        for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1")) send(c)
+        for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATAL")) send(c) // ATAL : sans lui, une ligne K coupe les réponses à 7 octets
         val version = send("ATI").firstOrNull() ?: throw java.io.IOException("Cet appareil ne répond pas comme un adaptateur OBD2")
         for (c in setup) send(c)
         val attempts = if (wanted == "F") listOf(lastWorking, "0").filter { it.isNotEmpty() }.distinct()
@@ -117,7 +117,7 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
     private companion object {
         /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur et lectures. Ni effacement ni écriture. */
         val ALLOWED = Regex(
-            "^(AT(Z|I|E0|L0|S0|H0|AT1|SP[0-9A-C]|PC|DPN|RV|AR|SH([0-9A-F]{3}|[0-9A-F]{6})|CP[0-9A-F]{2}|CRA([0-9A-F]{3})?" +
+            "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|AR|SH([0-9A-F]{3}|[0-9A-F]{6})|CP[0-9A-F]{2}|CRA([0-9A-F]{3})?" +
                 "|FCSH[0-9A-F]{3}|FCSD300000|FCSM[01])|01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|10[0-9A-F]{2})$"
         )
     }
