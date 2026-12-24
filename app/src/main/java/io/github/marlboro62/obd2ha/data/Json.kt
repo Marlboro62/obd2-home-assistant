@@ -86,14 +86,18 @@ object Json {
     private fun profile(p: Profile) = JSONObject()
         .put("type", p.type).put("fuel", p.fuel.name).put("boost", p.boostBar).put("drag", p.drag).put("volumetric", p.volumetric)
         .put("fuelFactor", p.fuelFactor).put("speedFactor", p.speedFactor).put("totalKm", p.totalKm).put("fuelKm", p.fuelKm).put("fuelL", p.fuelL)
+        .put("fuel2", p.fuel2.name).putOpt("price2", p.price2).put("share2", p.share2).put("station", p.station)
         .putOpt("engine", p.engineL).putOpt("weight", p.weightKg).putOpt("tank", p.tankL).putOpt("level", p.level).putOpt("price", p.pricePerL).putOpt("maxRpm", p.maxRpm)
+
+    // « PETROL » : nom de l'essence dans la 0.2.5
+    private fun fuel(name: String) = if (name == "PETROL") Fuel.SP95 else runCatching { Fuel.valueOf(name) }.getOrDefault(Fuel.UNKNOWN)
 
     private fun profile(o: JSONObject): Profile {
         fun n(key: String) = o.optDouble(key).takeIf { it.isFinite() }
         val d = Profile()
         return Profile(
             type = o.optString("type"), engineL = n("engine"), weightKg = n("weight"),
-            fuel = runCatching { Fuel.valueOf(o.optString("fuel")) }.getOrDefault(Fuel.UNKNOWN),
+            fuel = fuel(o.optString("fuel")), fuel2 = fuel(o.optString("fuel2")), price2 = n("price2"), share2 = n("share2") ?: 0.0, station = o.optString("station"),
             tankL = n("tank"), level = n("level"), pricePerL = n("price"), maxRpm = n("maxRpm"),
             boostBar = n("boost") ?: d.boostBar, drag = n("drag") ?: d.drag, volumetric = n("volumetric") ?: d.volumetric,
             fuelFactor = n("fuelFactor") ?: 1.0, speedFactor = n("speedFactor") ?: 1.0,

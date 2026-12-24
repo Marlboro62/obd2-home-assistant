@@ -6,13 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.service.Live
@@ -25,7 +25,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as App
         setContent {
-            val config by app.store.config.collectAsStateWithLifecycle()
+            // Le thème choisi se voit avant d'être enregistré
+            val config by app.draft.config.collectAsStateWithLifecycle()
             AppTheme(config.theme, config.accent) { Root(app) }
         }
     }
@@ -41,7 +42,11 @@ private fun Root(app: App) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
-    val vehicle = config.vehicles.find { it.id == editing }
+    val draft by app.draft.config.collectAsStateWithLifecycle()
+    val dirty by app.draft.dirty.collectAsStateWithLifecycle()
+    val revision by app.draft.revision.collectAsStateWithLifecycle()
+    var quitting by rememberSaveable { mutableStateOf(false) }
+    val vehicle = draft.vehicles.find { it.id == editing }
 
     val window = (androidx.activity.compose.LocalActivity.current)?.window
     LaunchedEffect(status.running, config.keepScreenOn, tab) {
@@ -52,6 +57,17 @@ private fun Root(app: App) {
         when { tab == 1 && vehicle != null -> editing = null; tab == 2 && page != null -> page = null; else -> tab = 0 }
     }
     val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    fun quit() {
+        quitting = false
+        if (status.running) ObdService.stop(context)
+        activity?.finishAndRemoveTask()
+    }
+    if (quitting) AlertDialog({ quitting = false }, {
+        TextButton({ app.draft.commit(); quit() }) { Text("Enregistrer et quitter") }
+    }, title = { Text("Modifications non enregistrées") }, text = { Text("Veux-tu les garder avant de quitter ?") }, dismissButton = {
+        TextButton({ app.draft.discard(); quit() }) { Text("Quitter sans enregistrer") }
+    })
     var autoDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         app.register()
@@ -68,22 +84,32 @@ private fun Root(app: App) {
                     if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
                     if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }
                 },
+                actions = { if (vehicle == null && page == null || tab == 0) TextButton({ if (dirty) quitting = true else quit() }) { Text("Quitter") } },
             )
         },
         bottomBar = {
+            Column {
+            if (dirty) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Non enregistré", Modifier.weight(1f))
+                    TextButton({ app.draft.discard() }) { Text("Annuler") }
+                    Button({ app.draft.commit() }) { Text("Enregistrer") }
+                }
+            }
             NavigationBar {
                 TABS.forEachIndexed { i, t ->
                     NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(t) })
                 }
+            }
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when {
                 tab == 0 -> LiveScreen(app.store, config, status, { tab = it }) { editing = it; tab = 1 }
-                tab == 1 && vehicle != null -> VehicleScreen(app.store, vehicle, status.running, close = { editing = null })
-                tab == 1 -> VehiclesScreen(app.store, config) { editing = it }
-                else -> SettingsScreen(app.store, config, status.running, page) { page = it }
+                tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, close = { editing = null }) }
+                tab == 1 -> VehiclesScreen(app.draft, draft) { editing = it }
+                else -> key(revision) { SettingsScreen(app.draft, draft, status.running, page) { page = it } }
             }
         }
     }

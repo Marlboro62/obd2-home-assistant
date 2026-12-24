@@ -38,7 +38,7 @@ class TripComputer(private val readings: Readings) {
         put(TRIP_KM, if (speed != null || km > 0) km else null)
         put(TRIP_L, litres.takeIf { measured })
         put(TRIP_AVG, if (measured && litresKm >= 0.5) litres / litresKm * 100 else null)
-        put(TRIP_COST, p.pricePerL?.let { litres * it }?.takeIf { measured })
+        put(TRIP_COST, p.price?.let { litres * it }?.takeIf { measured })
         put(TOTAL_KM, if (speed != null || km > 0) p.totalKm + dueKm else null)
 
         val level = level(p, now)
@@ -79,10 +79,10 @@ class TripComputer(private val readings: Readings) {
         if (p.fuel == Fuel.DIESEL) {
             // Beaucoup de diesels répondent 1 sans mesurer : ce serait une consommation inventée
             if (lambda == null || lambda <= 1.05) return null
-            return air * 3600 / (p.fuel.afr * lambda * p.fuel.density) * p.fuelFactor
+            return air * 3600 / (p.airPerL * lambda) * p.fuelFactor
         }
         val trim = 1 + ((read("k6", now) ?: 0.0) + (read("k7", now, 120_000) ?: 0.0)) / 100
-        return air * 3600 / (p.fuel.afr * (lambda?.takeIf { it in 0.5..1.9 } ?: 1.0) * p.fuel.density) * trim * p.fuelFactor
+        return air * 3600 / (p.airPerL * (lambda?.takeIf { it in 0.5..1.9 } ?: 1.0)) * trim * p.fuelFactor
     }
 
     /** Couple (Nm) et puissance (ch) : du calculateur s'il les donne, sinon estimés par l'accélération sur route plate. */
@@ -132,7 +132,7 @@ class TripComputer(private val readings: Readings) {
         /** Calculs possibles avec ce que la voiture donne et ce qui est renseigné, pour ne pas afficher de cases vides. */
         fun available(v: Vehicle, read: Set<String>): List<Pid> {
             val p = v.profile
-            val petrol = p.fuel in setOf(Fuel.PETROL, Fuel.E85, Fuel.LPG)
+            val petrol = p.fuel != Fuel.UNKNOWN && p.fuel != Fuel.DIESEL
             val flow = "k5e" in read || "kc" in read && (
                 petrol && ("k10" in read || p.engineL != null && "kb" in read && "kf" in read) || p.fuel == Fuel.DIESEL && "k10" in read && "k44" in read)
             val speed = "kd" in read
@@ -142,7 +142,7 @@ class TripComputer(private val readings: Readings) {
                 if (flow) add(FLOW)
                 if (flow && speed) add(TRIP_AVG)
                 if (speed) add(TRIP_KM)
-                if (flow) { add(TRIP_L); if (p.pricePerL != null) add(TRIP_COST) }
+                if (flow) { add(TRIP_L); if (p.price != null) add(TRIP_COST) }
                 if (left) add(LEFT)
                 if (left && flow && speed) add(RANGE)
                 if (speed) add(TOTAL_KM)

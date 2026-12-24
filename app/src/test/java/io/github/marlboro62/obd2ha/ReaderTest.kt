@@ -177,21 +177,21 @@ class ReaderTest {
     }
 
     @Test fun consommationCoutAutonomie() {
-        val p = Profile(fuel = Fuel.PETROL, tankL = 50.0, level = 50.0, pricePerL = 2.0)
+        val p = Profile(fuel = Fuel.SP95, tankL = 50.0, level = 50.0, pricePerL = 2.0)
         val car = Car(p)
-        // 15 g/s d'air : 15*3600/(14,7*745) = 4,931 L/h, à 60 km/h pendant 10 min
+        // 15 g/s d'air : 15*3600/(14,4*745) = 5,0336 L/h, à 60 km/h pendant 10 min
         car.drive(601) { listOf("kd" to 60.0, "kc" to 2000.0, "k10" to 15.0) }
-        assertEquals(4.931, car.value(TripComputer.FLOW)!!, 0.001)
-        assertEquals(8.218, car.value(TripComputer.INSTANT)!!, 0.001)
+        assertEquals(5.0336, car.value(TripComputer.FLOW)!!, 0.001)
+        assertEquals(8.3893, car.value(TripComputer.INSTANT)!!, 0.001)
         assertEquals(10.0, car.value(TripComputer.TRIP_KM)!!, 0.001)
-        assertEquals(0.8218, car.value(TripComputer.TRIP_L)!!, 0.001)
-        assertEquals(8.218, car.value(TripComputer.TRIP_AVG)!!, 0.001)
-        assertEquals(1.6436, car.value(TripComputer.TRIP_COST)!!, 0.001)
-        assertEquals(24.178, car.value(TripComputer.LEFT)!!, 0.001)
-        assertEquals(24.178 / 0.08218, car.value(TripComputer.RANGE)!!, 0.1)
+        assertEquals(0.83893, car.value(TripComputer.TRIP_L)!!, 0.001)
+        assertEquals(8.3893, car.value(TripComputer.TRIP_AVG)!!, 0.001)
+        assertEquals(1.67786, car.value(TripComputer.TRIP_COST)!!, 0.001)
+        assertEquals(24.16107, car.value(TripComputer.LEFT)!!, 0.001)
+        assertEquals(24.16107 / 0.083893, car.value(TripComputer.RANGE)!!, 0.1)
         // Compteurs gardés une seule fois
         val saved = car.trip.flush(p, car.now)
-        assertEquals(10.0, saved.totalKm, 0.001); assertEquals(48.356, saved.level!!, 0.001)
+        assertEquals(10.0, saved.totalKm, 0.001); assertEquals(48.3221, saved.level!!, 0.001)
         assertEquals(saved, car.trip.flush(saved, car.now))
         // Arrêt : pas de L/100 km ; trou d'une heure : rien n'est inventé
         car.now += 3_600_000; car.drive(1, saved) { listOf("kd" to 0.0, "kc" to 800.0, "k10" to 3.0) }
@@ -204,11 +204,11 @@ class ReaderTest {
 
     @Test fun consommationSansDebitmetre() {
         val v = listOf("kd" to 50.0, "kc" to 2400.0, "kb" to 50.0, "kf" to 25.0)
-        val car = Car(Profile(fuel = Fuel.PETROL, engineL = 2.3, volumetric = 100.0)).apply { drive(2) { v } }
+        val car = Car(Profile(fuel = Fuel.SP95, engineL = 2.3, volumetric = 100.0)).apply { drive(2) { v } }
         // 50*2,3*20/(0,287*298,15) = 26,88 g/s
-        assertEquals(26.879 * 3600 / (14.7 * 745), car.value(TripComputer.FLOW)!!, 0.01)
+        assertEquals(26.879 * 3600 / (14.4 * 745), car.value(TripComputer.FLOW)!!, 0.01)
         assertEquals(-0.513, car.value(TripComputer.BOOST)!!, 0.001)
-        for (p in listOf(Profile(), Profile(fuel = Fuel.PETROL), Profile(fuel = Fuel.DIESEL, engineL = 2.0)))
+        for (p in listOf(Profile(), Profile(fuel = Fuel.SP95), Profile(fuel = Fuel.DIESEL, engineL = 2.0)))
             assertNull(Car(p).apply { drive(2) { v } }.value(TripComputer.FLOW))
         assertNull("diesel à richesse fictive", Car(Profile(fuel = Fuel.DIESEL)).apply { drive(2) { v + ("k10" to 20.0) + ("k44" to 1.0) } }.value(TripComputer.FLOW))
         assertEquals(5.5, Car(Profile(fuel = Fuel.DIESEL, fuelFactor = 1.1)).apply { drive(2) { v + ("k5e" to 5.0) } }.value(TripComputer.FLOW)!!, 1e-9)
@@ -244,10 +244,41 @@ class ReaderTest {
         assertEquals(66.0, readings.get("kd")!!.value, 1e-9)
         val read = reader.groups.flatMap { g -> g.pids.map { it.key } }.toSet()
         assertEquals(listOf(TripComputer.TRIP_KM, TripComputer.TOTAL_KM, TripComputer.BOOST), TripComputer.available(v, read))
-        val full = v.copy(profile = Profile(fuel = Fuel.PETROL, tankL = 50.0, weightKg = 1500.0, pricePerL = 2.0))
+        val full = v.copy(profile = Profile(fuel = Fuel.SP95, tankL = 50.0, weightKg = 1500.0, pricePerL = 2.0))
         assertEquals(TripComputer.ALL.toSet(), TripComputer.available(full, read).toSet())
         assertTrue(TripComputer.ALL.all { Regex("^k[0-9a-z_]{1,60}$").matches(it.key) })
         val names = Payload("x").names(listOf(PidGroup(TripComputer.available(full, read))) + reader.groups)
         assertTrue("name.kcalc_conso" to "Consommation instantanée" in names)
+    }
+
+    @Test fun deuxCarburants() {
+        val p = Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95, tankL = 50.0, level = 20.0, pricePerL = 0.8, price2 = 1.8)
+        assertEquals(0.8, p.price!!, 1e-9)
+        // 10 L d'E85 en place, 30 L de SP95 ajoutés : 75 % de SP95
+        val full = p.refuel(30.0, true)!!
+        assertEquals(80.0, full.level!!, 1e-9); assertEquals(75.0, full.share2, 1e-9); assertEquals(1.55, full.price!!, 1e-9)
+        assertEquals(0.25 * 9.8 * 785 + 0.75 * 14.4 * 745, full.airPerL, 1e-6)
+        assertEquals(37.5, full.copy(level = 40.0).refuel(20.0, false)!!.share2, 1e-9)
+        assertNull(p.copy(level = null).refuel(30.0, true)); assertNull(p.copy(price2 = null, share2 = 10.0).price)
+        // L'E85 demande moins d'air par litre : on en consomme plus
+        fun flow(x: Profile) = Car(x).apply { drive(2) { listOf("kc" to 2000.0, "k10" to 15.0) } }.value(TripComputer.FLOW)!!
+        assertTrue(flow(p) > flow(full) && flow(full) > flow(p.copy(share2 = 100.0)))
+    }
+
+    @Test fun stationsLues() {
+        val json = """{"total_count":3,"results":[
+            {"id":2,"adresse":"Rue B","ville":"Beauvais","geom":{"lon":2.10,"lat":49.43},"e85_prix":0.799,"e85_maj":"2026-12-24T00:01:00+00:00","sp95_prix":null,"sp95_maj":null},
+            {"id":60510001,"adresse":"Rue A","ville":"Bresles","geom":{"lon":2.25,"lat":49.41},"e85_prix":0.789,"e85_maj":"2026-12-23T00:01:00+00:00","sp95_prix":1.85,"sp95_maj":"2026-12-22T00:01:00+00:00"},
+            {"id":3,"adresse":"Rue C","ville":null,"geom":{"lon":2.2,"lat":49.4},"e85_prix":null,"sp95_prix":null}]}"""
+        val s = Stations.parse(json, 49.41, 2.24, setOf(Fuel.E85, Fuel.SP95))
+        assertEquals(listOf("60510001", "2"), s.map { it.id }); assertEquals(0.72, s[0].km, 0.02)
+        assertEquals(mapOf(Fuel.E85 to Price(0.789, "2026-12-23"), Fuel.SP95 to Price(1.85, "2026-12-22")), s[0].prices)
+        assertEquals("Rue A, Bresles", s[0].address); assertEquals(setOf(Fuel.E85), s[1].prices.keys)
+        assertThrows(java.io.IOException::class.java) { Stations.parse("<html>", 0.0, 0.0, setOf(Fuel.E85)) }
+        assertEquals("ESSO L'ETOILE (Esso Express)", Stations.nameIn("<h3 class=\"x\">ESSO L&#039;ETOILE</h3><strong>Esso Express</strong>"))
+        assertEquals("INTERMARCHE BRESLES", Stations.nameIn("<h3>INTERMARCHE BRESLES</h3><strong>Intermarché</strong>".replace("Intermarché", "Intermarche")))
+        assertNull(Stations.nameIn("<p>rien</p>"))
+        val q = URLDecoder.decode(Stations("http://x/r").query(49.412345, 2.256789, setOf(Fuel.E85)), "UTF-8")
+        assertTrue(q, "POINT(2.257 49.412)" in q && "49.4123" !in q && "e85_prix is not null" in q)
     }
 }

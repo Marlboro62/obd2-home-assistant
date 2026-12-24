@@ -23,7 +23,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     private var car = ""
 
     /** Crée la voiture dans Home Assistant si elle n'y est pas, et y reporte ses noms et ses retraits, sans attendre de mesure. */
-    fun register(v: Vehicle): Registration = when (val r = send(Payload.sync(v))) {
+    fun register(v: Vehicle): Registration = when (val r = sendPatiently(Payload.sync(v))) {
         is Result.Failed -> Registration(null, r.reason)
         Result.UnknownWebhook -> Registration(null, UNKNOWN)
         Result.Ok -> {
@@ -34,6 +34,17 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
                 else -> "À jour dans Home Assistant"
             }, removed)
         }
+    }
+
+    /** Pour un envoi unique : une brève coupure du réseau ne le fait pas échouer. Les envois en boucle, eux, reprennent d'eux-mêmes. */
+    fun sendPatiently(form: List<Pair<String, String>>): Result {
+        var r = send(form)
+        for (pause in listOf(500L, 1_500L, 3_000L)) {
+            if ((r as? Result.Failed)?.reason != UNREACHABLE) break
+            Thread.sleep(pause)
+            r = send(form)
+        }
+        return r
     }
 
     fun send(form: List<Pair<String, String>>): Result {
@@ -87,13 +98,14 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
         } catch (e: javax.net.ssl.SSLException) {
             Result.Failed("Certificat HTTPS refusé")
         } catch (e: IOException) {
-            Result.Failed("Connexion impossible")
+            Result.Failed(UNREACHABLE)
         } finally {
             c?.disconnect()
         }
     }
 
     companion object {
+        const val UNREACHABLE = "Connexion impossible"
         const val UNKNOWN = "Adresse inconnue de Home Assistant : recopie-la depuis l'intégration OBD2HA"
         private const val PREFIX = "OBD2HA "
 

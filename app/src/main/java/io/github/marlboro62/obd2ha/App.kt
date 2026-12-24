@@ -3,6 +3,8 @@ package io.github.marlboro62.obd2ha
 import android.app.Application
 import io.github.marlboro62.obd2ha.core.HaSender
 import io.github.marlboro62.obd2ha.core.Payload
+import io.github.marlboro62.obd2ha.core.Stations
+import io.github.marlboro62.obd2ha.data.Draft
 import io.github.marlboro62.obd2ha.data.Store
 import io.github.marlboro62.obd2ha.service.Live
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +20,11 @@ class App : Application() {
     lateinit var store: Store
         private set
 
+    /** Ce que montrent les écrans Voitures et Réglages, jusqu'à « Enregistrer ». */
+    lateinit var draft: Draft
+        private set
+    var stations = Stations()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
 
@@ -27,6 +34,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
+        draft = Draft(store).apply { onCommit = ::register }
     }
 
     /** Crée dans Home Assistant les voitures qui n'y sont pas, et y reporte les PID renommés ou supprimés. */

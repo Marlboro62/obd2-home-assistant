@@ -30,11 +30,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.data.Config
-import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.data.ConfigStore
 import java.util.UUID
 
 @Composable
-fun VehiclesScreen(store: Store, config: Config, open: (String) -> Unit) = LazyColumn(
+fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) = LazyColumn(
     Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     items(config.vehicles, key = { it.id }) { v ->
@@ -59,11 +59,10 @@ fun VehiclesScreen(store: Store, config: Config, open: (String) -> Unit) = LazyC
 enum class Part { ALL, ADAPTER, PIDS }
 
 @Composable
-fun VehicleScreen(store: Store, v: Vehicle, running: Boolean, part: Part = Part.ALL, close: () -> Unit = {}) {
+fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part = Part.ALL, close: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as App
-    // En quittant la fiche : la voiture existe aussitôt dans Home Assistant, sans attendre l'adaptateur
-    DisposableEffect(v.id) { onDispose { if (part != Part.ADAPTER) app.register() } }
+    val saved = !app.draft.dirty.collectAsStateWithLifecycle().value
     var dialog by rememberSaveable { mutableStateOf("") }
     var pidIndex by rememberSaveable { mutableIntStateOf(-1) }
     var message by remember { mutableStateOf("") }
@@ -126,7 +125,7 @@ fun VehicleScreen(store: Store, v: Vehicle, running: Boolean, part: Part = Part.
                     if (v.haName.isNotEmpty()) Text("Dans Home Assistant : ${v.haName}", color = io.github.marlboro62.obd2ha.service.Light.OK.color())
                     else {
                         answers[v.id]?.let { Hint(it) }
-                        OutlinedButton({ app.register() }) { Text("Créer dans Home Assistant") }
+                        OutlinedButton({ store.commit() }) { Text(if (saved) "Créer dans Home Assistant" else "Enregistrer et créer dans Home Assistant") }
                     }
                 }
                 if (part == Part.ALL) ProfileSection(store, v)
@@ -144,7 +143,7 @@ fun VehicleScreen(store: Store, v: Vehicle, running: Boolean, part: Part = Part.
                 OutlinedButton({ dialog = "standard" }) { Text("Choisir les mesures") }
                 Section("PID constructeur (${v.pids.size})")
                 Hint("Ils ne concernent que cette voiture. À l'import, tu choisis ceux à garder.")
-                if (v.removed.isNotEmpty()) Hint(app.registrations.collectAsStateWithLifecycle().value[v.id]?.takeIf { it.startsWith("Mets à jour") } ?: "${v.removed.size} capteur(s) à retirer de Home Assistant en quittant cette page.")
+                if (v.removed.isNotEmpty()) Hint(app.registrations.collectAsStateWithLifecycle().value[v.id]?.takeIf { it.startsWith("Mets à jour") } ?: "${v.removed.size} capteur(s) à retirer de Home Assistant après « Enregistrer ».")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ pick.launch(arrayOf("*/*")) }) { Text("Importer un CSV") }
                     OutlinedButton({ dialog = "lists" }) { Text("Listes fournies") }

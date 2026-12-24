@@ -33,7 +33,7 @@ import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.BuildConfig
 import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.data.Config
-import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.data.ConfigStore
 import io.github.marlboro62.obd2ha.service.Light
 import io.github.marlboro62.obd2ha.service.Live
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +56,7 @@ enum class Page(val title: String, val hint: String) {
 }
 
 @Composable
-fun SettingsScreen(store: Store, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
+fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
     when (page) {
         null -> LazyColumn(Modifier.fillMaxSize()) {
             items(Page.entries) { p ->
@@ -113,7 +113,7 @@ private fun <T> Choice(options: List<Pair<T, String>>, current: T, choose: (T) -
 
 /** Réglages propres à une voiture : on choisit laquelle s'il y en a plusieurs. */
 @Composable
-private fun ForVehicle(store: Store, config: Config, running: Boolean, part: Part) {
+private fun ForVehicle(store: ConfigStore, config: Config, running: Boolean, part: Part) {
     var id by rememberSaveable { mutableStateOf(config.selected) }
     val v = config.vehicles.find { it.id == id } ?: config.vehicles.firstOrNull()
     if (v == null) { Box(Modifier.padding(16.dp)) { Hint("Ajoute d'abord une voiture dans l'onglet Voitures.") }; return }
@@ -129,8 +129,9 @@ fun scanOptions(): ScanOptions = ScanOptions().setDesiredBarcodeFormats(ScanOpti
     .addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
 
 @Composable
-private fun Upload(store: Store, config: Config) {
+private fun Upload(store: ConfigStore, config: Config) {
     val context = LocalContext.current
+    val app = context.applicationContext as App
     val scope = rememberCoroutineScope()
     var url by rememberSaveable { mutableStateOf(config.url) }
     var visible by remember { mutableStateOf(false) }
@@ -145,13 +146,13 @@ private fun Upload(store: Store, config: Config) {
         testing = true; result = null
         val tested = url
         scope.launch {
-            val r = withContext(Dispatchers.IO) { HaSender(tested).send(emptyList()) }
+            val r = withContext(Dispatchers.IO) { HaSender(tested).sendPatiently(emptyList()) }
             result = when (r) {
                 HaSender.Result.Ok -> true to "Home Assistant répond et accepte cette application."
                 HaSender.Result.UnknownWebhook -> false to HaSender.UNKNOWN + ". Si tu viens de scanner le QR code, valide d'abord la fenêtre dans Home Assistant."
                 is HaSender.Result.Failed -> false to r.reason
             }
-            if (r == HaSender.Result.Ok) (context.applicationContext as App).register()
+            if (r == HaSender.Result.Ok && tested == app.store.config.value.url) app.register()
             testing = false
         }
     }
@@ -161,7 +162,7 @@ private fun Upload(store: Store, config: Config) {
             text == null -> if (r.originalIntent?.hasExtra("MISSING_CAMERA_PERMISSION") == true) result = false to "Autorise l'appareil photo pour scanner le QR code."
             // Un autre QR code ne remplace jamais l'adresse déjà enregistrée
             HaSender.problem(text) != null -> result = false to "Ce QR code n'est pas celui de l'intégration OBD2HA."
-            else -> { change(text); test() }
+            else -> { change(text); store.commit(); test() }
         }
     }
 
@@ -195,7 +196,7 @@ private fun Upload(store: Store, config: Config) {
 }
 
 @Composable
-private fun Trips(store: Store) {
+private fun Trips(store: ConfigStore) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val files = remember(refresh) { store.trips.listFiles().orEmpty().filter { it.extension == "csv" }.sortedByDescending { it.lastModified() } }
@@ -221,7 +222,7 @@ private fun Trips(store: Store) {
 }
 
 @Composable
-private fun Alarms(store: Store, config: Config) {
+private fun Alarms(store: ConfigStore, config: Config) {
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     editing?.let { id -> AlarmDialog(config, config.alarms.find { it.id == id }, { editing = null }, { a ->
         store.update { c -> c.copy(alarms = if (c.alarms.any { it.id == a.id }) c.alarms.map { if (it.id == a.id) a else it } else c.alarms + a) }; editing = null

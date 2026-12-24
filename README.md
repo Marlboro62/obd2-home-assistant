@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.5, première version d'essai.
+> Version 0.2.6, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -48,6 +48,7 @@ Exportez vos PID personnalisés depuis Torque et importez ce fichier dans la fic
 
 Dans la fiche de chaque voiture : type, carburant, cylindrée, poids, réservoir, prix du carburant, distance cumulée, et des réglages avancés. L'application en déduit la consommation, le coût du trajet, l'autonomie, la pression de turbo, la puissance et le couple, selon ce que la voiture donne.
 
+- Deux carburants possibles, par exemple E85 et SP95 : le mélange du réservoir est pris en compte. **Prix des stations proches** relève les prix officiels autour du téléphone (France).
 - Sans débit de carburant fourni par la voiture, la consommation est une estimation : comparez-la à un plein et corrigez-la avec l'ajustement. Sur un diesel, elle n'est calculée que si la voiture donne le débit ou une richesse mesurée.
 - Sans couple fourni par la voiture, la puissance est estimée d'après l'accélération, sur route plate.
 

@@ -85,6 +85,74 @@ class AppTest {
         while (!ok()) { if (System.currentTimeMillis() > end) fail("$what — ${Live.status.value.copy(groups = emptyList())}\n${Live.journal.value.takeLast(15).joinToString("\n")}"); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50) }
     }
 
+    private fun enregistrer() { ui.onNodeWithText("Enregistrer").performClick(); ui.waitForIdle() }
+
+    /** Rien n'est appliqué avant Enregistrer, et le service peut écrire pendant la saisie. */
+    @Test fun brouillon() {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes", profile = Profile(tankL = 53.0))), alarms = emptyList()) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Mercedes").performClick()
+        ui.onNodeWithText("Enregistrer").assertDoesNotExist()
+        ui.onNodeWithText("Nom du véhicule").performTextReplacement("SLK")
+        fun car() = app.store.config.value.vehicles.single()
+        assertEquals("Mercedes", car().name)
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(lastProtocol = "6", profile = it.profile.copy(totalKm = 12.5)) }) }
+        ui.onNodeWithText("Non enregistré").assertIsDisplayed()
+        shot("16_brouillon")
+        ui.onNodeWithText("Annuler").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Nom du véhicule").assertTextContains("Mercedes")
+        ui.onNodeWithText("Enregistrer").assertDoesNotExist()
+        ui.onNodeWithText("Nom du véhicule").performTextReplacement("SLK")
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(profile = it.profile.copy(totalKm = 20.0)) }) }
+        enregistrer()
+        assertEquals("SLK" to "6", car().name to car().lastProtocol)
+        assertEquals(Profile(tankL = 53.0, totalKm = 20.0), car().profile)
+        assertFalse(app.draft.dirty.value)
+        // Voiture ajoutée puis annulée : rien ne reste ; supprimée : immédiat, même avec une saisie en cours
+        app.draft.save(Vehicle("n", "Nouvelle")); app.store.update { it.copy(gps = false) }
+        assertEquals(listOf("SLK", "Nouvelle"), app.draft.config.value.vehicles.map { it.name }); assertFalse(app.draft.config.value.gps)
+        app.draft.delete("m"); assertEquals(0, app.store.config.value.vehicles.size)
+        assertEquals(listOf("Nouvelle"), app.draft.config.value.vehicles.map { it.name })
+        app.draft.discard(); assertEquals(app.store.config.value, app.draft.config.value)
+    }
+
+    @Test fun quitter() {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes"))) }
+        app.draft.update { it.copy(intervalS = 5) }
+        ui.onNodeWithText("Quitter").performClick()
+        assertFalse(ui.activity.isFinishing)
+        shot("17_quitter")
+        ui.onNodeWithText("Enregistrer et quitter").performClick()
+        assertEquals(5, app.store.config.value.intervalS)
+        assertTrue(ui.activity.isFinishing)
+    }
+
+    @Test fun prixDesStations() {
+        val port = serve { c ->
+            val first = c.getInputStream().bufferedReader().let { r -> generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList() }.first()
+            received += first
+            val body = if ("/nom/" in first) "<h3>INTERMARCHE BRESLES</h3>" else """{"results":[{"id":60510001,"adresse":"Rue A","ville":"Bresles","geom":{"lon":2.25,"lat":49.41},"e85_prix":0.789,"e85_maj":"2026-12-23T00:01:00+00:00","sp95_prix":1.85,"sp95_maj":"2026-12-22T00:01:00+00:00"}]}"""
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
+            c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
+        }
+        app.stations = Stations("http://127.0.0.1:$port/prix", "http://127.0.0.1:$port/nom/")
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val m = app.getSystemService(android.location.LocationManager::class.java)
+        shadowOf(m).setProviderEnabled("gps", true)
+        shadowOf(m).setLastKnownLocation("gps", android.location.Location("gps").apply { latitude = 49.41; longitude = 2.24; time = System.currentTimeMillis() })
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes", profile = Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95)))) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Mercedes").performClick()
+        ui.onNodeWithText("Afficher les options").performScrollTo().performClick()
+        ui.onNodeWithText("Prix des stations proches").performScrollTo().performClick()
+        waitFor("station trouvée") { ui.onAllNodesWithText("INTERMARCHE BRESLES").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("E85 : 0,789 € (le 23/12)").assertIsDisplayed()
+        shot("18_stations")
+        ui.onNodeWithText("INTERMARCHE BRESLES").performClick()
+        shot("19_prix")
+        assertNull(app.store.config.value.vehicles[0].profile.price2)
+        enregistrer()
+        assertEquals(Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95, pricePerL = 0.789, price2 = 1.85, station = "INTERMARCHE BRESLES"), app.store.config.value.vehicles[0].profile)
+    }
+
     @Test fun trajetComplet() {
         val csv = "Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header\n" +
             "Kilométrage total,Odo,222006,A*65536+B*256+C,0,999999,km,7E0\nPneu AVG,PAVG,2176,(A*256+B)*0.000375,0,5,bar,745\nPneu AVD,PAVD,2176,(C*256+D)*0.000375,0,5,bar,745\n"
@@ -161,7 +229,7 @@ class AppTest {
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Mercedes").performClick()
         ui.onNodeWithText("Afficher les options").performScrollTo().performClick()
         ui.onNodeWithText("Carburant : Non indiqué").performScrollTo().performClick()
-        ui.onNodeWithText("Essence").performClick()
+        ui.onNodeWithText("SP95").performClick()
         ui.onNodeWithText("Cylindrée").performScrollTo().performTextInput("2,3")
         ui.onNodeWithText("Capacité du réservoir").performScrollTo().performTextInput("53")
         shot("14_options")
@@ -172,11 +240,13 @@ class AppTest {
         ui.onNodeWithText("Commandes ELM327 avant connexion").performScrollTo().performTextInput("ATST64\\ATPP0CSV23")
         ui.onNodeWithText("Commande non acceptée : ATPP0CSV23").assertExists()
         shot("15_avance")
+        assertEquals(Profile(), app.store.config.value.vehicles[0].profile)
+        enregistrer()
         val (m, r) = app.store.config.value.vehicles
-        assertEquals(Profile(fuel = Fuel.PETROL, engineL = 2.3, tankL = 53.0, volumetric = 120.0), m.profile)
+        assertEquals(Profile(fuel = Fuel.SP95, engineL = 2.3, tankL = 53.0, volumetric = 120.0), m.profile)
         assertFalse("PP" in m.elmSetup)
         assertEquals(Profile(), r.profile)
-        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(altHeader = true, elmSetup = "ATST64", profile = Profile("Break", 2.0, 1500.0, Fuel.DIESEL, 60.0, 25.0, 1.7, 5000.0, 0.1, 0.28, 90.0, 1.1, 0.9, 281.98, 100.0, 6.5)) }) }
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(altHeader = true, elmSetup = "ATST64", profile = Profile("Break", 2.0, 1500.0, Fuel.DIESEL, 60.0, 25.0, 1.7, 5000.0, 0.1, 0.28, 90.0, 1.1, 0.9, 281.98, 100.0, 6.5, Fuel.E85, 0.8, 40.0, "Bresles")) }) }
         assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
     }
 
@@ -192,6 +262,7 @@ class AppTest {
         ui.onNodeWithText("Pneu").performClick()
         ui.onNodeWithText("Calculateur 743 (1/1)").performClick()
         ui.onNodeWithText("Ajouter (1)").performClick()
+        ui.onNodeWithText("OK").performClick(); enregistrer()
         val cars = app.store.config.value.vehicles
         assertEquals(listOf("Compteur"), cars[0].pids.map { it.name })
         assertEquals(3, cars[1].pids.size)
@@ -284,6 +355,8 @@ class AppTest {
         shot("0_vide")
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Ajouter une voiture").performClick()
         ui.onNodeWithText("Nom du véhicule").performTextInput("Renault")
+        assertEquals("rien n'est enregistré tout seul", 0, app.store.config.value.vehicles.size)
+        enregistrer()
         assertEquals("Renault", app.store.config.value.vehicles.single().name)
         ui.onNodeWithText("Listes fournies").performScrollTo().performClick()
         shot("4_listes")
@@ -292,10 +365,11 @@ class AppTest {
         assertTrue("rien n'est ajouté sans choix", app.store.config.value.vehicles.single().pids.isEmpty())
         ui.onNode(hasClickAction() and hasText("Ajouter (", substring = true)).performClick()
         ui.waitForIdle()
-        assertTrue(app.store.config.value.vehicles.single().pids.let { p -> p.isNotEmpty() && p.all { it.limited && it.hasLimits } })
+        assertTrue(app.draft.config.value.vehicles.single().pids.let { p -> p.isNotEmpty() && p.all { it.limited && it.hasLimits } })
         shot("5_import")
         ui.onNodeWithText("OK").performClick()
         shot("3_voiture")
+        enregistrer()
         ui.onNodeWithText("Réglages").performClick()
         shot("11_menu")
         for (p in io.github.marlboro62.obd2ha.ui.Page.entries) {
@@ -304,6 +378,7 @@ class AppTest {
             ui.onNodeWithText("Retour").performClick()
         }
         ui.onNodeWithText("Thème").performClick(); ui.onNodeWithText("Sombre").performClick(); ui.onNodeWithText("Orange").performClick()
+        enregistrer()
         assertEquals("sombre" to 2, app.store.config.value.let { it.theme to it.accent })
         shot("13_sombre")
         ui.onNodeWithText("Retour").performClick()
@@ -351,7 +426,7 @@ class AppTest {
         repeat(5) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() }
         ui.onNodeWithText("Enregistrer").performClick()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals(110.0, app.store.config.value.alarms.single().threshold, 0.0)
+        assertEquals(110.0, app.draft.config.value.alarms.single().threshold, 0.0)
     }
 
     @Test fun ajoutPid() = dialogue("Ajouter un PID", "Nom court", "Ignorer les valeurs hors limites", "Calculateur (7E0 = moteur)", "Enregistrer")

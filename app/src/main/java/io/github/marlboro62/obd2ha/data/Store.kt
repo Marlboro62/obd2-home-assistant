@@ -9,13 +9,36 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.FileNotFoundException
 
+/** Réglages vus par les écrans : enregistrés tout de suite ([Store]) ou gardés en attente ([Draft]). */
+interface ConfigStore {
+    val config: StateFlow<Config>
+    val trips: File
+    fun update(change: (Config) -> Config)
+    fun commit() {}
+
+    fun save(v: Vehicle) = update { c ->
+        val old = c.vehicles.find { it.id == v.id }
+        if (old == null) c.copy(vehicles = c.vehicles + v)
+        else {
+            // Un PID supprimé ici doit aussi disparaître de Home Assistant ; ajouté à nouveau, il y reste
+            val now = Payload.customKeys(v.pids).keys
+            val next = if (old.pids == v.pids) v else v.copy(removed = old.removed + Payload.customKeys(old.pids).keys - now)
+            c.copy(vehicles = c.vehicles.map { if (it.id == v.id) next else it })
+        }
+    }
+
+    fun delete(id: String) = update { c -> c.copy(vehicles = c.vehicles.filter { it.id != id }, alarms = c.alarms.filter { it.vehicleId != id }, selected = if (c.selected == id) "" else c.selected) }
+}
+
 /** Réglages et véhicules, dans un seul fichier privé de l'appli. */
-class Store(context: Context) {
+class Store(context: Context) : ConfigStore {
+    /** Prévenu après chaque enregistrement. */
+    var onChange: (Config) -> Unit = {}
     /** Trajets enregistrés, un CSV chacun. */
-    val trips = File(context.filesDir, "trajets")
+    override val trips = File(context.filesDir, "trajets")
     private val file = AtomicFile(File(context.filesDir, "config.json"))
     private val state = MutableStateFlow(load())
-    val config: StateFlow<Config> = state
+    override val config: StateFlow<Config> = state
 
     private fun load(): Config {
         val read = try {
@@ -31,7 +54,7 @@ class Store(context: Context) {
     }
 
     @Synchronized
-    fun update(change: (Config) -> Config) {
+    override fun update(change: (Config) -> Config) {
         val next = change(state.value)
         if (next == state.value) return
         val out = file.startWrite()
@@ -41,18 +64,6 @@ class Store(context: Context) {
             file.failWrite(out); throw e
         }
         state.value = next
+        onChange(next)
     }
-
-    fun save(v: Vehicle) = update { c ->
-        val old = c.vehicles.find { it.id == v.id }
-        if (old == null) c.copy(vehicles = c.vehicles + v)
-        else {
-            // Un PID supprimé ici doit aussi disparaître de Home Assistant ; ajouté à nouveau, il y reste
-            val now = Payload.customKeys(v.pids).keys
-            val next = if (old.pids == v.pids) v else v.copy(removed = old.removed + Payload.customKeys(old.pids).keys - now)
-            c.copy(vehicles = c.vehicles.map { if (it.id == v.id) next else it })
-        }
-    }
-
-    fun delete(id: String) = update { c -> c.copy(vehicles = c.vehicles.filter { it.id != id }, alarms = c.alarms.filter { it.vehicleId != id }, selected = if (c.selected == id) "" else c.selected) }
 }
