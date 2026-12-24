@@ -76,6 +76,22 @@ class ReaderTest {
         assertThrows(CarSilent::class.java) { ElmClient(demo).start() }
     }
 
+    @Test fun horsLimites() {
+        var now = 0L
+        val demo = DemoAdapter { now }.apply { open() }
+        val elm = ElmClient(demo); elm.start()
+        fun read(min: Double?, max: Double?, limited: Boolean): Double? {
+            val p = Pid.custom("b", "b", "222201", "D", min = min, max = max, header = "743").copy(limited = limited)
+            val readings = Readings()
+            Reader(elm, vehicle.copy(pids = listOf(p)), emptySet(), readings) { now }.turn()
+            return readings.get(p)?.value
+        }
+        assertEquals(141.0, read(0.0, 100.0, false)!!, 0.0)
+        assertNull(read(0.0, 100.0, true)); assertNull(read(150.0, null, true))
+        assertEquals(141.0, read(0.0, 141.0, true)!!, 0.0)
+        assertEquals("0 et 0 : pas de limite", 141.0, read(0.0, 0.0, true)!!, 0.0)
+    }
+
     @Test fun mesureInvalideNonEnvoyee() {
         var now = 0L
         val demo = DemoAdapter { now }.apply { open() }
@@ -135,7 +151,7 @@ class ReaderTest {
         assertEquals(form, body.substringAfter('\n').split('&').map { p -> p.split('=').let { URLDecoder.decode(it[0], "UTF-8") to URLDecoder.decode(it[1], "UTF-8") } })
         fun registered(answer: String) = answer.toByteArray().size.let { n ->
             var r: HaSender.Registration? = null
-            val sent = serve("HTTP/1.1 200 OK\r\nContent-Length: $n\r\nConnection: close\r\n\r\n$answer") { r = HaSender(it).register("Citroën C3"); if (r!!.message == "Connexion impossible") HaSender.Result.Failed(r!!.message) else HaSender.Result.Ok }.second
+            val sent = serve("HTTP/1.1 200 OK\r\nContent-Length: $n\r\nConnection: close\r\n\r\n$answer") { r = HaSender(it).register(Vehicle("1", "Citroën C3")); if (r!!.message == "Connexion impossible") HaSender.Result.Failed(r!!.message) else HaSender.Result.Ok }.second
             assertTrue("profileName=Citro%C3%ABn+C3" in sent)
             r!!.name
         }

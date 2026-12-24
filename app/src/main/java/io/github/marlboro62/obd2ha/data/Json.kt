@@ -66,7 +66,7 @@ object Json {
     private fun vehicle(v: Vehicle) = JSONObject()
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
-        .put("haName", v.haName).put("pids", JSONArray(v.pids.map(::pid)))
+        .put("haName", v.haName).put("synced", v.synced).put("removed", JSONArray(v.removed.toList())).put("pids", JSONArray(v.pids.map(::pid)))
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
         id = o.getString("id"), name = o.optString("name"),
@@ -75,19 +75,20 @@ object Json {
         protocol = o.optString("protocol", "0"), lastProtocol = o.optString("lastProtocol"),
         disabledStandard = o.optJSONArray("disabled")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         pids = objects(o.optJSONArray("pids")).map(::pid),
-        haName = o.optString("haName"),
+        haName = o.optString("haName"), synced = o.optString("synced"),
+        removed = o.optJSONArray("removed")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
     )
 
     private fun pid(p: Pid) = JSONObject()
         .put("name", p.name).put("short", p.shortName).put("request", p.request).put("equation", p.equation).put("unit", p.unit)
-        .put("header", p.header).put("start", p.startDiagnostic).put("enabled", p.enabled).put("slow", p.slow)
+        .put("header", p.header).put("start", p.startDiagnostic).put("enabled", p.enabled).put("slow", p.slow).put("limited", p.limited)
         .apply { p.min?.let { put("min", it) }; p.max?.let { put("max", it) } }
 
     private fun pid(o: JSONObject): Pid = Pid.custom(
         name = o.optString("name"), shortName = o.optString("short"), request = o.optString("request"), equation = o.optString("equation"),
         unit = o.optString("unit"), min = o.optDouble("min").takeIf { it.isFinite() }, max = o.optDouble("max").takeIf { it.isFinite() },
         header = o.optString("header"), startDiagnostic = o.optString("start"),
-    ).copy(enabled = o.optBoolean("enabled", true), slow = o.optBoolean("slow"))
+    ).copy(enabled = o.optBoolean("enabled", true), slow = o.optBoolean("slow"), limited = o.optBoolean("limited"))
 
     private fun objects(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
 }

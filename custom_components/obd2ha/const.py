@@ -8,6 +8,7 @@ DOMAIN: Final = "obd2ha"
 
 SIGNAL_NEW_VEHICLE: Final = f"{DOMAIN}_new_vehicle"
 SIGNAL_UPDATE: Final = DOMAIN + "_update_{}"
+SIGNAL_DESCRIBE: Final = DOMAIN + "_describe_{}"
 
 # Signature des envois : HMAC-SHA256 de « heure\nnuméro\ncorps » avec la clé d'association
 CONF_KEY: Final = "key"

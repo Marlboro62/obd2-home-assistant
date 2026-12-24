@@ -23,7 +23,7 @@ from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_WEBHOOK_ID, Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util, slugify
@@ -39,6 +39,7 @@ from .const import (
     MAX_NAME,
     MAX_VEHICLES,
     POSITION_KEYS,
+    SIGNAL_DESCRIBE,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
     VALID_KEY,
@@ -156,9 +157,21 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         async_dispatcher_send(hass, SIGNAL_NEW_VEHICLE, vehicle)
         _LOGGER.info("Nouvelle voiture : %s", name)
 
+    described: dict[str, tuple[str, str]] = {}
     for key, value in data.items():
         if key.startswith("name.") and VALID_KEY.match(pid := key[5:]) and value:
-            vehicle.described[pid] = (value[:100], data.get(f"unit.{pid}", "")[:20])
+            vehicle.described[pid] = described[pid] = (value[:100], data.get(f"unit.{pid}", "")[:20])
+    if described:
+        async_dispatcher_send(hass, SIGNAL_DESCRIBE.format(slug), described)
+
+    # PID supprimés dans l'application : seulement ceux qu'elle nomme, jamais « tout ce qui manque »
+    gone = [pid for key in data if key.startswith("remove.") and VALID_KEY.match(pid := key[7:])]
+    registry = er.async_get(hass)
+    for pid in gone:
+        vehicle.described.pop(pid, None)
+        vehicle.sensors.discard(pid)
+        if entity_id := registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{slug}_{pid}"):
+            registry.async_remove(entity_id)
 
     values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
     missing = False
@@ -171,7 +184,8 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
             vehicle.add_sensors(ready)
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(slug), values)
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
-    return f"{'created' if created else 'existing'}{'+names' if missing else ''}:{vehicle.name}"
+    status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing]
+    return f"{'+'.join(status)}:{vehicle.name}"
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:

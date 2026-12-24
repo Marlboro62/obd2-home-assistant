@@ -20,21 +20,28 @@ class PositionPacer {
 }
 
 /** Construit les envois pour l'intégration OBD2HA : `k…` valeur, `name.k…` nom, `unit.k…` unité. */
-class Payload(private val profile: String) {
+class Payload(
+    private val profile: String,
+    /** PID constructeur de la fiche, pour suivre un renommage ou un retrait pendant la lecture ; sinon ceux qui sont lus. */
+    private val current: List<Pid>? = null,
+) {
     private fun meta() = mutableListOf("profileName" to profile)
 
     /** Noms et unités des mesures : au premier envoi, puis quand Home Assistant les redemande. */
-    fun names(groups: List<PidGroup>): List<Pair<String, String>> = meta().apply {
-        for ((key, p) in keys(groups) + (Reader.VOLTAGE.key to Reader.VOLTAGE)) {
-            add("name.$key" to p.name)
-            if (p.unit.isNotEmpty()) add("unit.$key" to p.unit)
-        }
+    fun names(groups: List<PidGroup>): List<Pair<String, String>> = meta() + describe(keys(groups))
+
+    private fun keys(groups: List<PidGroup>): Map<String, Pid> {
+        val read = groups.flatMap { it.pids }
+        val reading = read.filter { it.custom }.map(Readings::id).toSet()
+        return read.filter { !it.custom }.associateBy { it.key } +
+            customKeys(current ?: read.filter { it.custom }).filterValues { Readings.id(it) in reading } +
+            (Reader.VOLTAGE.key to Reader.VOLTAGE)
     }
 
     /** Valeurs assez récentes, ou null s'il n'y a rien à envoyer. */
     fun values(groups: List<PidGroup>, readings: Readings, fix: Fix?, now: Long): List<Pair<String, String>>? {
         val out = meta()
-        for ((key, p) in keys(groups) + (Reader.VOLTAGE.key to Reader.VOLTAGE)) {
+        for ((key, p) in keys(groups)) {
             val r = readings.get(p) ?: continue
             if (r.value.isFinite() && now - r.at <= MAX_AGE) out += key to number(r.value)
         }
@@ -58,14 +65,26 @@ class Payload(private val profile: String) {
     companion object {
         const val MAX_AGE = 30_000L
 
-        /** Une clé par mesure : un code constructeur peut en porter plusieurs (les quatre pneus). */
-        fun keys(groups: List<PidGroup>): Map<String, Pid> = buildMap {
-            for (p in groups.flatMap { it.pids }) {
-                val base = if (p.custom) (p.key.lowercase() + "_" + slug(p.shortName)).take(55) else p.key
+        /** Une clé par PID constructeur : un même code peut porter plusieurs mesures (les quatre pneus). */
+        fun customKeys(pids: List<Pid>): Map<String, Pid> = buildMap {
+            for (p in pids.distinctBy(Readings::id)) {
+                val base = (p.key.lowercase() + "_" + slug(p.shortName)).take(55)
                 var key = base; var n = 2
                 while (key in this) key = "${base}_${n++}"
                 put(key, p)
             }
+        }
+
+        /** Voiture à créer ou à mettre à jour dans Home Assistant : noms actuels et capteurs à retirer. */
+        fun sync(v: Vehicle): List<Pair<String, String>> =
+            listOf("profileName" to v.name) + describe(customKeys(v.pids)) + v.removed.map { "remove.$it" to "1" }
+
+        /** Change dès qu'un nom, une unité ou la liste des PID change. */
+        fun signature(v: Vehicle): String =
+            if (v.pids.isEmpty()) "" else describe(customKeys(v.pids)).toString().hashCode().toUInt().toString(16)
+
+        private fun describe(keys: Map<String, Pid>) = keys.flatMap { (key, p) ->
+            listOf("name.$key" to p.name, "unit.$key" to p.unit)
         }
 
         private fun slug(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)

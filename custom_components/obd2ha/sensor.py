@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import slugify
 
 from . import Obd2haConfigEntry, Vehicle
-from .const import DOMAIN, MAX_SENSORS, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE
+from .const import DOMAIN, MAX_SENSORS, SIGNAL_DESCRIBE, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE
 
 UNIT_CLASS = {
     "°C": SensorDeviceClass.TEMPERATURE,
@@ -76,13 +76,17 @@ class ObdSensor(RestoreSensor):
         self._attr_device_info = vehicle.device_info
         self._attr_name = name
         self.entity_id = f"sensor.obd2ha_{vehicle.slug}_{slugify(name)}"
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._set_unit(unit)
+        self._attr_native_value = self._parse(value)
+
+    def _set_unit(self, unit: str) -> None:
         self._attr_native_unit_of_measurement = unit or None
         self._attr_device_class = UNIT_CLASS.get(unit)
-        self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = PRECISION.get(unit, 1)
+        self._attr_icon = None
         if self._attr_device_class is None:
             self._attr_icon = "mdi:engine" if unit == "tr/min" else "mdi:car-info"
-        self._attr_native_value = self._parse(value)
 
     @staticmethod
     def _parse(value: str | None) -> float | None:
@@ -98,11 +102,33 @@ class ObdSensor(RestoreSensor):
             self._attr_native_value = last.native_value
             # Le registre peut contenir l'unité d'affichage choisie par l'utilisateur
             if last.native_unit_of_measurement:
-                self._attr_native_unit_of_measurement = last.native_unit_of_measurement
-                self._attr_device_class = UNIT_CLASS.get(last.native_unit_of_measurement)
+                self._set_unit(last.native_unit_of_measurement)
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_DESCRIBE.format(self._vehicle.slug), self._describe)
+        )
         self.async_on_remove(
             async_dispatcher_connect(self.hass, SIGNAL_UPDATE.format(self._vehicle.slug), self._update)
         )
+
+    @callback
+    def _describe(self, described: dict[str, tuple[str, str]]) -> None:
+        """Nom ou unité changés dans l'application ; l'identifiant et un nom choisi dans Home Assistant restent."""
+        name, unit = described.get(self._key, (self._attr_name, self._attr_native_unit_of_measurement or ""))
+        if name == self._attr_name and unit == (self._attr_native_unit_of_measurement or ""):
+            return
+        if unit != (self._attr_native_unit_of_measurement or ""):
+            self._set_unit(unit)
+            self._attr_native_value = None  # l'ancienne valeur était dans l'ancienne unité
+        self._attr_name = name
+        if self.registry_entry is not None:
+            er.async_get(self.hass).async_update_entity(
+                self.entity_id,
+                original_name=name,
+                original_device_class=self._attr_device_class,
+                original_icon=self._attr_icon,
+                unit_of_measurement=self._attr_native_unit_of_measurement,
+            )
+        self.async_write_ha_state()
 
     @callback
     def _update(self, values: dict[str, str]) -> None:

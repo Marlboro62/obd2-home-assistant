@@ -15,25 +15,32 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     /** Réponse à une demande de création : [name] est la voiture dans Home Assistant, ou null. */
-    data class Registration(val name: String?, val message: String)
+    data class Registration(val name: String?, val message: String, val removed: Boolean = false)
 
     /** Home Assistant ne connaît pas encore le nom de certaines mesures du dernier envoi. */
     var namesWanted = false; private set
     private var status = ""
     private var car = ""
 
-    /** Crée la voiture dans Home Assistant si elle n'y est pas, sans attendre de mesure. */
-    fun register(profile: String): Registration = when (val r = send(listOf("profileName" to profile))) {
+    /** Crée la voiture dans Home Assistant si elle n'y est pas, et y reporte ses noms et ses retraits, sans attendre de mesure. */
+    fun register(v: Vehicle): Registration = when (val r = send(Payload.sync(v))) {
         is Result.Failed -> Registration(null, r.reason)
         Result.UnknownWebhook -> Registration(null, UNKNOWN)
-        Result.Ok -> Registration(car, if (status.startsWith("created")) "Créée dans Home Assistant" else "Déjà dans Home Assistant")
+        Result.Ok -> {
+            val removed = "removed" in status.split('+')
+            Registration(car, when {
+                v.removed.isNotEmpty() && !removed -> "Mets à jour l'intégration OBD2HA dans Home Assistant pour y retirer les capteurs supprimés"
+                status.startsWith("created") -> "Créée dans Home Assistant"
+                else -> "À jour dans Home Assistant"
+            }, removed)
+        }
     }
 
     fun send(form: List<Pair<String, String>>): Result {
         val r = request(form) { text ->
             val answer = text.removePrefix(PREFIX)
             status = answer.substringBefore(':'); car = answer.substringAfter(':', "")
-            namesWanted = status.endsWith("+names")
+            namesWanted = "names" in status.split('+')
         }
         if (r != Result.Ok) return r
         return when (status) {

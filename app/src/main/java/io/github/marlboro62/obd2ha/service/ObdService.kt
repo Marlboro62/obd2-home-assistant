@@ -230,7 +230,8 @@ class ObdService : Service(), LocationListener {
 
     private suspend fun send(v: Vehicle, groups: List<PidGroup>) {
         if (v.link == LinkType.DEMO) { Live.set { it.copy(ha = Line(Light.OFF, "Démo : rien n'est envoyé")) }; return }
-        val payload = Payload(v.name)
+        var pids = v.pids
+        var payload = Payload(v.name, pids)
         var named = false
         while (currentCoroutineContext().isActive) {
             val problem = HaSender.problem(config.url)
@@ -240,6 +241,9 @@ class ObdService : Service(), LocationListener {
             }
             val t = System.currentTimeMillis()
             val ha = HaSender(config.url)
+            // Un PID supprimé pendant la lecture ne doit pas recréer son capteur
+            val now = config.vehicles.find { it.id == v.id }?.pids ?: emptyList()
+            if (now !== pids) { pids = now; payload = Payload(v.name, pids) }
             // Les noms partent avant les valeurs, puis si Home Assistant les redemande
             val names = if (named) null else payload.names(groups)
             var result: HaSender.Result = names?.let { ha.send(it) } ?: HaSender.Result.Ok

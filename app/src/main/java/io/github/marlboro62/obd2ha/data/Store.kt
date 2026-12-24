@@ -2,6 +2,7 @@ package io.github.marlboro62.obd2ha.data
 
 import android.content.Context
 import android.util.AtomicFile
+import io.github.marlboro62.obd2ha.core.Payload
 import io.github.marlboro62.obd2ha.core.Vehicle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,8 +44,14 @@ class Store(context: Context) {
     }
 
     fun save(v: Vehicle) = update { c ->
-        val known = c.vehicles.any { it.id == v.id }
-        c.copy(vehicles = if (known) c.vehicles.map { if (it.id == v.id) v else it } else c.vehicles + v)
+        val old = c.vehicles.find { it.id == v.id }
+        if (old == null) c.copy(vehicles = c.vehicles + v)
+        else {
+            // Un PID supprimé ici doit aussi disparaître de Home Assistant ; ajouté à nouveau, il y reste
+            val now = Payload.customKeys(v.pids).keys
+            val next = if (old.pids == v.pids) v else v.copy(removed = old.removed + Payload.customKeys(old.pids).keys - now)
+            c.copy(vehicles = c.vehicles.map { if (it.id == v.id) next else it })
+        }
     }
 
     fun delete(id: String) = update { c -> c.copy(vehicles = c.vehicles.filter { it.id != id }, alarms = c.alarms.filter { it.vehicleId != id }, selected = if (c.selected == id) "" else c.selected) }

@@ -175,6 +175,38 @@ async def test_presence_and_moving(hass, entry, post) -> None:
     assert hass.states.get("binary_sensor.obd2ha_renault_connectee").state == "off"
 
 
+async def test_rename_and_remove(hass, entry, post) -> None:
+    """PID renommé, changé d'unité ou supprimé dans l'application."""
+    pid = {"name.k2176_pavg": "Pneu AVG", "unit.k2176_pavg": "bar", "name.k2176_pavd": "Pneu AVD", "unit.k2176_pavd": "bar"}
+    for car in ("Renault", "Mercedes"):
+        await post(profileName=car, **pid)
+        await post(profileName=car, k2176_pavg="2.4", k2176_pavd="2.5")
+    avg, avd = "sensor.obd2ha_renault_pneu_avg", "sensor.obd2ha_renault_pneu_avd"
+    assert await post(profileName="Renault", **{"name.k2176_pavg": "Avant gauche", "unit.k2176_pavg": "bar"}) == "OBD2HA existing:Renault"
+    s = hass.states.get(avg)
+    assert s.attributes["friendly_name"] == "Renault Avant gauche" and float(s.state) == 2.4
+    assert await post(profileName="Renault", **{"name.k2176_pavg": "Avant gauche", "unit.k2176_pavg": "psi"}) == "OBD2HA existing:Renault"
+    assert hass.states.get(avg).state == "unknown"
+    await post(profileName="Renault", k2176_pavg="35")
+    assert float(hass.states.get(avg).state) == 35 and hass.states.get(avg).attributes["unit_of_measurement"] == "psi"
+
+    assert await post(profileName="Renault", **{"remove.k2176_pavd": "1", "remove.kff1001": "", "remove.x": "1"}) == "OBD2HA existing+removed:Renault"
+    assert hass.states.get(avd) is None and er.async_get(hass).async_get(avd) is None
+    assert float(hass.states.get("sensor.obd2ha_mercedes_pneu_avd").state) == 2.5
+    # Une mesure encore en route sans son nom ne le recrée pas
+    assert await post(profileName="Renault", k2176_pavd="2.6") == "OBD2HA existing+names:Renault"
+    assert hass.states.get(avd) is None
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    s = hass.states.get(avg)
+    assert s.attributes["friendly_name"] == "Renault Avant gauche" and s.attributes["unit_of_measurement"] == "psi"
+    assert hass.states.get(avd) is None
+    # Remis dans l'application : il revient
+    await post(profileName="Renault", k2176_pavd="2.6", **pid)
+    assert float(hass.states.get(avd).state) == 2.6
+
+
 async def test_real_payload_and_restart(hass, entry, post) -> None:
     """Envois produits par les tests de l'application (app/build/envois.json)."""
     if not ENVOIS.exists():

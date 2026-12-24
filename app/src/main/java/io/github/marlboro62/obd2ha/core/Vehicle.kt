@@ -17,6 +17,10 @@ data class Vehicle(
     val disabledStandard: Set<String> = emptySet(),
     /** Véhicule Home Assistant auquel le profil est relié, vide tant que ce n'est pas confirmé. */
     val haName: String = "",
+    /** Capteurs à retirer de Home Assistant : leur PID a été supprimé ici. */
+    val removed: Set<String> = emptySet(),
+    /** Empreinte des noms et unités déjà transmis. */
+    val synced: String = "",
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO

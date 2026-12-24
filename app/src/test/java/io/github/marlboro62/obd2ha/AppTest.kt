@@ -69,14 +69,14 @@ class AppTest {
 
     private val received = CopyOnWriteArrayList<String>()
     @Volatile private var haDown = false
-    private fun homeAssistant() = serve { c ->
+    private fun homeAssistant(status: String = "existing") = serve { c ->
         val r = c.getInputStream().bufferedReader()
         val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
         val n = head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt()
         val body = CharArray(n); var got = 0
         while (got < n) got += r.read(body, got, n - got)
         if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
-        else { received += String(body); c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 23\r\nConnection: close\r\n\r\nOBD2HA existing:Renault".toByteArray()) }
+        else { received += String(body); c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault".toByteArray()) }
         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
     }
 
@@ -123,6 +123,54 @@ class AppTest {
         service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2)
         service.destroy()
         waitFor("arrêt") { !Live.status.value.running }
+    }
+
+    /** Un PID renommé ou supprimé suit dans Home Assistant, sans toucher l'autre voiture ni attendre l'adaptateur. */
+    @Test fun changementsReportes() {
+        fun tyre(n: String) = Pid.custom("Pneu $n", "P$n", "2176", "A", "bar", header = "745")
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant("existing+removed")}/api/webhook/0123456789abcdef#$KEY", vehicles = listOf(
+            Vehicle("r", "Renault", pids = listOf(tyre("AVG"), tyre("AVD"))), Vehicle("m", "Mercedes", pids = listOf(tyre("AVG"))))) }
+        fun car(id: String) = app.store.config.value.vehicles.first { it.id == id }
+        app.register()
+        waitFor("synchronisées") { car("r").synced.isNotEmpty() && car("m").synced.isNotEmpty() }
+        assertTrue(received.any { "profileName=Renault" in it && "name.k2176_pavd=Pneu+AVD" in it && "remove." !in it })
+        received.clear(); app.register(); Thread.sleep(400)
+        assertTrue("rien à redire", received.isEmpty())
+        app.store.save(car("r").copy(pids = listOf(tyre("AVG").copy(name = "Avant gauche"))))
+        assertEquals(setOf("k2176_pavd"), car("r").removed)
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+        app.register()
+        waitFor("retrait confirmé") { car("r").removed.isEmpty() }
+        assertTrue(received.single().let { "profileName=Renault" in it && "name.k2176_pavg=Avant+gauche" in it && "remove.k2176_pavd=1" in it })
+        // Supprimé puis remis avant l'envoi : rien à retirer
+        app.store.save(car("r").copy(pids = emptyList())); app.store.save(car("r").copy(pids = listOf(tyre("AVG"))))
+        assertEquals(emptySet<String>(), car("r").removed)
+    }
+
+    @Test fun retraitGardeAvecUneAncienneIntegration() {
+        val p = Pid.custom("a", "a", "222201", "A")
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", vehicles = listOf(Vehicle("r", "Renault", pids = listOf(p)))) }
+        app.store.save(app.store.config.value.vehicles[0].copy(pids = emptyList()))
+        app.register()
+        waitFor("réponse") { app.registrations.value["r"].orEmpty().startsWith("Mets à jour") }
+        assertEquals(setOf("k222201_a"), app.store.config.value.vehicles[0].removed)
+    }
+
+    @Test fun choisirLesPidACopier() {
+        fun p(n: String, code: String, h: String) = Pid.custom(n, n, code, "A", header = h)
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes"), Vehicle("r", "Renault", pids = listOf(p("Pneu", "2176", "745"), p("Jauge", "222201", "743"), p("Compteur", "222006", "7E0"))))) }
+        ui.onNodeWithText("Voitures").performClick()
+        ui.onNodeWithText("Mercedes").performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Copier de Renault"))
+        ui.onNodeWithText("Copier de Renault").performClick()
+        ui.onNodeWithText("Ajouter (3)").assertIsDisplayed()
+        shot("10_choix")
+        ui.onNodeWithText("Pneu").performClick()
+        ui.onNodeWithText("Calculateur 743 (1/1)").performClick()
+        ui.onNodeWithText("Ajouter (1)").performClick()
+        val cars = app.store.config.value.vehicles
+        assertEquals(listOf("Compteur"), cars[0].pids.map { it.name })
+        assertEquals(3, cars[1].pids.size)
     }
 
     @Test fun scanDuQrCode() {
@@ -217,7 +265,10 @@ class AppTest {
         shot("4_listes")
         ui.onAllNodes(hasClickAction() and hasText("enault", substring = true, ignoreCase = true)).onLast().performClick()
         ui.waitForIdle()
-        assertTrue(app.store.config.value.vehicles.single().pids.isNotEmpty())
+        assertTrue("rien n'est ajouté sans choix", app.store.config.value.vehicles.single().pids.isEmpty())
+        ui.onNode(hasClickAction() and hasText("Ajouter (", substring = true)).performClick()
+        ui.waitForIdle()
+        assertTrue(app.store.config.value.vehicles.single().pids.let { p -> p.isNotEmpty() && p.all { it.limited && it.hasLimits } })
         shot("5_import")
         ui.onNodeWithText("OK").performClick()
         shot("3_voiture")
@@ -279,6 +330,6 @@ class AppTest {
         assertEquals(110.0, app.store.config.value.alarms.single().threshold, 0.0)
     }
 
-    @Test fun ajoutPid() = dialogue("Ajouter un PID", "Nom court (le même que dans Torque)", "Calculateur (7E0 = moteur)", "Enregistrer")
+    @Test fun ajoutPid() = dialogue("Ajouter un PID", "Nom court", "Ignorer les valeurs hors limites", "Calculateur (7E0 = moteur)", "Enregistrer")
     @Test fun mesuresStandard() = dialogue("Choisir les mesures", "Régime moteur", "Fermer")
 }

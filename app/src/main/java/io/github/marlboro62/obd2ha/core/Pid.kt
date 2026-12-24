@@ -3,9 +3,8 @@ package io.github.marlboro62.obd2ha.core
 /**
  * Une mesure à lire dans la voiture.
  *
- * [key] est la clé envoyée à Home Assistant, celle de Torque : « k0c », « k222006 »…
- * Plusieurs PID perso peuvent partager le même code (pneus « 2176 ») : l'intégration les
- * sépare grâce à leur nom court et à leur ordre, qui doit donc rester stable.
+ * [key] est la base de la clé envoyée à Home Assistant : « kc », « k222006 »…
+ * Plusieurs PID constructeur peuvent partager le même code (pneus « 2176 ») : le nom court les sépare.
  */
 data class Pid(
     val key: String,
@@ -24,7 +23,13 @@ data class Pid(
     /** Lu de temps en temps (10 s par défaut) au lieu d'à chaque tour. */
     val slow: Boolean = false,
     val custom: Boolean = true,
+    /** Les valeurs hors de [min]..[max] sont ignorées (255, 655,35… quand le calculateur n'a pas la donnée). */
+    val limited: Boolean = false,
 ) {
+    /** Torque écrit souvent 0 et 0 quand rien n'a été choisi : ce n'est pas une limite. */
+    val hasLimits: Boolean get() = (min != null || max != null) && !(min != null && max != null && min >= max)
+    fun accepts(v: Double) = !limited || !hasLimits || ((min == null || v >= min) && (max == null || v <= max))
+
     val formula: Formula? by lazy { try { Formula.parse(equation) } catch (e: FormulaException) { null } }
 
     /** Ce qui empêche de lire ce PID, ou null. */

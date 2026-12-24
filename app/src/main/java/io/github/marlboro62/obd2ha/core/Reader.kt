@@ -66,7 +66,7 @@ class Reader(
             g.misses = 0
             g.due = if (g.slow) at + slowMs else at
             for (p in g.pids) {
-                val v = p.formula?.eval(data)
+                val v = p.formula?.eval(data)?.takeIf(p::accepts)
                 // Un code partagé garde toujours toutes ses valeurs, sinon l'ordre serait décalé dans Home Assistant
                 if (v != null || (p.custom && g.pids.size > 1)) readings.put(Reading(p, v ?: Double.NaN, at))
             }
