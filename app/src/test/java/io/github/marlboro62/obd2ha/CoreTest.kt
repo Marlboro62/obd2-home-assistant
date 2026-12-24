@@ -8,6 +8,33 @@ import java.io.File
 class CoreTest {
     private fun f(eq: String, vararg b: Int) = Formula.parse(eq).eval(b)
 
+    @Test fun codesDefaut() {
+        fun bytes(vararg h: String) = h.map(ElmReply::bytes)
+        assertEquals(listOf("P0133", "P0420"), Fault.decode(bytes("0201330420"), true))
+        assertEquals(emptyList<String>(), Fault.decode(bytes("00"), true))
+        assertEquals(listOf("P0133", "C1234", "B0A1F", "U0100"), Fault.decode(bytes("013352348A1F", "C10000000000"), false))
+        assertEquals("Catalyseur : efficacité insuffisante", Fault("P0420", Fault.Kind.STORED).text)
+        assertEquals("Code propre au constructeur", Fault("P1525", Fault.Kind.STORED).text)
+        assertEquals("Description non disponible", Fault("P0999", Fault.Kind.STORED).text)
+        val sent = mutableListOf<String>()
+        val demo = DemoAdapter().apply { open() }
+        val elm = ElmClient(demo) { sent += it.substringAfter("> ").substringBefore(" :") }.apply { start() }
+        val r = elm.faults()
+        assertEquals(true, r.lamp); assertTrue(r.complete)
+        assertEquals(listOf("P0133", "P0420", "P0171"), r.all.map { it.code })
+        assertFalse("jamais effacé par une lecture", "04" in sent)
+        assertFalse("moteur tournant", elm.clearFaults()); assertEquals(3, elm.faults().all.size)
+        demo.engineOn = false
+        assertTrue(elm.clearFaults())
+        elm.faults().let { assertEquals(false, it.lamp); assertEquals(emptyList<Fault>(), it.all); assertTrue(it.complete) }
+        // Aucune liste importée ne peut effacer, et une réponse absente n'est pas « aucun code »
+        assertNotNull(Pid.custom("x", "x", "04", "A").problem()); assertNotNull(Pid.custom("x", "x", "03", "A").problem())
+        assertThrows(IllegalArgumentException::class.java) { elm.read("04") }
+        demo.ignition = false
+        elm.faults().let { assertNull(it.stored); assertFalse(it.complete) }
+        assertFalse(elm.clearFaults())
+    }
+
     /** Ligne K : la voiture renvoie toutes ses mesures dans une seule réponse de près de 200 octets. */
     @Test fun longueReponseSurLigneK() {
         val bytes = IntArray(180) { (it * 37 + 11) % 256 }

@@ -9,6 +9,8 @@ import kotlin.math.sin
  */
 class DemoAdapter(private val clock: () -> Long = System::currentTimeMillis) : Transport {
     @Volatile var ignition = true
+    @Volatile var engineOn = true
+    @Volatile private var faulty = true
     @Volatile private var open = false
     private var header = "7DF"
     private var receive = ""
@@ -29,6 +31,13 @@ class DemoAdapter(private val clock: () -> Long = System::currentTimeMillis) : T
         if (c.startsWith("AT")) return adapter(c.substring(2)) + "\r\r"
         if (!ignition) return "NO DATA\r\r"
         val engine = header == "7DF" || header == "7E0"
+        if (engine) when (c) {
+            "03" -> return (if (faulty) "430201330420" else "4300") + "\r\r"
+            "07" -> return (if (faulty) "47010171" else "4700") + "\r\r"
+            "0101" -> return (if (faulty) "410182076500" else "410100076500") + "\r\r"
+            "010C" -> if (!engineOn) return "410C0000\r\r"
+            "04" -> { if (engineOn) return "7F0422\r\r"; faulty = false; return "44\r\r" }
+        }
         val data = when {
             engine && receive.isEmpty() -> if (c.startsWith("01")) mode01(c) else ENGINE[c]?.invoke(t())
             header == "743" && receive == "763" -> CLUSTER[c]

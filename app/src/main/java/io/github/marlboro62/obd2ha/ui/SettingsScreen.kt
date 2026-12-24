@@ -285,7 +285,7 @@ private fun Help() {
     }
     if (journal) Text(if (lines.isEmpty()) "Journal vide" else lines.takeLast(120).joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
     Section("À propos")
-    Hint("OBD2HA ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'efface ni ne modifie rien. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
+    Hint("OBD2HA ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'y modifie rien, sauf l'effacement des codes défaut quand tu le confirmes. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
     Hint("Ne manipule pas le téléphone en conduisant.")
 }
 

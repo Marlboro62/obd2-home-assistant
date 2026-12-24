@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.9, première version d'essai.
+> Version 0.2.10, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -23,7 +23,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Thème clair ou sombre, couleur, unités d'affichage.
 - Reprise automatique après une coupure de la voiture ou du réseau.
 
-Elle ne fait que lire : aucune commande d'effacement ou d'écriture ne peut être envoyée à la voiture.
+Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement des codes défaut du moteur, que vous confirmez à chaque fois. Pendant la lecture, **Direct → Codes défaut** les affiche ; l'effacement est refusé si le moteur tourne.
 
 ## Mise en route
 
@@ -74,7 +74,7 @@ La position est celle du téléphone, envoyée entre **Démarrer** et **Arrêter
 
 - La clé protège tant qu'elle reste secrète : qui la possède, avec ce code, peut imiter l'application. En cas de doute, **Configurer > Créer une nouvelle adresse**.
 - Après une coupure du réseau, seules les dernières valeurs sont envoyées : l'intégration ne sait pas dater d'anciennes mesures.
-- Les valeurs calculées par Torque (consommation moyenne, coût du trajet…) et la lecture des codes défaut ne sont pas encore là.
+- Les valeurs calculées par Torque (consommation moyenne, coût du trajet…) ne sont pas reprises : l'application fait ses propres calculs. Seuls les codes défaut du calculateur moteur sont lus.
 - Les formules qui utilisent d'autres PID (`VAL{…}`, `BARO()`) sont signalées à l'import et ne sont pas reprises.
 
 ## Compiler

@@ -57,7 +57,6 @@ class AppTest {
     }
 
     private fun adapter(): Int {
-        val demo = DemoAdapter()
         return serve { c ->
             val buf = StringBuilder()
             while (true) {
@@ -89,6 +88,7 @@ class AppTest {
         while (!ok()) { if (System.currentTimeMillis() > end) fail("$what — ${Live.status.value.copy(groups = emptyList())}\n${Live.journal.value.takeLast(15).joinToString("\n")}"); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50) }
     }
 
+    private val demo = DemoAdapter()
     private fun enregistrer() { ui.onNodeWithText("Enregistrer").performClick(); ui.waitForIdle() }
 
     /** Rien n'est appliqué avant Enregistrer, et le service peut écrire pendant la saisie. */
@@ -177,6 +177,35 @@ class AppTest {
         app.receive("r", Fill.parse(fill.trim()))
         assertEquals(50.0, car().profile.level!!, 1e-9)
         assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+    }
+
+    @Test fun codesDefautLusEtEffaces() {
+        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        waitFor("lecture") { Live.status.value.car.light == Light.OK }
+        ui.mainClock.autoAdvance = false
+        fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        fun shown(text: String) = waitFor(text) { turn(); ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun erase() {
+            ui.onNodeWithText("Effacer les codes").performClick(); turn()
+            shown("Effacer les codes défaut ?")
+            ui.onNodeWithText("Effacer").performClick(); turn()
+        }
+        shown("Codes défaut"); ui.onNodeWithText("Codes défaut").performClick()
+        shown("P0420 · Confirmé"); shown("P0171 · En attente"); shown("Voyant moteur : allumé")
+        shot("21_codes")
+        erase()
+        shown("Rien n'est effacé"); shown("P0420 · Confirmé")
+        demo.engineOn = false
+        erase()
+        shown("Codes effacés."); shown("Aucun code défaut."); shown("Voyant moteur : éteint")
+        assertTrue(Live.journal.value.any { "Codes avant effacement : P0133 (Confirmé), P0420" in it })
+        ui.mainClock.autoAdvance = true
+        // La lecture continue après, puis tout s'arrête proprement
+        val v = Live.readings.version; waitFor("lecture reprise") { Live.readings.version > v }
+        service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2)
+        service.destroy()
+        waitFor("arrêt") { !Live.status.value.running }
     }
 
     @Test fun trajetComplet() {

@@ -73,6 +73,17 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
 
     fun voltage(): Double? = send("ATRV").firstOrNull()?.removeSuffix("V")?.trim()?.toDoubleOrNull()
 
+    /** Codes défaut du moteur, et l'état du voyant. */
+    fun faults(): FaultReport {
+        select("")
+        fun codes(k: Fault.Kind) = ElmReply.allData(send(k.mode, 5000), k.mode).takeIf { it.isNotEmpty() }?.let { Fault.decode(it, isCan).map { c -> Fault(c, k) } }
+        val status = ElmReply.data(send("0101", 5000), "0101")?.firstOrNull()
+        return FaultReport(status?.let { it and 0x80 != 0 }, status?.let { it and 0x7F }, codes(Fault.Kind.STORED), codes(Fault.Kind.PENDING).orEmpty() + codes(Fault.Kind.PERMANENT).orEmpty())
+    }
+
+    /** Efface les codes défaut du moteur : la seule commande qui change quelque chose dans la voiture. Renvoie true si elle l'accepte. */
+    fun clearFaults(): Boolean { select(""); return ElmReply.data(send(CLEAR, 8000), CLEAR) != null }
+
     /** Octets de données de la réponse, ou null si la voiture ne donne pas cette mesure. */
     fun read(request: String, header: String = "", startDiagnostic: String = ""): IntArray? {
         require(Pid.REQUEST.matches(request)) { "Lecture refusée : $request" }
@@ -115,10 +126,11 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
     }
 
     private companion object {
-        /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur et lectures. Ni effacement ni écriture. */
+        /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur, lectures, et l'effacement des codes défaut, réservé à [clearFaults]. Aucune autre écriture. */
+        const val CLEAR = "04"
         val ALLOWED = Regex(
             "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|AR|SH([0-9A-F]{3}|[0-9A-F]{6})|CP[0-9A-F]{2}|CRA([0-9A-F]{3})?" +
-                "|FCSH[0-9A-F]{3}|FCSD300000|FCSM[01])|01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|10[0-9A-F]{2})$"
+                "|FCSH[0-9A-F]{3}|FCSD300000|FCSM[01])|03|04|07|0A|01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|10[0-9A-F]{2})$"
         )
     }
 }

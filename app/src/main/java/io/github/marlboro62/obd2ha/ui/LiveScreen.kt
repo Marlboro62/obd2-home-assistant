@@ -27,6 +27,7 @@ import io.github.marlboro62.obd2ha.core.Pid
 import io.github.marlboro62.obd2ha.core.Reader
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.service.Diagnostic
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.ObdService
 import io.github.marlboro62.obd2ha.service.Status
@@ -54,6 +55,8 @@ fun display(v: Double): String = when {
 @Composable
 fun LiveScreen(store: Store, config: Config, status: Status, goTo: (Int) -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
+    var faults by rememberSaveable { mutableStateOf(false) }
+    if (faults) FaultDialog(status) { faults = false }
     var explainGps by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val needsBluetooth = config.vehicles.any { it.link == LinkType.CLASSIC || it.link == LinkType.BLE }
@@ -109,6 +112,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, goTo: (Int) -> Unit
                     }
                     if (status.running) FilledTonalButton({ ObdService.stop(context) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Arrêter") }
                     else Button({ if (config.gps && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) explainGps = true else launch() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Démarrer") }
+                    if (status.running && status.car.light == io.github.marlboro62.obd2ha.service.Light.OK) OutlinedButton({ Diagnostic.forget(); faults = true }, Modifier.fillMaxWidth()) { Text("Codes défaut") }
                 }
                 if (status.running || status.adapter.text.isNotEmpty()) Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {

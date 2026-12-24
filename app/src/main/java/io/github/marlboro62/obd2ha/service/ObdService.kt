@@ -135,7 +135,10 @@ class ObdService : Service(), LocationListener {
                 launch { watch(v, groups) }
             }
             if (config.voiceLink) say("${v.name} connectée")
-            while (isActive) if (!reader.turn { !isActive }) delay(100)
+            while (isActive) {
+                if (Diagnostic.waiting) Diagnostic.run(elm)
+                if (!reader.turn { !isActive || Diagnostic.waiting }) delay(100)
+            }
         } catch (e: CarSilent) {
             Live.log(e.message.orEmpty())
             Live.set { it.copy(car = Line(Light.WAIT, e.message.orEmpty())) }
@@ -147,6 +150,7 @@ class ObdService : Service(), LocationListener {
             Live.set { it.copy(adapter = Line(Light.ERROR, "Autorisation Bluetooth manquante")) }
         } finally {
             reading = false
+            Diagnostic.stop()
             sender?.cancel()
             transport?.close(); transport = null
         }
