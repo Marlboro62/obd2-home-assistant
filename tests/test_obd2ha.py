@@ -1,0 +1,198 @@
+"""Intégration OBD2HA : création des voitures, mesures, position, redémarrage."""
+from __future__ import annotations
+
+from datetime import timedelta
+import hashlib
+import hmac
+import json
+from pathlib import Path
+import time
+from unittest.mock import patch
+import uuid
+from urllib.parse import urlencode
+
+import pytest
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+from custom_components.obd2ha import async_remove_config_entry_device
+from custom_components.obd2ha.const import DOMAIN
+
+HOOK = "0123456789abcdef"
+ENVOIS = Path(__file__).parent.parent / "app/build/envois.json"
+KEY = "cle-de-test-0123456789-0123456789-abcdef"
+FORM = {"Content-Type": "application/x-www-form-urlencoded"}
+
+
+def signed(body: str, key: str = KEY, at: float | None = None) -> dict[str, str]:
+    sent, nonce = str(int(at or time.time())), uuid.uuid4().hex
+    mac = hmac.new(key.encode(), f"{sent}\n{nonce}\n{body}".encode(), hashlib.sha256).hexdigest()
+    return {**FORM, "X-OBD2HA-Time": sent, "X-OBD2HA-Nonce": nonce, "X-OBD2HA-Signature": mac}
+
+
+@pytest.fixture
+async def entry(hass):
+    hass.config.latitude, hass.config.longitude = 49.4, 2.2
+    e = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, title="OBD2HA", data={"webhook_id": HOOK, "key": KEY})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    return e
+
+
+@pytest.fixture
+async def post(hass, entry, hass_client_no_auth):
+    client = await hass_client_no_auth()
+
+    async def _post(form=(), hook=HOOK, **data):
+        r = await client.post(f"/api/webhook/{hook}", data=(body := urlencode([*map(tuple, form), *data.items()])), headers=signed(body))
+        assert r.status == 200
+        text = await r.text()
+        await hass.async_block_till_done()
+        return text
+
+    return _post
+
+
+def devices(hass, entry):
+    return sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
+
+
+async def test_install_and_addresses(hass) -> None:
+    await hass.config.async_update(external_url="https://ha.exemple.fr")
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert r["type"] is FlowResultType.FORM
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    e = r["result"]
+    first = e.data["webhook_id"]
+    assert r["description_placeholders"]["url"] == f"https://ha.exemple.fr/api/webhook/{first}#{e.data['key']}"
+    old_key = e.data["key"]
+    assert len(old_key) >= 40
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert r["type"] is FlowResultType.ABORT
+    o = await hass.config_entries.options.async_init(e.entry_id)
+    o = await hass.config_entries.options.async_configure(o["flow_id"], {"next_step_id": "address"})
+    assert first in o["description_placeholders"]["url"]
+    o = await hass.config_entries.options.async_init(e.entry_id)
+    o = await hass.config_entries.options.async_configure(o["flow_id"], {"next_step_id": "new_address"})
+    o = await hass.config_entries.options.async_configure(o["flow_id"], {})
+    second = e.data["webhook_id"]
+    assert e.data["key"] != old_key
+    assert second != first and second in o["description_placeholders"]["url"]
+    assert set(hass.data["webhook"]) == {second}
+
+
+async def test_vehicle_without_any_value(hass, entry, post) -> None:
+    assert await post() == "OBD2HA ok"
+    assert devices(hass, entry) == []
+    assert await post(profileName="Citroën C3") == "OBD2HA created:Citroën C3"
+    assert await post(profileName="Citroën C3") == "OBD2HA existing:Citroën C3"
+    assert devices(hass, entry) == ["Citroën C3"]
+    assert hass.states.get("device_tracker.obd2ha_citroen_c3").state == "unknown"
+    assert hass.states.get("binary_sensor.obd2ha_citroen_c3_connectee").state == "off"
+    assert await post(profileName="Renault", hook="inconnu000000") == ""
+
+
+async def test_only_the_paired_app(hass, entry, hass_client_no_auth) -> None:
+    """Torque ou une autre application : refusé, rien n'est créé."""
+    client = await hass_client_no_auth()
+    torque = urlencode({"v": "8", "session": "1", "id": "x", "profileName": "Renault", "kff1006": "49.4", "kff1005": "2.2", "kc": "800"})
+    good = signed(torque)
+
+    async def refused(body, headers, reason="signature"):
+        r = await client.post(f"/api/webhook/{HOOK}", data=body, headers=headers)
+        assert (r.status, await r.text()) == (403, f"OBD2HA {reason}")
+
+    await refused(torque, FORM)  # Torque connaît l'adresse, pas la clé
+    await refused(torque, signed(torque, key="autre-cle"))
+    await refused(torque + "&kd=90", good)  # contenu modifié
+    await refused(torque, {**good, "X-OBD2HA-Time": "1"})
+    await refused(torque, {**good, "X-OBD2HA-Nonce": ""})
+    await refused(torque, {**good, "X-OBD2HA-Signature": "é"})
+    await refused(torque, signed(torque, at=time.time() - 700), "clock")
+    r = await client.get(f"/api/webhook/{HOOK}?{torque}")  # Torque envoie en GET
+    assert not (await r.text()).startswith("OBD2HA")
+    await hass.async_block_till_done()
+    assert devices(hass, entry) == []
+    # Un envoi valable recopié n'est pas traité deux fois
+    for answer in ("OBD2HA created+names:Renault", "OBD2HA duplicate"):
+        r = await client.post(f"/api/webhook/{HOOK}", data=torque, headers=good)
+        assert await r.text() == answer
+
+
+async def test_signature_made_by_the_app(hass, entry, hass_client_no_auth) -> None:
+    """Signature calculée par le code Kotlin de l'application."""
+    if not ENVOIS.exists():
+        pytest.skip("lancer d'abord ./gradlew :app:testDebugUnitTest")
+    s = json.loads(ENVOIS.read_text(encoding="utf-8"))["signed"]
+    client = await hass_client_no_auth()
+    with patch("custom_components.obd2ha.time.time", return_value=int(s["headers"]["X-OBD2HA-Time"]) + 5):
+        r = await client.post(f"/api/webhook/{HOOK}", data=s["body"], headers={**FORM, **s["headers"]})
+    assert await r.text() == "OBD2HA created:Citroën C3"
+
+
+async def test_refused(hass, entry, post) -> None:
+    for name in ("x" * 61, "???"):
+        assert await post(profileName=name) == "OBD2HA invalid"
+    for i in range(20):
+        await post(profileName=f"V{i}")
+    assert await post(profileName="Encore") == "OBD2HA limit"
+
+
+async def test_presence_and_moving(hass, entry, post) -> None:
+    await post(profileName="Mercedes")
+    await post(profileName="Renault", kff1006="49.4", kff1005="2.2", kff1239="8", kff1001="1.2")
+    t = hass.states.get("device_tracker.obd2ha_renault")
+    assert t.state == "home" and t.attributes["gps_accuracy"] == 8
+    assert hass.states.get("binary_sensor.obd2ha_renault_connectee").state == "on"
+    assert hass.states.get("binary_sensor.obd2ha_renault_en_deplacement").state == "off"
+    await post(profileName="Renault", kff1006="49.6", kff1005="2.2", kff1001="50")
+    assert hass.states.get("device_tracker.obd2ha_renault").state == "not_home"
+    assert hass.states.get("binary_sensor.obd2ha_renault_en_deplacement").state == "on"
+    assert float(hass.states.get("sensor.obd2ha_renault_vitesse_gps").state) == 50
+    assert hass.states.get("device_tracker.obd2ha_mercedes").state == "unknown"
+    await post(profileName="Renault", kff1006="0", kff1005="0", kff1001="0")
+    assert hass.states.get("device_tracker.obd2ha_renault").state == "not_home"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.obd2ha_renault_en_deplacement").state == "off"
+    assert hass.states.get("binary_sensor.obd2ha_renault_connectee").state == "off"
+
+
+async def test_real_payload_and_restart(hass, entry, post) -> None:
+    """Envois produits par les tests de l'application (app/build/envois.json)."""
+    if not ENVOIS.exists():
+        pytest.skip("lancer d'abord ./gradlew :app:testDebugUnitTest")
+    sent = json.loads(ENVOIS.read_text(encoding="utf-8"))
+    names, values = sent["names"], sent["values"]
+    assert await post(values) == "OBD2HA created+names:Renault"
+    assert await post(names) == "OBD2HA existing:Renault"
+    assert await post(values) == "OBD2HA existing:Renault"
+
+    def check():
+        s = hass.states.get("sensor.obd2ha_renault_kilometrage_total")
+        assert float(s.state) == 182254 and s.attributes["unit_of_measurement"] == "km"
+        assert float(hass.states.get("sensor.obd2ha_renault_pression_pneu_avg").state) == pytest.approx(2.39025)
+        assert float(hass.states.get("sensor.obd2ha_renault_pression_pneu_ard").state) == pytest.approx(2.406)
+        assert hass.states.get("sensor.obd2ha_renault_jauge_l").attributes["unit_of_measurement"] == "L"
+        assert hass.states.get("sensor.obd2ha_renault_regime_moteur").attributes["unit_of_measurement"] == "tr/min"
+        assert hass.states.get("sensor.obd2ha_renault_tension_adaptateur_obd").state == "14.1"
+
+    check()
+    sensors = [e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)]
+    assert not [e for e in sensors if e[-2:] in ("_2", "_3")]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await post(values) == "OBD2HA existing:Renault"
+    check()
+    # Voiture supprimée dans Home Assistant : elle revient avec le prochain envoi
+    reg = dr.async_get(hass)
+    device = dr.async_entries_for_config_entry(reg, entry.entry_id)[0]
+    assert await async_remove_config_entry_device(hass, entry, device)
+    reg.async_remove_device(device.id)
+    await hass.async_block_till_done()
+    assert await post(values) == "OBD2HA created+names:Renault"

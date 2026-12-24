@@ -1,0 +1,268 @@
+package io.github.marlboro62.obd2ha.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marlboro62.obd2ha.App
+import io.github.marlboro62.obd2ha.BuildConfig
+import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.data.Config
+import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.service.Light
+import io.github.marlboro62.obd2ha.service.Live
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+enum class Page(val title: String, val hint: String) {
+    GENERAL("Général", "Écran allumé, démarrage automatique"),
+    THEME("Thème", "Clair, sombre, couleur"),
+    UNITS("Unités", "Vitesse, température, pression"),
+    ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
+    UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence, trajets"),
+    VOICE("Voix", "Annonces parlées"),
+    ALARMS("Alarmes", "Seuils à surveiller"),
+    PIDS("PID et capteurs", "Mesures standard, PID constructeur, import CSV"),
+    GPS("Position GPS", "Envoi de la position"),
+    HELP("Aide et à propos", "Journal, version"),
+}
+
+@Composable
+fun SettingsScreen(store: Store, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
+    when (page) {
+        null -> LazyColumn(Modifier.fillMaxSize()) {
+            items(Page.entries) { p ->
+                Column(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text(p.title, style = MaterialTheme.typography.titleMedium); Hint(p.hint)
+                }
+                HorizontalDivider()
+            }
+        }
+        Page.ADAPTER -> ForVehicle(store, config, running, Part.ADAPTER)
+        Page.PIDS -> ForVehicle(store, config, running, Part.PIDS)
+        Page.ALARMS -> Alarms(store, config)
+        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (page) {
+                Page.GENERAL -> {
+                    SwitchLine("Garder l'écran allumé", "Sur l'écran Direct, pendant la lecture.", config.keepScreenOn) { on -> store.update { it.copy(keepScreenOn = on) } }
+                    SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
+                }
+                Page.THEME -> {
+                    Section("Aspect")
+                    Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> store.update { it.copy(theme = v) } }
+                    Section("Couleur")
+                    Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> store.update { it.copy(accent = v) } }
+                }
+                Page.UNITS -> {
+                    val u = config.units
+                    fun set(n: Units) = store.update { it.copy(units = n) }
+                    Hint("Pour l'affichage seulement : Home Assistant reçoit toujours les mêmes unités.")
+                    Section("Vitesse et distance"); Choice(listOf(false to "km/h, km", true to "mph, miles"), u.miles) { set(u.copy(miles = it)) }
+                    Section("Température"); Choice(listOf(false to "°C", true to "°F"), u.fahrenheit) { set(u.copy(fahrenheit = it)) }
+                    Section("Pression"); Choice(listOf("" to "D'origine", "bar" to "bar", "kPa" to "kPa", "psi" to "psi"), u.pressure) { set(u.copy(pressure = it)) }
+                }
+                Page.UPLOAD -> Upload(store, config)
+                Page.VOICE -> {
+                    SwitchLine("Dire les alarmes", "Par la voix du téléphone, ou de l'autoradio s'il est relié.", config.voice) { on -> store.update { it.copy(voice = on) } }
+                    SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
+                }
+                Page.GPS -> {
+                    SwitchLine("Envoyer la position", "Position du téléphone entre Démarrer et Arrêter, même sans adaptateur. Prend effet au prochain démarrage.", config.gps) { on -> store.update { it.copy(gps = on) } }
+                    val status by Live.status.collectAsStateWithLifecycle()
+                    if (status.running) StateLine("État", status.gps)
+                }
+                else -> Help()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Choice(options: List<Pair<T, String>>, current: T, choose: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    for ((v, label) in options) FilterChip(v == current, { choose(v) }, { Text(label) })
+}
+
+/** Réglages propres à une voiture : on choisit laquelle s'il y en a plusieurs. */
+@Composable
+private fun ForVehicle(store: Store, config: Config, running: Boolean, part: Part) {
+    var id by rememberSaveable { mutableStateOf(config.selected) }
+    val v = config.vehicles.find { it.id == id } ?: config.vehicles.firstOrNull()
+    if (v == null) { Box(Modifier.padding(16.dp)) { Hint("Ajoute d'abord une voiture dans l'onglet Voitures.") }; return }
+    Column(Modifier.fillMaxSize()) {
+        if (config.vehicles.size > 1) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { Choice(config.vehicles.map { it.id to it.name.ifBlank { "Sans nom" } }, v.id) { id = it } }
+        key(v.id) { VehicleScreen(store, v, running, part) }
+    }
+}
+
+@Composable
+private fun Upload(store: Store, config: Config) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var url by rememberSaveable { mutableStateOf(config.url) }
+    var visible by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val problem = if (url.isBlank()) null else HaSender.problem(url)
+
+    Section("Home Assistant")
+    Hint("Dans Home Assistant : Paramètres > Appareils et services > OBD2HA > Configurer > Voir l'adresse. Copie-la en entier, avec la clé après #. Garde-la secrète : elle associe ton téléphone.")
+    OutlinedTextField(
+        url, { v -> url = v.trim(); result = null; if (v.isBlank() || HaSender.problem(v) == null) store.update { c -> if (c.url == v.trim()) c else c.copy(url = v.trim(), vehicles = c.vehicles.map { it.copy(haName = "") }) } },
+        Modifier.fillMaxWidth(), label = { Text("Adresse privée") }, singleLine = true, isError = problem != null,
+        supportingText = problem?.let { { Text(it) } },
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        trailingIcon = { TextButton({ visible = !visible }) { Text(if (visible) "Masquer" else "Voir") } },
+    )
+    if (url.startsWith("http://", true)) Hint("Attention : en http, l'adresse et la position circulent en clair. À réserver au réseau de la maison ou à un VPN.")
+    Button({
+        testing = true; result = null
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { HaSender(url).send(emptyList()) }
+            result = when (r) {
+                HaSender.Result.Ok -> true to "Home Assistant répond et accepte cette application."
+                HaSender.Result.UnknownWebhook -> false to HaSender.UNKNOWN
+                is HaSender.Result.Failed -> false to r.reason
+            }
+            if (r == HaSender.Result.Ok) (context.applicationContext as App).register()
+            testing = false
+        }
+    }, enabled = url.isNotBlank() && problem == null && !testing) { Text(if (testing) "Test en cours…" else "Tester la connexion") }
+    result?.let { (ok, text) -> Text(text, color = (if (ok) Light.OK else Light.ERROR).color()) }
+
+    Section("Fréquence")
+    Text("Envoi et enregistrement")
+    Choice(listOf(1, 2, 5, 10).map { it to "$it s" }, config.intervalS) { v -> store.update { it.copy(intervalS = v) } }
+    Text("Mesures lentes (températures, pneus, compteurs)")
+    Choice(listOf(5, 10, 30, 60).map { it to "$it s" }, config.slowS) { v -> store.update { it.copy(slowS = v) } }
+
+    Section("Trajets sur le téléphone")
+    SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }
+    Trips(store)
+}
+
+@Composable
+private fun Trips(store: Store) {
+    val context = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val files = remember(refresh) { store.trips.listFiles().orEmpty().filter { it.extension == "csv" }.sortedByDescending { it.lastModified() } }
+    var chosen by rememberSaveable { mutableStateOf("") }
+    var deleting by rememberSaveable { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) message = try {
+            context.contentResolver.openOutputStream(uri, "wt")!!.use { o -> File(store.trips, chosen).inputStream().use { it.copyTo(o) } }; "Trajet exporté."
+        } catch (e: Exception) { "Export impossible." }
+    }
+    if (deleting.isNotEmpty()) Confirm("Supprimer ce trajet ?", "$deleting sera effacé du téléphone.", "Supprimer", { deleting = "" }) { File(store.trips, deleting).delete(); refresh++ }
+    if (files.isEmpty()) Hint("Aucun trajet enregistré.")
+    for (f in files) Column(Modifier.fillMaxWidth()) {
+        Text(f.nameWithoutExtension.replace('_', ' '))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Hint("${(f.length() + 1023) / 1024} Ko")
+            TextButton({ chosen = f.name; export.launch(f.name) }) { Text("Exporter") }
+            TextButton({ deleting = f.name }) { Text("Supprimer") }
+        }
+    }
+    if (message.isNotEmpty()) Hint(message)
+}
+
+@Composable
+private fun Alarms(store: Store, config: Config) {
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    editing?.let { id -> AlarmDialog(config, config.alarms.find { it.id == id }, { editing = null }, { a ->
+        store.update { c -> c.copy(alarms = if (c.alarms.any { it.id == a.id }) c.alarms.map { if (it.id == a.id) a else it } else c.alarms + a) }; editing = null
+    }, { store.update { c -> c.copy(alarms = c.alarms.filter { it.id != id }) }; editing = null }) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Hint("Une notification, et la voix si elle est activée, quand une mesure franchit le seuil. Fonctionne aussi écran éteint.") }
+        items(config.alarms, key = { it.id }) { a ->
+            Row(Modifier.fillMaxWidth().clickable { editing = a.id }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(a.label)
+                    Hint("${config.vehicles.find { it.id == a.vehicleId }?.name.orEmpty()} · ${if (a.above) "au-dessus de" else "en dessous de"} ${display(a.threshold)} ${a.unit}")
+                }
+                Switch(a.enabled, { on -> store.update { c -> c.copy(alarms = c.alarms.map { if (it.id == a.id) a.copy(enabled = on) else it }) } })
+            }
+        }
+        item {
+            if (config.vehicles.isEmpty()) Hint("Ajoute d'abord une voiture dans l'onglet Voitures.")
+            else Button({ editing = "" }, Modifier.fillMaxWidth()) { Text("Ajouter une alarme") }
+        }
+    }
+}
+
+@Composable
+private fun AlarmDialog(config: Config, a: Alarm?, dismiss: () -> Unit, save: (Alarm) -> Unit, delete: () -> Unit) {
+    var vehicle by rememberSaveable { mutableStateOf(a?.vehicleId ?: config.selected.ifEmpty { config.vehicles.first().id }) }
+    var pidId by rememberSaveable { mutableStateOf(a?.pidId ?: "k5") }
+    var above by rememberSaveable { mutableStateOf(a?.above ?: true) }
+    var level by rememberSaveable { mutableStateOf(a?.threshold?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "110") }
+    var list by remember { mutableStateOf(false) }
+    val pids = remember(vehicle) { config.vehicles.find { it.id == vehicle }?.pids.orEmpty() + StandardPids.ALL + Reader.VOLTAGE }
+    val pid = pids.find { Readings.id(it) == pidId }
+    val value = level.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+    AlertDialog(dismiss, {
+        TextButton({ save(Alarm(a?.id ?: UUID.randomUUID().toString(), vehicle, pidId, pid!!.name, pid.unit, above, value!!, a?.enabled ?: true)) }, enabled = pid != null && value != null) { Text("Enregistrer") }
+    }, dismissButton = { if (a != null) TextButton(delete) { Text("Supprimer") }; TextButton(dismiss) { Text("Annuler") } },
+        title = { Text(if (a == null) "Ajouter une alarme" else "Modifier l'alarme") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (config.vehicles.size > 1) Choice(config.vehicles.map { it.id to it.name.ifBlank { "Sans nom" } }, vehicle) { vehicle = it }
+                Box {
+                    OutlinedButton({ list = true }, Modifier.fillMaxWidth()) { Text(pid?.name ?: "Choisir la mesure") }
+                    DropdownMenu(list, { list = false }) { pids.forEach { p -> DropdownMenuItem({ Text(p.name) }, { pidId = Readings.id(p); list = false }) } }
+                }
+                Choice(listOf(true to "Au-dessus de", false to "En dessous de"), above) { above = it }
+                OutlinedTextField(level, { level = it }, Modifier.fillMaxWidth(), label = { Text("Seuil" + pid?.unit.orEmpty().let { if (it.isEmpty()) "" else " ($it)" }) }, singleLine = true, isError = value == null)
+            }
+        })
+}
+
+@Composable
+private fun Help() {
+    val context = LocalContext.current
+    var journal by rememberSaveable { mutableStateOf(false) }
+    Section("Aide au dépannage")
+    val lines by Live.journal.collectAsStateWithLifecycle()
+    Hint("Échanges avec l'adaptateur. Ni l'adresse privée ni la position n'y figurent.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ journal = !journal }) { Text(if (journal) "Masquer le journal" else "Voir le journal") }
+        if (lines.isNotEmpty()) OutlinedButton({ copy(context, lines.joinToString("\n")) }) { Text("Copier") }
+    }
+    if (journal) Text(if (lines.isEmpty()) "Journal vide" else lines.takeLast(120).joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    Section("À propos")
+    Hint("OBD2HA ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'efface ni ne modifie rien. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
+    Hint("Ne manipule pas le téléphone en conduisant.")
+}
+
+private fun copy(context: Context, text: String) {
+    val clip = ClipData.newPlainText("Journal OBD2HA", text)
+    if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+}

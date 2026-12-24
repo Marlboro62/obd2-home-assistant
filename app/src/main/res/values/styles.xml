@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OBD2HA" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+    </style>
+    <color name="fond">#0E1518</color>
+    <color name="icone_fond">#0F3A45</color>
+</resources>

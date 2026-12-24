@@ -1,0 +1,243 @@
+package io.github.marlboro62.obd2ha
+
+import android.Manifest
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.core.app.ApplicationProvider
+import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.data.Json
+import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.service.Light
+import io.github.marlboro62.obd2ha.service.Live
+import io.github.marlboro62.obd2ha.service.ObdService
+import io.github.marlboro62.obd2ha.ui.MainActivity
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** L'application entière (écrans, stockage, service) avec un adaptateur Wi-Fi et un Home Assistant simulés. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "fr-w400dp-h860dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AppTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    private val app get() = ApplicationProvider.getApplicationContext<App>()
+    private val sockets = CopyOnWriteArrayList<AutoCloseable>()
+
+    @After fun end() { sockets.forEach { runCatching { it.close() } }; Live.set { io.github.marlboro62.obd2ha.service.Status() } }
+
+    private fun shot(name: String) {
+        ui.waitForIdle()
+        val v = ui.activity.window.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        ui.runOnUiThread { v.draw(Canvas(b)) }
+        File("build/captures").mkdirs()
+        File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    private fun serve(block: (Socket) -> Unit): Int {
+        val s = ServerSocket(0).also { sockets += it }
+        thread(isDaemon = true) { runCatching { while (true) { val c = s.accept(); sockets += c; thread(isDaemon = true) { runCatching { c.use(block) } } } } }
+        return s.localPort
+    }
+
+    private fun adapter(): Int {
+        val demo = DemoAdapter()
+        return serve { c ->
+            val buf = StringBuilder()
+            while (true) {
+                val b = c.getInputStream().read(); if (b < 0) break
+                if (b == 13) { c.getOutputStream().write((demo.answer(buf.toString()) + ">").toByteArray()); buf.clear() } else buf.append(b.toChar())
+            }
+        }
+    }
+
+    private val received = CopyOnWriteArrayList<String>()
+    @Volatile private var haDown = false
+    private fun homeAssistant() = serve { c ->
+        val r = c.getInputStream().bufferedReader()
+        val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+        val n = head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt()
+        val body = CharArray(n); var got = 0
+        while (got < n) got += r.read(body, got, n - got)
+        if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        else { received += String(body); c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 23\r\nConnection: close\r\n\r\nOBD2HA existing:Renault".toByteArray()) }
+    }
+
+    private fun waitFor(what: String, ms: Long = 15_000, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!ok()) { if (System.currentTimeMillis() > end) fail("$what — ${Live.status.value.copy(groups = emptyList())}\n${Live.journal.value.takeLast(15).joinToString("\n")}"); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50) }
+    }
+
+    @Test fun trajetComplet() {
+        val csv = "Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header\n" +
+            "Kilométrage total,Odo,222006,A*65536+B*256+C,0,999999,km,7E0\nPneu AVG,PAVG,2176,(A*256+B)*0.000375,0,5,bar,745\nPneu AVD,PAVD,2176,(C*256+D)*0.000375,0,5,bar,745\n"
+        val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
+        val v = Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", pids = TorqueCsv.parse(csv).pids)
+        app.store.update { it.copy(url = url, intervalS = 1, vehicles = listOf(v, Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"))) }
+        // Ce qui est enregistré se relit à l'identique
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+        assertEquals(app.store.config.value, Store(app).config.value)
+        app.store.update { it.copy(selected = "r", logTrips = true, alarms = listOf(Alarm("a1", "r", "k5", "Température", "°C", true, 80.0)), units = Units(true, true, "bar")) }
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS)
+        ui.onNodeWithText("Démarrer").assertIsDisplayed()
+        shot("1_depart")
+        ui.onNodeWithText("Démarrer").performClick()
+        assertEquals(ObdService::class.java.name, shadowOf(app).peekNextStartedService().component!!.className)
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        waitFor("trois envois") { received.count { "kc=" in it } >= 3 && Live.status.value.ha.light == Light.OK }
+        assertEquals(Light.OK, Live.status.value.ha.light)
+        assertTrue("les noms partent d'abord", "name.k2176_pavg=Pneu+AVG" in received.first { "k2176" in it })
+        assertTrue(received.any { "k222006_odo=182254.0" in it && "k2176_pavg=" in it && "k2176_pavd=" in it && "kc=" in it && "profileName=Renault" in it })
+        ui.mainClock.autoAdvance = false; ui.mainClock.advanceTimeBy(600)
+        shot("2_direct")
+        ui.mainClock.autoAdvance = true
+        assertTrue("alarme", Live.journal.value.any { "Alarme : Température" in it && "°F" in it })
+        val trip = app.store.trips.listFiles()!!.single().readLines()
+        assertTrue(trip.joinToString("\n"), "Kilométrage total (km)" in trip[0] && trip.drop(1).any { "182254.0" in it })
+        println("TRAJET " + trip.take(3).joinToString(" // "))
+        // Coupure de Home Assistant, puis reprise
+        haDown = true
+        waitFor("erreur visible") { Live.status.value.ha.light == Light.ERROR }
+        haDown = false; val before = received.size
+        waitFor("reprise") { received.size > before && Live.status.value.ha.light == Light.OK }
+        assertFalse("adresse privée absente du journal", Live.journal.value.any { "0123456789abcdef" in it || KEY in it })
+        service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2)
+        service.destroy()
+        waitFor("arrêt") { !Live.status.value.running }
+    }
+
+    @Test fun positionSansAdaptateur() {
+        val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
+        app.store.update { it.copy(url = url, gps = true, vehicles = listOf(Vehicle("r", "Renault"))) }
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        ui.onNodeWithText("Démarrer").assertIsDisplayed()
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        fun at(lat: Double, provider: String, accuracy: Float) = ui.runOnUiThread {
+            service.get().onLocationChanged(android.location.Location(provider).apply { latitude = lat; longitude = 2.2; this.accuracy = accuracy; speed = 10f })
+        }
+        waitFor("création demandée") { received.any { "kff" !in it && "name." !in it && "profileName=Renault" in it } }
+        at(49.0, "network", 1500f) // trop imprécise
+        at(49.4, "gps", 5f)
+        waitFor("position") { received.any { "kff1006=49.4" in it } }
+        at(49.5, "gps", 5f)
+        waitFor("déplacement") { received.any { "kff1006=49.5" in it && "kff1001=36.0" in it } }
+        assertFalse(received.any { "kff1006=49.0" in it })
+        service.destroy()
+    }
+
+    @Test fun positionJamaisAuHasard() {
+        val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
+        app.store.update { it.copy(url = url, gps = true, selected = "", vehicles = listOf(Vehicle("r", "Renault"), Vehicle("m", "Mercedes"))) }
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        fun here() = ui.runOnUiThread { service.get().onLocationChanged(android.location.Location("gps").apply { latitude = 49.4; longitude = 2.2; accuracy = 5f }) }
+        here(); Thread.sleep(2500)
+        assertFalse(received.any { "kff1006" in it })
+        app.store.update { it.copy(selected = "m") }
+        waitFor("voiture choisie") { received.any { "kff1006" in it } }
+        assertTrue(received.filter { "kff1006" in it }.all { "profileName=Mercedes" in it })
+        service.destroy()
+    }
+
+    @Test fun adaptateurAbsentPuisPresent() {
+        val port = adapter()
+        app.store.update { it.copy(gps = false, vehicles = listOf(Vehicle("a", "A", LinkType.WIFI, "127.0.0.1:1"), Vehicle("b", "B", LinkType.WIFI, "127.0.0.1:$port")), selected = "") }
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        waitFor("passe à la voiture suivante") { Live.status.value.vehicle == "B" && Live.status.value.car.light == Light.OK }
+        assertEquals("6", app.store.config.value.vehicles[1].lastProtocol)
+        service.destroy()
+    }
+
+    @Test fun ecrans() {
+        app.store.update { it.copy(vehicles = emptyList(), url = "") }
+        shot("0_vide")
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Ajouter une voiture").performClick()
+        ui.onNodeWithText("Nom du véhicule").performTextInput("Renault")
+        assertEquals("Renault", app.store.config.value.vehicles.single().name)
+        ui.onNodeWithText("Listes fournies").performScrollTo().performClick()
+        shot("4_listes")
+        ui.onAllNodes(hasClickAction() and hasText("enault", substring = true, ignoreCase = true)).onLast().performClick()
+        ui.waitForIdle()
+        assertTrue(app.store.config.value.vehicles.single().pids.isNotEmpty())
+        shot("5_import")
+        ui.onNodeWithText("OK").performClick()
+        shot("3_voiture")
+        ui.onNodeWithText("Réglages").performClick()
+        shot("11_menu")
+        for (p in io.github.marlboro62.obd2ha.ui.Page.entries) {
+            ui.onNodeWithText(p.title).performScrollTo().performClick()
+            shot("12_" + p.name.lowercase())
+            ui.onNodeWithText("Retour").performClick()
+        }
+        ui.onNodeWithText("Thème").performClick(); ui.onNodeWithText("Sombre").performClick(); ui.onNodeWithText("Orange").performClick()
+        assertEquals("sombre" to 2, app.store.config.value.let { it.theme to it.accent })
+        shot("13_sombre")
+        ui.onNodeWithText("Retour").performClick()
+        ui.onNodeWithText("Enregistrement et envoi").performClick()
+        ui.onNodeWithText("Adresse privée").performTextInput("https://ha.exemple.fr")
+        assertEquals("", app.store.config.value.url)
+        shot("8_reglages")
+    }
+
+    /**
+     * Un champ de saisie dans une fenêtre empêche Robolectric de se déclarer au repos, même avec
+     * un simple champ vide : l'horloge est donc avancée à la main.
+     */
+    private fun dialogue(bouton: String, vararg attendus: String) {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault"))) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        ui.onNodeWithText(bouton).performScrollTo()
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithText(bouton).performClick()
+        repeat(5) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        for (texte in attendus) ui.onNodeWithText(texte).assertExists()
+    }
+
+    @Test fun choixAdaptateur() = dialogue("Rechercher l'adaptateur", "Déjà associés au téléphone", "Adresse:port", "Utiliser en Wi-Fi")
+    @Test fun demoDevientVraieVoiture() {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO))) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Démo").performClick()
+        ui.onNodeWithText("Rechercher l'adaptateur").assertIsDisplayed()
+        ui.onNodeWithText("Protocole : Automatique").assertIsDisplayed()
+        shot("10_demo")
+    }
+
+    @Test fun adaptateurManquantSignale() {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault"))) }
+        ui.onNodeWithText("Régler Renault").performClick()
+        ui.onNodeWithText("Rechercher l'adaptateur").assertIsDisplayed()
+    }
+
+    @Test fun ajoutAlarme() {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault")), alarms = emptyList()) }
+        ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Alarmes").performClick()
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithText("Ajouter une alarme").performClick()
+        repeat(5) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        ui.onNodeWithText("Enregistrer").performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(110.0, app.store.config.value.alarms.single().threshold, 0.0)
+    }
+
+    @Test fun ajoutPid() = dialogue("Ajouter un PID", "Nom court (le même que dans Torque)", "Calculateur (7E0 = moteur)", "Enregistrer")
+    @Test fun mesuresStandard() = dialogue("Choisir les mesures", "Régime moteur", "Fermer")
+}

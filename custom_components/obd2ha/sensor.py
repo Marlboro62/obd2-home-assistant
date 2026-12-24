@@ -1,0 +1,112 @@
+"""Mesures de la voiture. Noms et unités viennent de l'application."""
+from __future__ import annotations
+
+import math
+
+from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorStateClass
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import slugify
+
+from . import Obd2haConfigEntry, Vehicle
+from .const import DOMAIN, MAX_SENSORS, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE
+
+UNIT_CLASS = {
+    "°C": SensorDeviceClass.TEMPERATURE,
+    "bar": SensorDeviceClass.PRESSURE,
+    "mbar": SensorDeviceClass.PRESSURE,
+    "hPa": SensorDeviceClass.PRESSURE,
+    "kPa": SensorDeviceClass.PRESSURE,
+    "psi": SensorDeviceClass.PRESSURE,
+    "V": SensorDeviceClass.VOLTAGE,
+    "mV": SensorDeviceClass.VOLTAGE,
+    "A": SensorDeviceClass.CURRENT,
+    "W": SensorDeviceClass.POWER,
+    "kW": SensorDeviceClass.POWER,
+    "km/h": SensorDeviceClass.SPEED,
+    "km": SensorDeviceClass.DISTANCE,
+    "s": SensorDeviceClass.DURATION,
+    "min": SensorDeviceClass.DURATION,
+    "L": SensorDeviceClass.VOLUME_STORAGE,
+}
+PRECISION = {"tr/min": 0, "km": 0, "s": 0, "min": 0, "V": 2, "bar": 2}
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    """Capteurs déjà connus, puis ceux que l'application fait découvrir."""
+    registry = er.async_get(hass)
+
+    @callback
+    def attach(vehicle: Vehicle) -> None:
+        @callback
+        def add(values: dict[str, str]) -> None:
+            fresh = [k for k in values if k not in vehicle.sensors][: max(0, MAX_SENSORS - len(vehicle.sensors))]
+            vehicle.sensors.update(fresh)
+            async_add_entities([ObdSensor(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
+
+        vehicle.add_sensors = add
+
+    for vehicle in entry.runtime_data.vehicles.values():
+        prefix = f"{DOMAIN}_{vehicle.slug}_k"
+        restored = []
+        for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if reg.domain == "sensor" and reg.unique_id.startswith(prefix):
+                key = reg.unique_id[len(prefix) - 1 :]
+                unit = reg.unit_of_measurement or ""
+                vehicle.described[key] = (reg.original_name or key, unit)
+                vehicle.sensors.add(key)
+                restored.append(ObdSensor(vehicle, key, *vehicle.described[key], None))
+        async_add_entities(restored)
+        attach(vehicle)
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
+
+
+class ObdSensor(RestoreSensor):
+    """Une mesure ; garde sa dernière valeur quand la voiture est garée."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+
+    def __init__(self, vehicle: Vehicle, key: str, name: str, unit: str, value: str | None) -> None:
+        self._vehicle = vehicle
+        self._key = key
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_{key}"
+        self._attr_device_info = vehicle.device_info
+        self._attr_name = name
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_{slugify(name)}"
+        self._attr_native_unit_of_measurement = unit or None
+        self._attr_device_class = UNIT_CLASS.get(unit)
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_suggested_display_precision = PRECISION.get(unit, 1)
+        if self._attr_device_class is None:
+            self._attr_icon = "mdi:engine" if unit == "tr/min" else "mdi:car-info"
+        self._attr_native_value = self._parse(value)
+
+    @staticmethod
+    def _parse(value: str | None) -> float | None:
+        try:
+            number = float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self._attr_native_value is None and (last := await self.async_get_last_sensor_data()) is not None:
+            self._attr_native_value = last.native_value
+            # Le registre peut contenir l'unité d'affichage choisie par l'utilisateur
+            if last.native_unit_of_measurement:
+                self._attr_native_unit_of_measurement = last.native_unit_of_measurement
+                self._attr_device_class = UNIT_CLASS.get(last.native_unit_of_measurement)
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_UPDATE.format(self._vehicle.slug), self._update)
+        )
+
+    @callback
+    def _update(self, values: dict[str, str]) -> None:
+        value = self._parse(values.get(self._key))
+        if value is not None and value != self._attr_native_value:
+            self._attr_native_value = value
+            self.async_write_ha_state()

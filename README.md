@@ -1,0 +1,59 @@
+# OBD2HA
+
+Application Android qui envoie les données OBD2 de vos voitures vers Home Assistant, en temps réel.
+
+*Application non officielle, sans lien avec Home Assistant ni avec Torque.*
+
+Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier `custom_components/obd2ha`), indépendante de l'intégration Torque OBD-II : les deux peuvent être installées ensemble.
+
+L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
+
+> Version 0.2.1, première version d'essai.
+
+## Ce qu'elle fait
+
+- Plusieurs voitures, chacune avec son adaptateur ELM327 (Bluetooth, Bluetooth basse consommation ou Wi-Fi) et ses PID.
+- Choix de la voiture, ou mode automatique : le premier adaptateur qui répond.
+- Mesures OBD2 standard détectées automatiquement ; PID constructeur importés d'un fichier CSV de Torque ou des listes fournies (Renault, Dacia, Nissan, Lada…).
+- Envoi toutes les 1, 2, 5 ou 10 secondes, écran éteint compris, par le Wi-Fi ou les données mobiles.
+- Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
+- Voiture créée automatiquement dans Home Assistant.
+- Alarmes sur seuil, avec notification et voix.
+- Enregistrement des trajets en CSV sur le téléphone (facultatif).
+- Thème clair ou sombre, couleur, unités d'affichage.
+- Reprise automatique après une coupure de la voiture ou du réseau.
+
+Elle ne fait que lire : aucune commande d'effacement ou d'écriture ne peut être envoyée à la voiture.
+
+## Mise en route
+
+1. Dans les réglages Bluetooth d'Android, associez l'adaptateur (code `1234` ou `0000`).
+2. Dans Home Assistant, ajoutez ce dépôt à la Marketplace (dépôt personnalisé, type **Intégration**) et installez **OBD2HA**, ou copiez `custom_components/obd2ha` dans le dossier `custom_components` de votre configuration. Redémarrez, puis **Paramètres > Appareils et services > Ajouter une intégration > OBD2HA**. L'adresse à copier s'affiche ; **Configurer** permet de la revoir ou d'en créer une autre.
+3. Dans l'application, **Réglages > Enregistrement et envoi**, collez l'adresse en entier (avec la clé après `#`), puis **Tester la connexion**.
+4. Dans **Voitures**, ajoutez la voiture : elle est créée aussitôt dans Home Assistant.
+5. Choisissez l'adaptateur, puis importez vos PID constructeur si besoin.
+6. Dans **Direct**, appuyez sur **Démarrer**. La position part tout de suite, les mesures une fois le contact mis.
+
+Fermez Torque avant : un adaptateur ne parle qu'à une application à la fois.
+
+## Reprendre les PID constructeur de Torque
+
+Exportez vos PID personnalisés depuis Torque et importez ce fichier. Ne changez pas ensuite les noms courts : ils désignent les capteurs dans Home Assistant.
+
+## Présence de la voiture
+
+- `device_tracker.obd2ha_<voiture>` : à la maison, dans une zone ou absente.
+- `binary_sensor.obd2ha_<voiture>_en_deplacement` : allumé dès 5 km/h, éteint deux minutes après.
+
+La position est celle du téléphone, envoyée entre **Démarrer** et **Arrêter** : si le téléphone n'est pas dans la voiture, elle est fausse. À l'arrêt, la dernière position est conservée.
+
+## Limites connues
+
+- La clé protège tant qu'elle reste secrète : qui la possède, avec ce code, peut imiter l'application. En cas de doute, **Configurer > Créer une nouvelle adresse**.
+- Après une coupure du réseau, seules les dernières valeurs sont envoyées : l'intégration ne sait pas dater d'anciennes mesures.
+- Les valeurs calculées par Torque (consommation moyenne, coût du trajet…) et la lecture des codes défaut ne sont pas encore là.
+- Les formules qui utilisent d'autres PID (`VAL{…}`, `BARO()`) sont signalées à l'import et ne sont pas reprises.
+
+## Compiler
+
+Android Studio, ou `./gradlew :app:assembleDebug`. Tests : `./gradlew :app:testDebugUnitTest`, puis `pytest` pour l'intégration (avec `pytest-homeassistant-custom-component`). Signature : [docs/PUBLICATION.md](docs/PUBLICATION.md). Confidentialité : [docs/CONFIDENTIALITE.md](docs/CONFIDENTIALITE.md). Code tiers : [LICENCES-TIERCES.md](LICENCES-TIERCES.md).

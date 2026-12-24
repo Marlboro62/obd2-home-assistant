@@ -1,0 +1,93 @@
+package io.github.marlboro62.obd2ha.data
+
+import io.github.marlboro62.obd2ha.core.Alarm
+import io.github.marlboro62.obd2ha.core.LinkType
+import io.github.marlboro62.obd2ha.core.Units
+import io.github.marlboro62.obd2ha.core.Pid
+import io.github.marlboro62.obd2ha.core.Vehicle
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Config(
+    /** Adresse privée affichée par l'intégration, clé comprise. */
+    val url: String = "",
+    val intervalS: Int = 2,
+    val gps: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    /** Véhicule choisi, ou vide : l'appli essaie chaque adaptateur. */
+    val selected: String = "",
+    val vehicles: List<Vehicle> = emptyList(),
+    /** « auto », « clair » ou « sombre ». */
+    val theme: String = "auto",
+    val accent: Int = 0,
+    val autoStart: Boolean = true,
+    val units: Units = Units(),
+    /** Intervalle des mesures lentes. */
+    val slowS: Int = 10,
+    val logTrips: Boolean = false,
+    val voice: Boolean = true,
+    val voiceLink: Boolean = false,
+    val alarms: List<Alarm> = emptyList(),
+)
+
+object Json {
+    fun write(c: Config): String = JSONObject()
+        .put("format", 2).put("url", c.url).put("intervalS", c.intervalS).put("gps", c.gps).put("keepScreenOn", c.keepScreenOn)
+        .put("selected", c.selected)
+        .put("theme", c.theme).put("accent", c.accent).put("autoStart", c.autoStart).put("slowS", c.slowS)
+        .put("miles", c.units.miles).put("fahrenheit", c.units.fahrenheit).put("pressure", c.units.pressure)
+        .put("logTrips", c.logTrips).put("voice", c.voice).put("voiceLink", c.voiceLink)
+        .put("alarms", JSONArray(c.alarms.map(::alarm)))
+        .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
+
+    fun read(text: String): Config {
+        val o = JSONObject(text)
+        return Config(
+            url = o.optString("url"), intervalS = o.optInt("intervalS", 2).coerceIn(1, 60), gps = o.optBoolean("gps", true),
+            keepScreenOn = o.optBoolean("keepScreenOn", true), selected = o.optString("selected"),
+            vehicles = objects(o.optJSONArray("vehicles")).map(::vehicle),
+            theme = o.optString("theme", "auto"), accent = o.optInt("accent"), // Avant le format 2, l'option existait à peine : elle est activée d'office
+            autoStart = o.optInt("format") < 2 || o.optBoolean("autoStart", true),
+            units = Units(o.optBoolean("miles"), o.optBoolean("fahrenheit"), o.optString("pressure")),
+            slowS = o.optInt("slowS", 10).coerceIn(1, 300), logTrips = o.optBoolean("logTrips"),
+            voice = o.optBoolean("voice", true), voiceLink = o.optBoolean("voiceLink"),
+            alarms = objects(o.optJSONArray("alarms")).map(::alarm),
+        )
+    }
+
+    private fun alarm(a: Alarm) = JSONObject().put("id", a.id).put("vehicle", a.vehicleId).put("pid", a.pidId).put("label", a.label)
+        .put("unit", a.unit).put("above", a.above).put("threshold", a.threshold).put("enabled", a.enabled)
+
+    private fun alarm(o: JSONObject) = Alarm(
+        o.getString("id"), o.optString("vehicle"), o.optString("pid"), o.optString("label"), o.optString("unit"),
+        o.optBoolean("above", true), o.optDouble("threshold", 0.0), o.optBoolean("enabled", true),
+    )
+
+    private fun vehicle(v: Vehicle) = JSONObject()
+        .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
+        .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
+        .put("haName", v.haName).put("pids", JSONArray(v.pids.map(::pid)))
+
+    private fun vehicle(o: JSONObject): Vehicle = Vehicle(
+        id = o.getString("id"), name = o.optString("name"),
+        link = runCatching { LinkType.valueOf(o.optString("link")) }.getOrDefault(LinkType.CLASSIC),
+        address = o.optString("address"), adapterName = o.optString("adapterName"),
+        protocol = o.optString("protocol", "0"), lastProtocol = o.optString("lastProtocol"),
+        disabledStandard = o.optJSONArray("disabled")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+        pids = objects(o.optJSONArray("pids")).map(::pid),
+        haName = o.optString("haName"),
+    )
+
+    private fun pid(p: Pid) = JSONObject()
+        .put("name", p.name).put("short", p.shortName).put("request", p.request).put("equation", p.equation).put("unit", p.unit)
+        .put("header", p.header).put("start", p.startDiagnostic).put("enabled", p.enabled).put("slow", p.slow)
+        .apply { p.min?.let { put("min", it) }; p.max?.let { put("max", it) } }
+
+    private fun pid(o: JSONObject): Pid = Pid.custom(
+        name = o.optString("name"), shortName = o.optString("short"), request = o.optString("request"), equation = o.optString("equation"),
+        unit = o.optString("unit"), min = o.optDouble("min").takeIf { it.isFinite() }, max = o.optDouble("max").takeIf { it.isFinite() },
+        header = o.optString("header"), startDiagnostic = o.optString("start"),
+    ).copy(enabled = o.optBoolean("enabled", true), slow = o.optBoolean("slow"))
+
+    private fun objects(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
+}

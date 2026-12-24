@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "OBD2HA",
+        "description": "A private address will be created for the OBD2HA Android app. The app adds the cars by itself."
+      }
+    },
+    "abort": {
+      "already_configured": "OBD2HA is already set up.",
+      "single_instance_allowed": "OBD2HA is already set up."
+    },
+    "create_entry": {
+      "default": "In the app, open **Réglages → Enregistrement et envoi → Adresse privée** and paste:\n\n`{url}`\n\nKeep this address secret: it is enough to send data. You can see it again with **Configure**."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OBD2HA",
+        "menu_options": {
+          "address": "Show the address to paste in the app",
+          "new_address": "Create a new address"
+        }
+      },
+      "new_address": {
+        "title": "Create a new address",
+        "description": "The current address will stop working: paste the new one in the app."
+      }
+    },
+    "abort": {
+      "address": "Address to paste in the app:\n\n`{url}`"
+    }
+  }
+}

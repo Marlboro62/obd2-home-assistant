@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "OBD2HA",
+        "description": "Une adresse privée va être créée pour l'application Android OBD2HA. Les voitures seront ajoutées toutes seules par l'application."
+      }
+    },
+    "abort": {
+      "already_configured": "OBD2HA est déjà installée.",
+      "single_instance_allowed": "OBD2HA est déjà installée."
+    },
+    "create_entry": {
+      "default": "Dans l'application : **Réglages → Enregistrement et envoi → Adresse privée**, colle :\n\n`{url}`\n\nGarde cette adresse secrète : elle suffit pour envoyer des données. Tu peux la revoir avec **Configurer**."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OBD2HA",
+        "menu_options": {
+          "address": "Voir l'adresse à coller dans l'application",
+          "new_address": "Créer une nouvelle adresse"
+        }
+      },
+      "new_address": {
+        "title": "Créer une nouvelle adresse",
+        "description": "L'adresse actuelle cessera de fonctionner : il faudra coller la nouvelle dans l'application."
+      }
+    },
+    "abort": {
+      "address": "Adresse à coller dans l'application :\n\n`{url}`"
+    }
+  }
+}

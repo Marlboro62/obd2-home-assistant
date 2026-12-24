@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Maison -->
+    <path android:pathData="M54,29 L78,49 L78,77 L30,77 L30,49 Z" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" />
+    <!-- Voiture -->
+    <path android:fillColor="#4FD1C5" android:pathData="M40,60 L44,51 Q45,49 47,49 L61,49 Q63,49 64,51 L68,60 Q70,61 70,63 L70,70 L64,70 L64,67 L44,67 L44,70 L38,70 L38,63 Q38,61 40,60 Z M45,58 L63,58 L60.5,53 L47.5,53 Z" android:fillType="evenOdd" />
+</vector>

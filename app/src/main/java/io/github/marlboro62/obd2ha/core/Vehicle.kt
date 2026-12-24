@@ -1,0 +1,24 @@
+package io.github.marlboro62.obd2ha.core
+
+enum class LinkType { CLASSIC, BLE, WIFI, DEMO }
+
+data class Vehicle(
+    val id: String,
+    /** Nom du profil : le même que celui du véhicule dans Home Assistant. */
+    val name: String,
+    val link: LinkType = LinkType.CLASSIC,
+    /** Adresse Bluetooth, ou « ip:port » en Wi-Fi. */
+    val address: String = "",
+    val adapterName: String = "",
+    val protocol: String = "0",
+    val lastProtocol: String = "",
+    val pids: List<Pid> = emptyList(),
+    /** Clés des PID normalisés à ne pas lire. */
+    val disabledStandard: Set<String> = emptySet(),
+    /** Véhicule Home Assistant auquel le profil est relié, vide tant que ce n'est pas confirmé. */
+    val haName: String = "",
+) {
+    /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
+    val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO
+    val ready: Boolean get() = name.isNotBlank() && (link == LinkType.DEMO || address.isNotBlank())
+}

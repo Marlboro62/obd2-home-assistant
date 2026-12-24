@@ -1,0 +1,337 @@
+package io.github.marlboro62.obd2ha.service
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.media.AudioAttributes
+import android.os.Build
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import io.github.marlboro62.obd2ha.App
+import io.github.marlboro62.obd2ha.R
+import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.link.Links
+import io.github.marlboro62.obd2ha.ui.MainActivity
+import io.github.marlboro62.obd2ha.ui.display
+import kotlinx.coroutines.*
+import java.io.IOException
+import java.util.Locale
+
+/** Garde la liaison avec la voiture et l'envoi vers Home Assistant quand l'écran est éteint. */
+class ObdService : Service(), LocationListener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var wake: PowerManager.WakeLock? = null
+    private var job: Job? = null
+    @Volatile private var transport: Transport? = null
+    @Volatile private var fix: Fix? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) { stop(); return START_NOT_STICKY }
+        try {
+            foreground("Démarrage…")
+        } catch (e: Exception) {
+            // Android refuse le service si une autorisation manque ou vient d'être retirée
+            Live.log("Service refusé par Android : ${e.message}")
+            Live.set { Status(adapter = Line(Light.ERROR, "Autorisation manquante")) }
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (speech == null) startSpeech()
+        if (job?.isActive != true) job = scope.launch { run() }
+        return START_NOT_STICKY
+    }
+
+    private fun stop() {
+        transport?.close()
+        scope.coroutineContext.cancelChildren()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        transport?.close()
+        scope.cancel()
+        runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
+        speech?.shutdown()
+        wake?.takeIf { it.isHeld }?.release()
+        Live.set { Status() }
+        super.onDestroy()
+    }
+
+    private val config get() = (application as App).store.config.value
+
+    @SuppressLint("WakelockTimeout") // libéré dans onDestroy, le trajet n'a pas de durée connue
+    private suspend fun run() = coroutineScope {
+        wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OBD2HA:trajet").apply { acquire() }
+        Live.set { Status(running = true, adapter = Line(Light.WAIT, "Recherche…")) }
+        startGps()
+        (application as App).register()
+        launch { presence() }
+        var pause = 5_000L
+        while (currentCoroutineContext().isActive) {
+            val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO) }
+            if (candidates.isEmpty()) {
+                Live.set { it.copy(adapter = Line(Light.WAIT, "À choisir dans Voitures")) }
+                delay(5_000); continue
+            }
+            for (v in candidates) {
+                currentCoroutineContext().ensureActive()
+                val worked = session(v)
+                if (worked) pause = 5_000L
+            }
+            Live.set { it.copy(groups = emptyList()) }
+            notify("En attente de la voiture")
+            delay(pause)
+            pause = (pause * 2).coerceAtMost(30_000)
+        }
+    }
+
+    /** Une connexion, du branchement à la coupure. Renvoie true si la voiture a répondu. */
+    private suspend fun session(v: Vehicle): Boolean = coroutineScope {
+        var worked = false
+        Live.readings.clear()
+        Live.set { it.copy(vehicle = v.name, adapter = Line(Light.WAIT, "Connexion à ${v.adapterName.ifEmpty { "l'adaptateur" }}…"), car = Line(), groups = emptyList()) }
+        Live.log("— ${v.name} : connexion à ${v.adapterName.ifEmpty { v.link.name }}")
+        var sender: Job? = null
+        try {
+            val link = Links.create(this@ObdService, v).also { transport = it }
+            link.open()
+            Live.set { it.copy(adapter = Line(Light.OK, "Connecté"), car = Line(Light.WAIT, "Recherche de la voiture…")) }
+            val elm = ElmClient(link, ExchangeFilter(Live::log))
+            elm.start(v.protocol, v.lastProtocol)
+            worked = true
+            if (elm.protocol.isNotEmpty() && elm.protocol != v.lastProtocol) {
+                val store = (application as App).store
+                store.config.value.vehicles.find { it.id == v.id }?.let { store.save(it.copy(lastProtocol = elm.protocol)) }
+            }
+            val reader = Reader(elm, v, elm.supported(), Live.readings, config.slowS * 1000L)
+            Live.log("${reader.groups.size} requêtes à lire en boucle")
+            Live.set { it.copy(car = Line(Light.OK, "Lecture en cours"), groups = reader.groups) }
+            notify("${v.name} : lecture en cours")
+            lastRead = v.id; reading = true
+            sender = launch {
+                launch { send(v, reader.groups) }
+                launch { watch(v, reader.groups) }
+            }
+            if (config.voiceLink) say("${v.name} connectée")
+            while (isActive) if (!reader.turn { !isActive }) delay(100)
+        } catch (e: CarSilent) {
+            Live.log(e.message.orEmpty())
+            Live.set { it.copy(car = Line(Light.WAIT, e.message.orEmpty())) }
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            Live.log(e.message.orEmpty())
+            Live.set { it.copy(adapter = Line(Light.ERROR, e.message.orEmpty()), car = Line()) }
+        } catch (e: SecurityException) {
+            Live.set { it.copy(adapter = Line(Light.ERROR, "Autorisation Bluetooth manquante")) }
+        } finally {
+            reading = false
+            sender?.cancel()
+            transport?.close(); transport = null
+        }
+        worked
+    }
+
+    /** Une voiture est lue : l'envoi des mesures contient déjà la position. */
+    @Volatile private var reading = false
+    @Volatile private var lastRead = ""
+
+    /** Position envoyée dès le démarrage, sans attendre l'adaptateur ni le contact. */
+    private suspend fun presence() {
+        var payload: Pair<String, Payload>? = null
+        var pacer = PositionPacer()
+        while (currentCoroutineContext().isActive) {
+            delay(1_000)
+            val c = config
+            if (reading || !c.gps) continue
+            val named = c.vehicles.filter { it.named }
+            // Jamais au hasard : la voiture choisie, la dernière lue, ou la seule
+            val v = if (c.selected.isNotEmpty()) named.find { it.id == c.selected } else named.find { it.id == lastRead } ?: named.singleOrNull()
+            val f = fix
+            if (v == null || f == null || System.currentTimeMillis() - f.at > 60_000) continue
+            val problem = HaSender.problem(c.url)
+            if (problem != null) { Live.set { it.copy(ha = Line(Light.ERROR, if (c.url.isBlank()) "Adresse à saisir dans Réglages" else problem)) }; continue }
+            if (payload?.first != v.name) { payload = v.name to Payload(v.name); pacer = PositionPacer() }
+            val now = System.currentTimeMillis()
+            if (!pacer.due(f, now)) continue
+            val r = HaSender(c.url).send(payload!!.second.position(f))
+            currentCoroutineContext().ensureActive()
+            when (r) {
+                HaSender.Result.Ok -> { pacer.sent(f, now); Live.set { it.copy(ha = Line(Light.OK, "Position de ${v.name} reçue"), sent = it.sent + 1) } }
+                HaSender.Result.UnknownWebhook -> { error(HaSender.UNKNOWN); delay(5_000) }
+                is HaSender.Result.Failed -> { error(r.reason); delay(3_000) }
+            }
+        }
+    }
+
+    /** Alarmes et enregistrement du trajet, sur les mêmes valeurs que l'envoi. */
+    private suspend fun watch(v: Vehicle, groups: List<PidGroup>) {
+        val alarms = AlarmWatch()
+        var trip: TripLog? = null
+        var logAt = 0L
+        while (currentCoroutineContext().isActive) {
+            val now = System.currentTimeMillis()
+            for ((a, value) in alarms.check(config.alarms, v.id, now, Live.readings::get)) alert(a, value)
+            if (config.logTrips && now >= logAt) {
+                logAt = now + config.intervalS * 1000L
+                try {
+                    val t = trip ?: TripLog((application as App).store.trips, v.name, groups.flatMap { it.pids } + Reader.VOLTAGE, now).also { trip = it }
+                    t.add(Live.readings, fix, now)
+                } catch (e: IOException) {
+                    Live.log("Trajet non enregistré : plus de place ?"); logAt = now + 60_000
+                }
+            }
+            delay(500)
+        }
+    }
+
+    private fun alert(a: Alarm, value: Double) {
+        val shown = config.units.convert(value, a.unit).let { (x, u) -> "${display(x)} $u".trim() }
+        Live.log("Alarme : ${a.label} $shown")
+        val n = NotificationCompat.Builder(this, ALARMS).setSmallIcon(R.drawable.ic_notif).setContentTitle(a.label)
+            .setContentText("${if (a.above) "Trop haut" else "Trop bas"} : $shown").setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        getSystemService(NotificationManager::class.java).notify(a.id, 2, n)
+        if (config.voice) say("Attention. ${a.label}, $shown")
+    }
+
+    private var speech: TextToSpeech? = null
+    @Volatile private var speechReady = false
+
+    private fun startSpeech() {
+        speech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                speech?.language = Locale.FRENCH
+                speech?.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                speechReady = true
+            }
+        }
+    }
+
+    private fun say(text: String) { if (speechReady) speech?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
+
+    private suspend fun send(v: Vehicle, groups: List<PidGroup>) {
+        if (v.link == LinkType.DEMO) { Live.set { it.copy(ha = Line(Light.OFF, "Démo : rien n'est envoyé")) }; return }
+        val payload = Payload(v.name)
+        var named = false
+        while (currentCoroutineContext().isActive) {
+            val problem = HaSender.problem(config.url)
+            if (problem != null) {
+                Live.set { it.copy(ha = Line(Light.ERROR, if (config.url.isBlank()) "Adresse à saisir dans Réglages" else problem)) }
+                delay(3_000); continue
+            }
+            val t = System.currentTimeMillis()
+            val ha = HaSender(config.url)
+            // Les noms partent avant les valeurs, puis si Home Assistant les redemande
+            val names = if (named) null else payload.names(groups)
+            var result: HaSender.Result = names?.let { ha.send(it) } ?: HaSender.Result.Ok
+            if (result == HaSender.Result.Ok) {
+                named = true
+                val values = payload.values(groups, Live.readings, fix, t)
+                if (values == null) { delay(500); continue }
+                result = ha.send(values)
+                if (ha.namesWanted) named = false
+            }
+            currentCoroutineContext().ensureActive()
+            when (val r = result) {
+                HaSender.Result.Ok -> Live.set { it.copy(ha = Line(Light.OK, "Données reçues"), sent = it.sent + 1) }
+                HaSender.Result.UnknownWebhook -> error(HaSender.UNKNOWN)
+                is HaSender.Result.Failed -> error(r.reason)
+            }
+            // Pas de rattrapage après une coupure : Home Assistant daterait les anciennes valeurs de maintenant
+            delay((config.intervalS * 1000L - (System.currentTimeMillis() - t)).coerceAtLeast(if (result == HaSender.Result.Ok) 200 else 3_000))
+        }
+    }
+
+    private fun error(text: String) {
+        if (Live.status.value.ha.text != text) Live.log("Home Assistant : $text")
+        Live.set { it.copy(ha = Line(Light.ERROR, text)) }
+    }
+
+    private fun locationAllowed() = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun startGps() {
+        if (!config.gps) { Live.set { it.copy(gps = Line(Light.OFF, "Désactivé")) }; return }
+        if (!locationAllowed()) { Live.set { it.copy(gps = Line(Light.OFF, "Non autorisé")) }; return }
+        try {
+            val manager = getSystemService(LocationManager::class.java)
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+            // Au garage, sans satellite, le réseau donne une première position
+            if (LocationManager.NETWORK_PROVIDER in manager.allProviders) {
+                manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 0f, this, Looper.getMainLooper())
+            }
+            Live.set { it.copy(gps = Line(Light.WAIT, "Recherche…")) }
+        } catch (e: SecurityException) {
+            Live.set { it.copy(gps = Line(Light.OFF, "Non autorisé")) }
+        } catch (e: IllegalArgumentException) {
+            Live.set { it.copy(gps = Line(Light.ERROR, "GPS indisponible")) }
+        }
+    }
+
+    private var satelliteAt = 0L
+
+    override fun onLocationChanged(l: Location) {
+        val now = System.currentTimeMillis()
+        if (l.provider == LocationManager.NETWORK_PROVIDER) {
+            if (now - satelliteAt < 20_000 || !l.hasAccuracy() || l.accuracy > 200) return
+        } else satelliteAt = now
+        fix = Fix(
+            l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy.toDouble() else 0.0, if (l.hasAltitude()) l.altitude else null,
+            if (l.hasSpeed()) l.speed * 3.6 else null, if (l.hasBearing()) l.bearing.toDouble() else null, System.currentTimeMillis(),
+        )
+        Live.set { it.copy(gps = Line(Light.OK, "Précision ${l.accuracy.toInt()} m")) }
+    }
+
+    override fun onProviderDisabled(provider: String) = if (provider != LocationManager.GPS_PROVIDER) Unit else Live.set { it.copy(gps = Line(Light.ERROR, "Localisation coupée")) }
+    override fun onProviderEnabled(provider: String) = if (provider != LocationManager.GPS_PROVIDER) Unit else Live.set { it.copy(gps = Line(Light.WAIT, "Recherche…")) }
+    @Deprecated("Appelée par Android 9 et avant")
+    override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, ObdService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notif).setContentTitle("OBD2HA").setContentText(text)
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).addAction(0, "Arrêter", stop).build()
+    }
+
+    private fun notify(text: String) = getSystemService(NotificationManager::class.java).notify(1, notification(text))
+
+    private fun foreground(text: String) {
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL, "Liaison avec la voiture", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(ALARMS, "Alarmes", NotificationManager.IMPORTANCE_HIGH))
+        val type = if (Build.VERSION.SDK_INT >= 29) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                if (config.gps && locationAllowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        } else 0
+        ServiceCompat.startForeground(this, 1, notification(text), type)
+    }
+
+    companion object {
+        private const val CHANNEL = "liaison"
+        private const val ALARMS = "alarmes"
+        private const val STOP = "io.github.marlboro62.obd2ha.STOP"
+
+        fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java))
+        fun stop(c: Context) { c.startService(Intent(c, ObdService::class.java).setAction(STOP)) }
+    }
+}

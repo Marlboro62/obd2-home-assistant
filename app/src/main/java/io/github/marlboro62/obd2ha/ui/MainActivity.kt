@@ -1,0 +1,90 @@
+package io.github.marlboro62.obd2ha.ui
+
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marlboro62.obd2ha.App
+import io.github.marlboro62.obd2ha.service.Live
+import io.github.marlboro62.obd2ha.service.ObdService
+import androidx.compose.ui.platform.LocalContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as App
+        setContent {
+            val config by app.store.config.collectAsStateWithLifecycle()
+            AppTheme(config.theme, config.accent) { Root(app) }
+        }
+    }
+}
+
+private val TABS = listOf("Direct", "Voitures", "Réglages")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Root(app: App) {
+    val config by app.store.config.collectAsStateWithLifecycle()
+    val status by Live.status.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf<Page?>(null) }
+    val vehicle = config.vehicles.find { it.id == editing }
+
+    val window = (androidx.activity.compose.LocalActivity.current)?.window
+    LaunchedEffect(status.running, config.keepScreenOn, tab) {
+        if (status.running && config.keepScreenOn && tab == 0) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    BackHandler(tab != 0) {
+        when { tab == 1 && vehicle != null -> editing = null; tab == 2 && page != null -> page = null; else -> tab = 0 }
+    }
+    val context = LocalContext.current
+    var autoDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        app.register()
+        // Une seule fois par ouverture : « Arrêter » n'est pas suivi d'un redémarrage
+        if (!autoDone && config.autoStart && !status.running && canStart(context, config)) ObdService.start(context)
+        autoDone = true
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) "OBD2HA" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab]) },
+                navigationIcon = {
+                    if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
+                    if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                TABS.forEachIndexed { i, t ->
+                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(t) })
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            when {
+                tab == 0 -> LiveScreen(app.store, config, status, { tab = it }) { editing = it; tab = 1 }
+                tab == 1 && vehicle != null -> VehicleScreen(app.store, vehicle, status.running, close = { editing = null })
+                tab == 1 -> VehiclesScreen(app.store, config) { editing = it }
+                else -> SettingsScreen(app.store, config, status.running, page) { page = it }
+            }
+        }
+    }
+}

@@ -1,0 +1,39 @@
+"""Constantes de l'intégration OBD2HA."""
+from __future__ import annotations
+
+import re
+from typing import Final
+
+DOMAIN: Final = "obd2ha"
+
+SIGNAL_NEW_VEHICLE: Final = f"{DOMAIN}_new_vehicle"
+SIGNAL_UPDATE: Final = DOMAIN + "_update_{}"
+
+# Signature des envois : HMAC-SHA256 de « heure\nnuméro\ncorps » avec la clé d'association
+CONF_KEY: Final = "key"
+HEADER_TIME: Final = "X-OBD2HA-Time"
+HEADER_NONCE: Final = "X-OBD2HA-Nonce"
+HEADER_SIGNATURE: Final = "X-OBD2HA-Signature"
+CLOCK_SECONDS: Final = 600  # écart d'horloge accepté entre le téléphone et Home Assistant
+
+MAX_VEHICLES: Final = 20
+MAX_SENSORS: Final = 500
+MAX_NAME: Final = 60
+
+TIMEOUT_SECONDS: Final = 120  # sans envoi : application déconnectée, véhicule à l'arrêt
+MOVING_KMH: Final = 5  # le GPS d'un téléphone immobile dérive un peu
+
+KEY_LATITUDE: Final = "kff1006"
+KEY_LONGITUDE: Final = "kff1005"
+KEY_ACCURACY: Final = "kff1239"
+KEY_ALTITUDE: Final = "kff1010"
+KEY_BEARING: Final = "kff1007"
+KEY_GPS_SPEED: Final = "kff1001"
+KEY_SPEED: Final = "kd"
+
+# Portés par la position, sans capteur séparé
+POSITION_KEYS: Final = {KEY_LATITUDE, KEY_LONGITUDE, KEY_ACCURACY, KEY_ALTITUDE, KEY_BEARING}
+# Connu d'avance : la position peut partir avant toute lecture de la voiture
+BUILTIN: Final = {KEY_GPS_SPEED: ("Vitesse GPS", "km/h")}
+
+VALID_KEY: Final = re.compile(r"^k[0-9a-z_]{1,60}$")

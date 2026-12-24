@@ -1,0 +1,187 @@
+"""OBD2HA : reçoit les mesures de l'application Android OBD2HA.
+
+Une seule entrée, une seule adresse privée (webhook + clé). Un envoi sans signature valide est
+refusé : seule une application associée avec la clé est écoutée. Chaque envoi porte le nom de la voiture ;
+une voiture inconnue devient aussitôt un appareil, même sans aucune mesure.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+import hashlib
+import hmac
+import logging
+import secrets
+import time
+from typing import Any
+from urllib.parse import parse_qsl
+
+from aiohttp import web
+
+from homeassistant.components import webhook
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_WEBHOOK_ID, Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import DeviceEntry, DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util import dt as dt_util, slugify
+
+from .const import (
+    BUILTIN,
+    CLOCK_SECONDS,
+    CONF_KEY,
+    DOMAIN,
+    HEADER_NONCE,
+    HEADER_SIGNATURE,
+    HEADER_TIME,
+    MAX_NAME,
+    MAX_VEHICLES,
+    POSITION_KEYS,
+    SIGNAL_NEW_VEHICLE,
+    SIGNAL_UPDATE,
+    VALID_KEY,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.DEVICE_TRACKER]
+
+
+@dataclass
+class Vehicle:
+    """Une voiture : l'identifiant vient de son nom dans l'application et ne change plus."""
+
+    slug: str
+    name: str
+    # clé -> (nom, unité), annoncés par l'application
+    described: dict[str, tuple[str, str]] = field(default_factory=lambda: dict(BUILTIN))
+    sensors: set[str] = field(default_factory=set)
+    last_seen: datetime | None = None
+    add_sensors: Callable[[dict[str, str]], None] | None = None
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return DeviceInfo(identifiers={(DOMAIN, self.slug)}, name=self.name, manufacturer="OBD2HA", model="Voiture (OBD2)")
+
+
+@dataclass
+class Hub:
+    """Voitures connues."""
+
+    vehicles: dict[str, Vehicle] = field(default_factory=dict)
+    # Envois déjà acceptés : un envoi recopié ne passe pas deux fois
+    nonces: dict[str, float] = field(default_factory=dict)
+    warned: bool = False
+
+
+type Obd2haConfigEntry = ConfigEntry[Hub]
+
+
+def new_credentials() -> dict[str, str]:
+    """Nouvelle adresse et nouvelle clé."""
+    return {CONF_WEBHOOK_ID: webhook.async_generate_id(), CONF_KEY: secrets.token_urlsafe(32)}
+
+
+def pairing_url(hass: HomeAssistant, data: Mapping[str, Any]) -> str:
+    """Adresse à coller dans l'application. La clé, après « # », n'est jamais transmise sur le réseau."""
+    return f"{webhook.async_generate_url(hass, data[CONF_WEBHOOK_ID])}#{data[CONF_KEY]}"
+
+
+def _check(hub: Hub, key: str, headers: Mapping[str, str], body: str) -> str | None:
+    """None si l'envoi vient d'une application associée, sinon la raison du refus."""
+    sent, nonce = headers.get(HEADER_TIME, ""), headers.get(HEADER_NONCE, "")
+    expected = hmac.new(key.encode(), f"{sent}\n{nonce}\n{body}".encode(), hashlib.sha256).hexdigest()
+    signature = headers.get(HEADER_SIGNATURE, "")
+    if not nonce or not hmac.compare_digest(expected.encode(), signature.encode()):
+        return "signature"
+    now = time.time()
+    if not sent.isdecimal() or abs(now - int(sent)) > CLOCK_SECONDS:
+        return "clock"
+    for old in [n for n, at in hub.nonces.items() if now - at > 2 * CLOCK_SECONDS]:
+        del hub.nonces[old]
+    if nonce in hub.nonces:
+        return "duplicate"
+    hub.nonces[nonce] = now
+    return None
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
+    """Reprend les voitures connues puis écoute l'adresse privée."""
+    hub = entry.runtime_data = Hub()
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
+        for domain, slug in device.identifiers:
+            if domain == DOMAIN:
+                hub.vehicles[slug] = Vehicle(slug, device.name or slug)
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    async def handle(hass: HomeAssistant, _hook: str, request: web.Request) -> web.Response:
+        body = await request.text()
+        refused = _check(hub, entry.data[CONF_KEY], request.headers, body)
+        if refused == "duplicate":
+            return web.Response(text="OBD2HA duplicate")
+        if refused is not None:
+            if not hub.warned:
+                hub.warned = True
+                _LOGGER.warning("Envoi refusé (%s) : il ne vient pas d'une application associée", refused)
+            return web.Response(status=403, text="OBD2HA " + refused)
+        data = {key: value.strip() for key, value in parse_qsl(body)}
+        return web.Response(text="OBD2HA " + _receive(hass, entry, data))
+
+    webhook.async_register(hass, DOMAIN, "OBD2HA", entry.data[CONF_WEBHOOK_ID], handle, allowed_methods=["POST"])
+    entry.async_on_unload(lambda: webhook.async_unregister(hass, entry.data[CONF_WEBHOOK_ID]))
+    return True
+
+
+@callback
+def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]) -> str:
+    """Traite un envoi et dit à l'application ce qui en a été fait."""
+    name = data.get("profileName", "")
+    if not name:
+        return "ok"  # bouton « Tester la connexion »
+    # slugify rend « unknown » pour un nom sans lettre ni chiffre utilisable
+    slug = slugify(name)
+    if len(name) > MAX_NAME or not slug or slug == "unknown":
+        return "invalid"
+
+    hub = entry.runtime_data
+    created = (vehicle := hub.vehicles.get(slug)) is None
+    if vehicle is None:
+        if len(hub.vehicles) >= MAX_VEHICLES:
+            return "limit"
+        vehicle = hub.vehicles[slug] = Vehicle(slug, name)
+        dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **vehicle.device_info)
+        async_dispatcher_send(hass, SIGNAL_NEW_VEHICLE, vehicle)
+        _LOGGER.info("Nouvelle voiture : %s", name)
+
+    for key, value in data.items():
+        if key.startswith("name.") and VALID_KEY.match(pid := key[5:]) and value:
+            vehicle.described[pid] = (value[:100], data.get(f"unit.{pid}", "")[:20])
+
+    values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
+    missing = False
+    if values:
+        vehicle.last_seen = dt_util.utcnow()
+        new = {k: v for k, v in values.items() if k not in vehicle.sensors and k not in POSITION_KEYS}
+        missing = any(k not in vehicle.described for k in new)
+        ready = {k: v for k, v in new.items() if k in vehicle.described}
+        if ready and vehicle.add_sensors is not None:
+            vehicle.add_sensors(ready)
+        async_dispatcher_send(hass, SIGNAL_UPDATE.format(slug), values)
+    # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
+    return f"{'created' if created else 'existing'}{'+names' if missing else ''}:{vehicle.name}"
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
+    """Arrêt de l'intégration."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: Obd2haConfigEntry, device: DeviceEntry) -> bool:
+    """Une voiture se supprime depuis sa page ; elle reviendra si l'application l'envoie encore."""
+    for domain, slug in device.identifiers:
+        if domain == DOMAIN:
+            entry.runtime_data.vehicles.pop(slug, None)
+    return True
