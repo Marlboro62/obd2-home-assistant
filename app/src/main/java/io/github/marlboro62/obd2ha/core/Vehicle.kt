@@ -21,6 +21,11 @@ data class Vehicle(
     val removed: Set<String> = emptySet(),
     /** Empreinte des noms et unités déjà transmis. */
     val synced: String = "",
+    val profile: Profile = Profile(),
+    /** Parler au moteur par l'autre adresse : générale en 11 bits, directe en 29 bits. */
+    val altHeader: Boolean = false,
+    /** Commandes de réglage ajoutées par l'utilisateur, voir [ElmSetup]. */
+    val elmSetup: String = "",
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO

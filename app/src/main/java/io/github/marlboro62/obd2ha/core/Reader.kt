@@ -32,7 +32,7 @@ class PidGroup(val pids: List<Pid>) {
 /** Lit en boucle les PID d'un véhicule sur un adaptateur déjà initialisé. */
 class Reader(
     private val elm: ElmClient,
-    vehicle: Vehicle,
+    private val vehicle: Vehicle,
     supported: Set<Int>,
     private val readings: Readings,
     private val slowMs: Long = 10_000,
@@ -66,7 +66,7 @@ class Reader(
             g.misses = 0
             g.due = if (g.slow) at + slowMs else at
             for (p in g.pids) {
-                val v = p.formula?.eval(data)?.takeIf(p::accepts)
+                val v = p.formula?.eval(data)?.let { if (p.key == "kd" && !p.custom) it * vehicle.profile.speedFactor else it }?.takeIf(p::accepts)
                 // Un code partagé garde toujours toutes ses valeurs, sinon l'ordre serait décalé dans Home Assistant
                 if (v != null || (p.custom && g.pids.size > 1)) readings.put(Reading(p, v ?: Double.NaN, at))
             }

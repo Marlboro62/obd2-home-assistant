@@ -115,7 +115,7 @@ class ObdService : Service(), LocationListener {
             link.open()
             Live.set { it.copy(adapter = Line(Light.OK, "Connecté"), car = Line(Light.WAIT, "Recherche de la voiture…")) }
             val elm = ElmClient(link, ExchangeFilter(Live::log))
-            elm.start(v.protocol, v.lastProtocol)
+            elm.start(v.protocol, v.lastProtocol, ElmSetup.commands(v.elmSetup).filter(ElmSetup.ALLOWED::matches), v.altHeader)
             worked = true
             if (elm.protocol.isNotEmpty() && elm.protocol != v.lastProtocol) {
                 val store = (application as App).store
@@ -123,12 +123,16 @@ class ObdService : Service(), LocationListener {
             }
             val reader = Reader(elm, v, elm.supported(), Live.readings, config.slowS * 1000L)
             Live.log("${reader.groups.size} requêtes à lire en boucle")
-            Live.set { it.copy(car = Line(Light.OK, "Lecture en cours"), groups = reader.groups) }
+            // Les calculs s'affichent et partent comme les mesures lues
+            val computed = TripComputer.available(v, reader.groups.flatMap { g -> g.pids.filter { !it.custom }.map { it.key } }.toSet())
+            val groups = (if (computed.isEmpty()) emptyList() else listOf(PidGroup(computed))) + reader.groups
+            Live.set { it.copy(car = Line(Light.OK, "Lecture en cours"), groups = groups) }
             notify("${v.name} : lecture en cours")
             lastRead = v.id; reading = true
             sender = launch {
-                launch { send(v, reader.groups) }
-                launch { watch(v, reader.groups) }
+                launch { compute(v) }
+                launch { send(v, groups) }
+                launch { watch(v, groups) }
             }
             if (config.voiceLink) say("${v.name} connectée")
             while (isActive) if (!reader.turn { !isActive }) delay(100)
@@ -179,6 +183,27 @@ class ObdService : Service(), LocationListener {
                 is HaSender.Result.Failed -> { error(r.reason); delay(3_000) }
             }
         }
+    }
+
+    private val trips = mutableMapOf<String, TripComputer>()
+
+    /** Consommation, autonomie, puissance… et compteurs de la voiture, gardés toutes les 30 s et à la coupure. */
+    private suspend fun compute(v: Vehicle) {
+        val now = System.currentTimeMillis()
+        val trip = trips[v.id]?.takeIf { it.resumable(now) } ?: TripComputer(Live.readings).also { trips[v.id] = it }
+        val store = (application as App).store
+        fun save() = try {
+            store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == v.id) it.copy(profile = trip.flush(it.profile, System.currentTimeMillis())) else it }) }
+        } catch (e: IOException) { Live.log("Compteurs non enregistrés : plus de place ?") }
+        var saveAt = now + 30_000
+        try {
+            while (currentCoroutineContext().isActive) {
+                val t = System.currentTimeMillis()
+                trip.step(config.vehicles.find { it.id == v.id }?.profile ?: return, t)
+                if (t >= saveAt) { save(); saveAt = t + 30_000 }
+                delay(500)
+            }
+        } finally { save() }
     }
 
     /** Alarmes et enregistrement du trajet, sur les mêmes valeurs que l'envoi. */

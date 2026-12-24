@@ -10,7 +10,7 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
     private var timeouts = 0
 
     private fun send(command: String, timeoutMs: Long = 3000): List<String> {
-        require(ALLOWED.matches(command)) { "Commande refusée : $command" }
+        require(ALLOWED.matches(command) || ElmSetup.ALLOWED.matches(command)) { "Commande refusée : $command" }
         val lines = try {
             ElmReply.lines(transport.exchange(command, timeoutMs), command).also { timeouts = 0 }
         } catch (e: AdapterTimeout) {
@@ -22,13 +22,15 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         return lines
     }
 
-    /** @param wanted « 0 » pour automatique, sinon un protocole ELM (« 6 » = CAN 11 bits 500 kb/s). */
-    fun start(wanted: String = "0", lastWorking: String = ""): String {
+    /** @param wanted « 0 » automatique approfondi, « F » automatique rapide, sinon un protocole ELM (« 6 » = CAN 11 bits 500 kb/s). */
+    fun start(wanted: String = "0", lastWorking: String = "", setup: List<String> = emptyList(), altHeader: Boolean = false): String {
         current = null
         send("ATZ", 6000)
         for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1")) send(c)
         val version = send("ATI").firstOrNull() ?: throw java.io.IOException("Cet appareil ne répond pas comme un adaptateur OBD2")
-        val attempts = if (wanted != "0") listOf(wanted)
+        for (c in setup) send(c)
+        val attempts = if (wanted == "F") listOf(lastWorking, "0").filter { it.isNotEmpty() }.distinct()
+        else if (wanted != "0") listOf(wanted)
         else (listOf(lastWorking) + "0" + listOf("6", "8", "7", "9", "5", "4", "3")).filter { it.isNotEmpty() }.distinct()
         val found = attempts.any { p ->
             send("ATSP$p")
@@ -42,8 +44,15 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         engineHeader = ""
         if (protocol == "6" || protocol == "8") {
             // Interroger directement le moteur évite les réponses mêlées de plusieurs calculateurs
-            send("ATSH7E0")
-            if (ElmReply.data(send("0100"), "0100") != null) engineHeader = "7E0" else send("ATSH7DF")
+            if (altHeader) send("ATSH7DF")
+            else {
+                send("ATSH7E0")
+                if (ElmReply.data(send("0100"), "0100") != null) engineHeader = "7E0" else send("ATSH7DF")
+            }
+            current = engineHeader
+        } else if (altHeader && isCan) {
+            send("ATSHDA10F1")
+            if (ElmReply.data(send("0100"), "0100") != null) engineHeader = "DA10F1" else send("ATSHDB33F1")
             current = engineHeader
         } else current = ""
         return version
@@ -96,7 +105,8 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         when {
             // Une adresse CAN n'a pas de sens sur une ligne K, et inversement
             target.length == 3 && !isCan -> {}
-            target.isEmpty() -> if (isCan && protocol in setOf("6", "8")) send("ATSH7DF")
+            target.isEmpty() -> if (protocol == "6" || protocol == "8") send("ATSH7DF") else if (isCan) { send("ATCP18"); send("ATSHDB33F1") }
+            target == engineHeader && target.length == 6 -> { send("ATCP18"); send("ATSH$target") }
             target.length == 8 -> { send("ATCP" + target.substring(0, 2)); send("ATSH" + target.substring(2)) }
             else -> send("ATSH$target")
         }

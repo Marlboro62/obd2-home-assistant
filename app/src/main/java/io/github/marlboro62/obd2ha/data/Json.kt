@@ -1,7 +1,9 @@
 package io.github.marlboro62.obd2ha.data
 
 import io.github.marlboro62.obd2ha.core.Alarm
+import io.github.marlboro62.obd2ha.core.Fuel
 import io.github.marlboro62.obd2ha.core.LinkType
+import io.github.marlboro62.obd2ha.core.Profile
 import io.github.marlboro62.obd2ha.core.Units
 import io.github.marlboro62.obd2ha.core.Pid
 import io.github.marlboro62.obd2ha.core.Vehicle
@@ -66,7 +68,8 @@ object Json {
     private fun vehicle(v: Vehicle) = JSONObject()
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
-        .put("haName", v.haName).put("synced", v.synced).put("removed", JSONArray(v.removed.toList())).put("pids", JSONArray(v.pids.map(::pid)))
+        .put("haName", v.haName).put("synced", v.synced).put("removed", JSONArray(v.removed.toList()))
+        .put("altHeader", v.altHeader).put("elmSetup", v.elmSetup).put("profile", profile(v.profile)).put("pids", JSONArray(v.pids.map(::pid)))
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
         id = o.getString("id"), name = o.optString("name"),
@@ -77,7 +80,26 @@ object Json {
         pids = objects(o.optJSONArray("pids")).map(::pid),
         haName = o.optString("haName"), synced = o.optString("synced"),
         removed = o.optJSONArray("removed")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+        altHeader = o.optBoolean("altHeader"), elmSetup = o.optString("elmSetup"), profile = o.optJSONObject("profile")?.let(::profile) ?: Profile(),
     )
+
+    private fun profile(p: Profile) = JSONObject()
+        .put("type", p.type).put("fuel", p.fuel.name).put("boost", p.boostBar).put("drag", p.drag).put("volumetric", p.volumetric)
+        .put("fuelFactor", p.fuelFactor).put("speedFactor", p.speedFactor).put("totalKm", p.totalKm).put("fuelKm", p.fuelKm).put("fuelL", p.fuelL)
+        .putOpt("engine", p.engineL).putOpt("weight", p.weightKg).putOpt("tank", p.tankL).putOpt("level", p.level).putOpt("price", p.pricePerL).putOpt("maxRpm", p.maxRpm)
+
+    private fun profile(o: JSONObject): Profile {
+        fun n(key: String) = o.optDouble(key).takeIf { it.isFinite() }
+        val d = Profile()
+        return Profile(
+            type = o.optString("type"), engineL = n("engine"), weightKg = n("weight"),
+            fuel = runCatching { Fuel.valueOf(o.optString("fuel")) }.getOrDefault(Fuel.UNKNOWN),
+            tankL = n("tank"), level = n("level"), pricePerL = n("price"), maxRpm = n("maxRpm"),
+            boostBar = n("boost") ?: d.boostBar, drag = n("drag") ?: d.drag, volumetric = n("volumetric") ?: d.volumetric,
+            fuelFactor = n("fuelFactor") ?: 1.0, speedFactor = n("speedFactor") ?: 1.0,
+            totalKm = n("totalKm") ?: 0.0, fuelKm = n("fuelKm") ?: 0.0, fuelL = n("fuelL") ?: 0.0,
+        )
+    }
 
     private fun pid(p: Pid) = JSONObject()
         .put("name", p.name).put("short", p.shortName).put("request", p.request).put("equation", p.equation).put("unit", p.unit)

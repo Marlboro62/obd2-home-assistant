@@ -79,6 +79,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, goTo: (Int) -> Unit
     // Relu quatre fois par seconde : assez fluide, sans redessiner à chaque valeur
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(status.running) { while (status.running) { tick = System.currentTimeMillis(); delay(250) } }
+    val maxRpm = config.vehicles.find { it.name == status.vehicle }?.profile?.maxRpm
     val pids: List<Pid> = remember(status.groups) { if (status.groups.isEmpty()) emptyList() else status.groups.flatMap { it.pids } + Reader.VOLTAGE }
 
     LazyVerticalGrid(
@@ -131,6 +132,10 @@ fun LiveScreen(store: Store, config: Config, status: Status, goTo: (Int) -> Unit
                         val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
                         Text(display(value), style = MaterialTheme.typography.headlineSmall, color = if (old) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
                         if (unit.isNotEmpty()) Text(" $unit", Modifier.padding(bottom = 3.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (p.key == "kc" && !p.custom && maxRpm != null) {
+                        val share = if (old || r == null) 0f else (r.value / maxRpm).toFloat().coerceIn(0f, 1f)
+                        LinearProgressIndicator({ share }, Modifier.fillMaxWidth(), color = if (share >= 0.9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     }
                 }
             }

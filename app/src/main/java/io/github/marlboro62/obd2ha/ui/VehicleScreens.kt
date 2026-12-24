@@ -42,6 +42,7 @@ fun VehiclesScreen(store: Store, config: Config, open: (String) -> Unit) = LazyC
             Column(Modifier.padding(16.dp)) {
                 Text(v.name.ifBlank { "Sans nom" }, style = MaterialTheme.typography.titleMedium)
                 Hint(if (v.link == LinkType.DEMO) "Voiture de démonstration" else if (v.address.isBlank()) "Adaptateur à choisir" else v.adapterName.ifEmpty { v.address })
+                if (v.profile.type.isNotEmpty()) Hint(v.profile.type)
                 if (v.pids.isNotEmpty()) Hint("${v.pids.count { it.enabled }} PID constructeur")
             }
         }
@@ -128,6 +129,7 @@ fun VehicleScreen(store: Store, v: Vehicle, running: Boolean, part: Part = Part.
                         OutlinedButton({ app.register() }) { Text("Créer dans Home Assistant") }
                     }
                 }
+                if (part == Part.ALL) ProfileSection(store, v)
                 if (part != Part.PIDS) {
                 Section("Adaptateur OBD2")
                 if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, rien n'est envoyé. Choisis un adaptateur pour en faire une vraie voiture, tes PID sont gardés.")
@@ -169,7 +171,7 @@ fun VehicleScreen(store: Store, v: Vehicle, running: Boolean, part: Part = Part.
     }
 }
 
-private val PROTOCOLS = listOf("0" to "Automatique", "6" to "CAN 11 bits 500 kb/s", "8" to "CAN 11 bits 250 kb/s", "7" to "CAN 29 bits 500 kb/s", "9" to "CAN 29 bits 250 kb/s", "5" to "KWP2000 rapide", "4" to "KWP2000 lent", "3" to "ISO 9141-2")
+private val PROTOCOLS = listOf("0" to "Automatique, recherche approfondie", "F" to "Automatique, recherche rapide", "6" to "CAN 11 bits 500 kb/s", "8" to "CAN 11 bits 250 kb/s", "7" to "CAN 29 bits 500 kb/s", "9" to "CAN 29 bits 250 kb/s", "5" to "KWP2000 rapide", "4" to "KWP2000 lent", "3" to "ISO 9141-2", "1" to "SAE J1850 PWM", "2" to "SAE J1850 VPW")
 
 @Composable
 private fun Protocol(v: Vehicle, save: (Vehicle) -> Unit) {

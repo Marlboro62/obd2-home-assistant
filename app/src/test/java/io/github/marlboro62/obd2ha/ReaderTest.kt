@@ -167,4 +167,87 @@ class ReaderTest {
         assertTrue(serve("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") { HaSender(it).send(form) }.first is HaSender.Result.Failed)
         assertTrue(HaSender("http://127.0.0.1:1/api/webhook/0123456789#$KEY").send(form) is HaSender.Result.Failed)
     }
+
+    private class Car(val profile: Profile) {
+        val readings = Readings(); val trip = TripComputer(readings); var now = 1_000_000L
+        fun set(vararg v: Pair<String, Double>) = v.forEach { (k, x) -> readings.put(Reading((StandardPids.ALL + Reader.VOLTAGE).first { it.key == k }, x, now)) }
+        fun value(p: Pid) = readings.get(p)?.value
+        /** Avance d'une seconde à la fois, mesures renouvelées. */
+        fun drive(seconds: Int, p: Profile = profile, values: (Int) -> List<Pair<String, Double>>) = repeat(seconds) { i -> now += 1000; set(*values(i).toTypedArray()); trip.step(p, now) }
+    }
+
+    @Test fun consommationCoutAutonomie() {
+        val p = Profile(fuel = Fuel.PETROL, tankL = 50.0, level = 50.0, pricePerL = 2.0)
+        val car = Car(p)
+        // 15 g/s d'air : 15*3600/(14,7*745) = 4,931 L/h, à 60 km/h pendant 10 min
+        car.drive(601) { listOf("kd" to 60.0, "kc" to 2000.0, "k10" to 15.0) }
+        assertEquals(4.931, car.value(TripComputer.FLOW)!!, 0.001)
+        assertEquals(8.218, car.value(TripComputer.INSTANT)!!, 0.001)
+        assertEquals(10.0, car.value(TripComputer.TRIP_KM)!!, 0.001)
+        assertEquals(0.8218, car.value(TripComputer.TRIP_L)!!, 0.001)
+        assertEquals(8.218, car.value(TripComputer.TRIP_AVG)!!, 0.001)
+        assertEquals(1.6436, car.value(TripComputer.TRIP_COST)!!, 0.001)
+        assertEquals(24.178, car.value(TripComputer.LEFT)!!, 0.001)
+        assertEquals(24.178 / 0.08218, car.value(TripComputer.RANGE)!!, 0.1)
+        // Compteurs gardés une seule fois
+        val saved = car.trip.flush(p, car.now)
+        assertEquals(10.0, saved.totalKm, 0.001); assertEquals(48.356, saved.level!!, 0.001)
+        assertEquals(saved, car.trip.flush(saved, car.now))
+        // Arrêt : pas de L/100 km ; trou d'une heure : rien n'est inventé
+        car.now += 3_600_000; car.drive(1, saved) { listOf("kd" to 0.0, "kc" to 800.0, "k10" to 3.0) }
+        assertTrue(car.value(TripComputer.INSTANT)!!.isNaN())
+        assertEquals(10.0, car.value(TripComputer.TRIP_KM)!!, 0.001)
+        // La jauge de la voiture prime
+        car.drive(1, saved) { listOf("k2f" to 80.0) }
+        assertEquals(40.0, car.value(TripComputer.LEFT)!!, 0.001)
+    }
+
+    @Test fun consommationSansDebitmetre() {
+        val v = listOf("kd" to 50.0, "kc" to 2400.0, "kb" to 50.0, "kf" to 25.0)
+        val car = Car(Profile(fuel = Fuel.PETROL, engineL = 2.3, volumetric = 100.0)).apply { drive(2) { v } }
+        // 50*2,3*20/(0,287*298,15) = 26,88 g/s
+        assertEquals(26.879 * 3600 / (14.7 * 745), car.value(TripComputer.FLOW)!!, 0.01)
+        assertEquals(-0.513, car.value(TripComputer.BOOST)!!, 0.001)
+        for (p in listOf(Profile(), Profile(fuel = Fuel.PETROL), Profile(fuel = Fuel.DIESEL, engineL = 2.0)))
+            assertNull(Car(p).apply { drive(2) { v } }.value(TripComputer.FLOW))
+        assertNull("diesel à richesse fictive", Car(Profile(fuel = Fuel.DIESEL)).apply { drive(2) { v + ("k10" to 20.0) + ("k44" to 1.0) } }.value(TripComputer.FLOW))
+        assertEquals(5.5, Car(Profile(fuel = Fuel.DIESEL, fuelFactor = 1.1)).apply { drive(2) { v + ("k5e" to 5.0) } }.value(TripComputer.FLOW)!!, 1e-9)
+    }
+
+    @Test fun puissance() {
+        // 1500 kg, +1 m/s² autour de 20 m/s : 30 kW d'accélération, plus l'air et le roulement
+        val car = Car(Profile(weightKg = 1500.0)).apply { drive(5) { i -> listOf("kd" to (18.0 + i) * 3.6, "kc" to 3000.0) } }
+        assertEquals((1500 + 0.5 * 1.2 * 2.2 * 0.3 * 400 + 1500 * 9.81 * 0.012) * 20 / 735.5, car.value(TripComputer.POWER)!!, 1.5)
+        val ecu = Car(Profile()).apply { drive(1) { listOf("kc" to 3000.0, "k62" to 50.0, "k63" to 400.0) } }
+        assertEquals(200.0, ecu.value(TripComputer.TORQUE)!!, 1e-9); assertEquals(85.4, ecu.value(TripComputer.POWER)!!, 0.1)
+    }
+
+    @Test fun reglagesExperts() {
+        val sent = mutableListOf<String>()
+        fun start(protocol: String, alt: Boolean, setup: String = "") {
+            sent.clear()
+            ElmClient(DemoAdapter().apply { open() }) { sent += it.substringAfter("> ").substringBefore(" :") }.start(protocol, "", ElmSetup.commands(setup), alt)
+        }
+        start("0", false); assertTrue("ATSH7E0" in sent)
+        start("F", true, "at st 64\\ATAT2\n"); assertTrue("ATSH7E0" !in sent && "ATSH7DF" in sent)
+        assertTrue(sent.indexOf("ATST64") in 0 until sent.indexOf("ATSP0")); assertTrue("ATAT2" in sent)
+        assertNull(ElmSetup.problem(""))
+        for (bad in listOf("04", "ATPP0CSV23", "ATH1", "ATE1", "2F1234", "ATMA", "ATWS")) assertNotNull(bad, ElmSetup.problem("ATST64\\$bad"))
+    }
+
+    @Test fun vitesseCorrigeeEtCalculsPossibles() {
+        val demo = DemoAdapter { 0L }.apply { open() }
+        val elm = ElmClient(demo); elm.start()
+        val readings = Readings()
+        val v = Vehicle("1", "x", profile = Profile(speedFactor = 1.1))
+        val reader = Reader(elm, v, elm.supported(), readings) { 0L }; reader.turn()
+        assertEquals(66.0, readings.get("kd")!!.value, 1e-9)
+        val read = reader.groups.flatMap { g -> g.pids.map { it.key } }.toSet()
+        assertEquals(listOf(TripComputer.TRIP_KM, TripComputer.TOTAL_KM, TripComputer.BOOST), TripComputer.available(v, read))
+        val full = v.copy(profile = Profile(fuel = Fuel.PETROL, tankL = 50.0, weightKg = 1500.0, pricePerL = 2.0))
+        assertEquals(TripComputer.ALL.toSet(), TripComputer.available(full, read).toSet())
+        assertTrue(TripComputer.ALL.all { Regex("^k[0-9a-z_]{1,60}$").matches(it.key) })
+        val names = Payload("x").names(listOf(PidGroup(TripComputer.available(full, read))) + reader.groups)
+        assertTrue("name.kcalc_conso" to "Consommation instantanée" in names)
+    }
 }

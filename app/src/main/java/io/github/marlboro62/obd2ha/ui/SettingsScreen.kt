@@ -251,7 +251,7 @@ private fun AlarmDialog(config: Config, a: Alarm?, dismiss: () -> Unit, save: (A
     var above by rememberSaveable { mutableStateOf(a?.above ?: true) }
     var level by rememberSaveable { mutableStateOf(a?.threshold?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "110") }
     var list by remember { mutableStateOf(false) }
-    val pids = remember(vehicle) { config.vehicles.find { it.id == vehicle }?.pids.orEmpty() + StandardPids.ALL + Reader.VOLTAGE }
+    val pids = remember(vehicle) { config.vehicles.find { it.id == vehicle }?.pids.orEmpty() + StandardPids.ALL + Reader.VOLTAGE + TripComputer.ALL }
     val pid = pids.find { Readings.id(it) == pidId }
     val value = level.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     AlertDialog(dismiss, {

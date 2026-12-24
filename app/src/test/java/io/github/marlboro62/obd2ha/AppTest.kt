@@ -156,6 +156,30 @@ class AppTest {
         assertEquals(setOf("k222201_a"), app.store.config.value.vehicles[0].removed)
     }
 
+    @Test fun optionsDuVehicule() {
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes"), Vehicle("r", "Renault"))) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Mercedes").performClick()
+        ui.onNodeWithText("Afficher les options").performScrollTo().performClick()
+        ui.onNodeWithText("Carburant : Non indiqué").performScrollTo().performClick()
+        ui.onNodeWithText("Essence").performClick()
+        ui.onNodeWithText("Cylindrée").performScrollTo().performTextInput("2,3")
+        ui.onNodeWithText("Capacité du réservoir").performScrollTo().performTextInput("53")
+        shot("14_options")
+        ui.onNodeWithText("Poids total").performScrollTo().performTextInput("9")
+        ui.onNodeWithText("Entre 100 et 10000").assertExists()
+        ui.onNodeWithText("Afficher les réglages avancés").performScrollTo().performClick()
+        ui.onNodeWithText("Efficacité volumétrique").performScrollTo().performTextReplacement("120")
+        ui.onNodeWithText("Commandes ELM327 avant connexion").performScrollTo().performTextInput("ATST64\\ATPP0CSV23")
+        ui.onNodeWithText("Commande non acceptée : ATPP0CSV23").assertExists()
+        shot("15_avance")
+        val (m, r) = app.store.config.value.vehicles
+        assertEquals(Profile(fuel = Fuel.PETROL, engineL = 2.3, tankL = 53.0, volumetric = 120.0), m.profile)
+        assertFalse("PP" in m.elmSetup)
+        assertEquals(Profile(), r.profile)
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(altHeader = true, elmSetup = "ATST64", profile = Profile("Break", 2.0, 1500.0, Fuel.DIESEL, 60.0, 25.0, 1.7, 5000.0, 0.1, 0.28, 90.0, 1.1, 0.9, 281.98, 100.0, 6.5)) }) }
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+    }
+
     @Test fun choisirLesPidACopier() {
         fun p(n: String, code: String, h: String) = Pid.custom(n, n, code, "A", header = h)
         app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes"), Vehicle("r", "Renault", pids = listOf(p("Pneu", "2176", "745"), p("Jauge", "222201", "743"), p("Compteur", "222006", "7E0"))))) }
@@ -308,7 +332,7 @@ class AppTest {
         app.store.update { it.copy(vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO))) }
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Démo").performClick()
         ui.onNodeWithText("Rechercher l'adaptateur").assertIsDisplayed()
-        ui.onNodeWithText("Protocole : Automatique").assertIsDisplayed()
+        ui.onNodeWithText("Protocole : Automatique, recherche approfondie").assertIsDisplayed()
         shot("10_demo")
     }
 
