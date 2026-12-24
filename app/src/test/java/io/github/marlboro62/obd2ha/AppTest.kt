@@ -187,18 +187,19 @@ class AppTest {
         fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
         fun shown(text: String) = waitFor(text) { turn(); ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         fun erase() {
-            ui.onNodeWithText("Effacer les codes").performClick(); turn()
+            ui.onNodeWithText("Effacer les codes").performScrollTo().performClick(); turn()
             shown("Effacer les codes défaut ?")
             ui.onNodeWithText("Effacer").performClick(); turn()
         }
-        shown("Codes défaut"); ui.onNodeWithText("Codes défaut").performClick()
-        shown("P0420 · Confirmé"); shown("P0171 · En attente"); shown("Voyant moteur : allumé")
+        shown("Connectée"); shot("22_direct")
+        ui.onNodeWithText("Codes").performClick()
+        shown("P0420"); shown("En attente"); shown("Voyant moteur allumé"); shown("3 codes trouvés")
         shot("21_codes")
         erase()
-        shown("Rien n'est effacé"); shown("P0420 · Confirmé")
+        shown("Rien n'est effacé"); shown("P0420")
         demo.engineOn = false
         erase()
-        shown("Codes effacés."); shown("Aucun code défaut."); shown("Voyant moteur : éteint")
+        shown("Codes effacés."); shown("Aucun code défaut."); shown("Voyant moteur éteint")
         assertTrue(Live.journal.value.any { "Codes avant effacement : P0133 (Confirmé), P0420" in it })
         ui.mainClock.autoAdvance = true
         // La lecture continue après, puis tout s'arrête proprement
@@ -206,6 +207,42 @@ class AppTest {
         service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2)
         service.destroy()
         waitFor("arrêt") { !Live.status.value.running }
+    }
+
+    /** Pneus : une page seulement pour la voiture qui les donne, un écart signalé, et une mesure épinglée. */
+    @Test fun pneusEtMesuresEpinglees() {
+        fun p(n: String, u: String, r: String = "2176") = Pid.custom(n, n, r, "A", u, header = if (r == "2176") "745" else "")
+        val pids = listOf(p("Laguna Pression pneu AVG", "bar"), p("Laguna Pression pneu AVD", "bar"), p("Laguna Pression pneu ARG", "bar"), p("Laguna Pression pneu ARD", "bar"),
+            p("Laguna Temp pneu AVG", "°C"), p("Laguna Regime moteur", "rpm", "222001"), p("Laguna Vitesse vehicule", "km/h", "222002"),
+            p("Laguna Temp liquide refroidissement", "°C", "222003"), p("Laguna Jauge carburant L0", "L", "222004"), p("Laguna Tension batterie", "V", "222005"), p("Laguna Debit air", "kg/h", "222006"))
+        app.store.update { it.copy(selected = "m", vehicles = listOf(Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"), Vehicle("r", "Renault", address = "00:11:22:33:44:56", pids = pids))) }
+        ui.waitForIdle(); ui.onNodeWithText("Pneus").assertDoesNotExist()
+        app.store.update { it.copy(selected = "r") }; ui.waitForIdle()
+        ui.onNodeWithText("Pneus").assertIsDisplayed()
+        val now = System.currentTimeMillis()
+        val values = listOf(2.39, 2.37, 2.31, 1.92, 19.0, 2960.0, 62.0, 84.0, 46.0, 14.6, 34.2)
+        Live.readings.clear()
+        for (s in 0..40) pids.forEachIndexed { i, x -> Live.readings.put(io.github.marlboro62.obd2ha.core.Reading(x, values[i] * (if (i in 5..10) 1 + kotlin.math.sin(s * 0.4 + i) * 0.1 * (40 - s) / 40 else 1.0), now - (40 - s) * 1000)) }
+        assertEquals(41, Live.readings.history(pids[0]).size)
+        ui.mainClock.autoAdvance = false
+        fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        val ok = io.github.marlboro62.obd2ha.service.Line(Light.OK, "Connecté")
+        Live.set { it.copy(running = true, vehicle = "Renault", adapter = ok, car = ok, ha = ok, groups = listOf(io.github.marlboro62.obd2ha.core.PidGroup(pids))) }; turn()
+        ui.onNodeWithText("Temp liquide refroidissement").assertExists(); ui.onNodeWithText("Pneu le plus bas").assertExists()
+        shot("23_laguna")
+        ui.onNodeWithText("Tension batterie").performTouchInput { swipeUp(startY = 0f, endY = -900f, durationMillis = 300) }; repeat(4) { turn() }
+        ui.onNodeWithText("Debit air").performClick(); turn()
+        shot("24_detail")
+        ui.onNodeWithText("Épingler en haut").performClick(); turn()
+        assertEquals(4, app.store.config.value.vehicles[1].pinned.size)
+        assertEquals("|222006|Laguna Debit air", app.store.config.value.vehicles[1].pinned.last())
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+        ui.onNodeWithText("Pneus").performClick(); turn()
+        ui.onNodeWithText("Arrière droit : à contrôler").assertExists(); ui.onNodeWithText("0,39 bar de moins que l'autre roue du même essieu").assertExists()
+        shot("25_pneus")
+        app.store.update { it.copy(theme = "sombre") }; ui.onNodeWithText("Direct").performClick(); turn()
+        shot("26_sombre")
+        ui.mainClock.autoAdvance = true
     }
 
     @Test fun trajetComplet() {

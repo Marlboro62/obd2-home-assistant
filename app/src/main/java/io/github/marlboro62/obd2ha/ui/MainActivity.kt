@@ -15,7 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.marlboro62.obd2ha.App
+import io.github.marlboro62.obd2ha.core.Board
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.ObdService
 import androidx.compose.ui.platform.LocalContext
@@ -33,7 +36,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val TABS = listOf("Direct", "Voitures", "Réglages")
+private val TABS = listOf("Direct", "Voitures", "Réglages", "Pneus", "Codes")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,10 +51,16 @@ private fun Root(app: App) {
     val revision by app.draft.revision.collectAsStateWithLifecycle()
     var quitting by rememberSaveable { mutableStateOf(false) }
     val vehicle = draft.vehicles.find { it.id == editing }
+    // Voiture affichée : celle qui est lue, sinon celle qui est choisie
+    val shownCar = config.vehicles.find { status.running && it.name == status.vehicle } ?: config.vehicles.find { it.id == config.selected } ?: config.vehicles.singleOrNull()
+    val wheels = remember(shownCar?.pids) { Board.wheels(shownCar?.pids.orEmpty().filter { it.enabled }) }
+    val tabs = if (wheels.isEmpty()) listOf(0, 4, 1, 2) else listOf(0, 3, 4, 1, 2)
+    LaunchedEffect(tabs) { if (tab !in tabs) tab = 0 }
+    var details by rememberSaveable { mutableStateOf(false) }
 
     val window = (androidx.activity.compose.LocalActivity.current)?.window
     LaunchedEffect(status.running, config.keepScreenOn, tab) {
-        if (status.running && config.keepScreenOn && tab == 0) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (status.running && config.keepScreenOn && tab !in 1..2) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     BackHandler(tab != 0) {
@@ -81,12 +90,15 @@ private fun Root(app: App) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) "OBD2HA" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab]) },
+                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: "OBD2HA" else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab], maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
                     if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }
                 },
-                actions = { if (vehicle == null && page == null || tab == 0) TextButton({ if (dirty) quitting = true else quit() }) { Text("Quitter") } },
+                actions = {
+                    if (status.running && tab !in 1..2) StatePill(status) { tab = 0; details = !details }
+                    if (vehicle == null && page == null || tab == 0) TextButton({ if (dirty) quitting = true else quit() }) { Text("Quitter") }
+                },
             )
         },
         bottomBar = {
@@ -99,8 +111,8 @@ private fun Root(app: App) {
                 }
             }
             NavigationBar {
-                TABS.forEachIndexed { i, t ->
-                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(t) })
+                tabs.forEach { i ->
+                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(TABS[i], maxLines = 1) })
                 }
             }
             }
@@ -108,7 +120,9 @@ private fun Root(app: App) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when {
-                tab == 0 -> LiveScreen(app.store, config, status, { tab = it }) { editing = it; tab = 1 }
+                tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }) { editing = it; tab = 1 }
+                tab == 3 -> TyreScreen(wheels, config.units, status.running)
+                tab == 4 -> FaultScreen(status)
                 tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, close = { editing = null }) }
                 tab == 1 -> VehiclesScreen(app.draft, draft) { editing = it }
                 else -> key(revision) { SettingsScreen(app.draft, draft, status.running, page) { page = it } }

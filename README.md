@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.10, première version d'essai.
+> Version 0.2.11, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -23,7 +23,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Thème clair ou sombre, couleur, unités d'affichage.
 - Reprise automatique après une coupure de la voiture ou du réseau.
 
-Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement des codes défaut du moteur, que vous confirmez à chaque fois. Pendant la lecture, **Direct → Codes défaut** les affiche ; l'effacement est refusé si le moteur tourne.
+Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement des codes défaut du moteur, que vous confirmez à chaque fois. Pendant la lecture, la page **Codes** les affiche ; l'effacement est refusé si le moteur tourne.
 
 ## Mise en route
 

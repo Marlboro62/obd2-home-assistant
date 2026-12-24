@@ -118,7 +118,8 @@ class ReaderTest {
         fun once(response: String, block: (String) -> HaSender.Result): Pair<HaSender.Result, String> {
             var got = ""
             ServerSocket(0).use { s ->
-                val t = thread {
+                // Comme un vrai serveur, il accepte aussi la nouvelle tentative qui suit une coupure
+                thread(isDaemon = true) { while (!s.isClosed) runCatching {
                     s.accept().use { c ->
                         val r = c.getInputStream().bufferedReader()
                         val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
@@ -132,9 +133,8 @@ class ReaderTest {
                         // Fermeture propre : couper aussitôt ferait perdre la réponse sous Windows
                         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
                     }
-                }
+                } }
                 val result = block("http://127.0.0.1:${s.localPort}/api/webhook/0123456789#$KEY")
-                t.join(2000)
                 return result to got
             }
         }

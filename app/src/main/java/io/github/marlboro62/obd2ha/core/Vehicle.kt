@@ -29,6 +29,8 @@ data class Vehicle(
     /** Dernier plein reçu de Home Assistant, et ce qui en est affiché. */
     val fillId: String = "",
     val fillText: String = "",
+    /** Mesures épinglées en haut de Direct, dans l'ordre, voir [Readings.id]. */
+    val pinned: List<String> = emptyList(),
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO

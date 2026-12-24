@@ -16,6 +16,7 @@ data class Units(val miles: Boolean = false, val fahrenheit: Boolean = false, va
     }
 
     companion object {
+        fun isPressure(unit: String) = unit in KPA
         private const val MILE = 0.621371192
         private val KPA = mapOf("kPa" to 1.0, "bar" to 100.0, "psi" to 6.894757, "mbar" to 0.1, "hPa" to 0.1)
     }

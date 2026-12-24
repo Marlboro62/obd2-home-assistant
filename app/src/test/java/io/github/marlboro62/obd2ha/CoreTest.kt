@@ -8,6 +8,25 @@ import java.io.File
 class CoreTest {
     private fun f(eq: String, vararg b: Int) = Formula.parse(eq).eval(b)
 
+    @Test fun classementDesMesures() {
+        fun p(n: String, u: String) = Pid.custom(n, n, "2101", "A", u)
+        for ((n, u, k) in listOf(Triple("SLK Sonde O2 amont", "V", Kind.FUEL), Triple("SLK Tension batterie", "V", Kind.POWER), Triple("SLK Pedale accelerateur", "V", Kind.ENGINE),
+            Triple("SLK Temp huile", "°C", Kind.TEMP), Triple("SLK Debit air HFM", "kg/h", Kind.AIR), Triple("SLK Vitesse essieu avant", "km/h", Kind.ROAD), Triple("SLK Couple moteur", "Nm", Kind.ENGINE)))
+            assertEquals(n, k, Kind.of(p(n, u)))
+        val slk = listOf(p("SLK Regime ralenti consigne", "rpm"), p("SLK Regime moteur", "rpm"), p("SLK Vitesse essieu avant", "km/h"), p("SLK Vitesse", "km/h"), p("SLK Temp huile", "°C"), p("SLK Temp liquide refroidissement", "°C"))
+        val b = Board(slk)
+        assertEquals("SLK Regime moteur", b.rpm!!.name); assertEquals("SLK Vitesse", b.speed!!.name); assertEquals("Regime moteur", b.name(b.rpm!!))
+        assertEquals(listOf("SLK Temp liquide refroidissement", "SLK Temp huile"), b.top.map { it.name })
+        assertEquals("aucune mesure perdue", slk.size, b.top.size + b.groups.values.sumOf { it.size } + 2)
+        assertEquals(listOf("SLK Temp huile"), Board(slk, listOf(Readings.id(slk[4]), "disparu")).top.map { it.name })
+        assertTrue(b.wheels.isEmpty())
+        // Une roue se compare à l'autre du même essieu, pas à toute la voiture
+        val w = Board.wheels(listOf("Pneu AVG", "Pneu avant droit", "Pression pneu ARG", "Pression pneu ar. d").map { p(it, "bar") })
+        assertEquals(listOf("Avant gauche", "Avant droit", "Arrière gauche", "Arrière droit"), w.map { it.label })
+        val bars = mapOf(w[0] to 2.4, w[1] to 2.4, w[2] to 2.0, w[3] to 1.6)
+        assertNull(Board.low(w[2], bars)); assertEquals(0.4, Board.low(w[3], bars)!!, 1e-9); assertNull(Board.low(w[3], bars - w[2]))
+    }
+
     @Test fun codesDefaut() {
         fun bytes(vararg h: String) = h.map(ElmReply::bytes)
         assertEquals(listOf("P0133", "P0420"), Fault.decode(bytes("0201330420"), true))
