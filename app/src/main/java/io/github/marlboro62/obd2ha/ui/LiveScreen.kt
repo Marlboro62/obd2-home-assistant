@@ -113,7 +113,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Hint("Ajoute une voiture et son adaptateur OBD2 pour commencer.")
                     Button({ goTo(1) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
                 } else {
-                    if (!status.running && ready.size > 1) VehicleChoice(store, config)
+                    if (!status.running) Garage(ready, config.selected) { id -> store.update { it.copy(selected = id) } }
                     if (config.vehicles.count { it.named } > 1 && config.selected.isEmpty()) Hint("En automatique, la position part une fois la voiture reconnue. Choisis une voiture pour l'envoyer tout de suite.")
                     if (incomplete != null && incomplete.named) {
                         Hint("${incomplete.name} n'a pas encore d'adaptateur : seule sa position sera envoyée.")
@@ -247,19 +247,6 @@ fun StatePill(status: Status, click: () -> Unit) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Box(Modifier.size(9.dp).background(color, CircleShape))
             Text(when (light) { Light.OK -> "Connectée"; Light.ERROR -> "Problème"; else -> "Connexion" }, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@Composable
-private fun VehicleChoice(store: Store, config: Config) {
-    var open by remember { mutableStateOf(false) }
-    val name = config.vehicles.find { it.id == config.selected }?.name ?: "Automatique (premier adaptateur qui répond)"
-    Box {
-        OutlinedButton({ open = true }, Modifier.fillMaxWidth()) { Text("Voiture : $name") }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text("Automatique") }, { open = false; store.update { it.copy(selected = "") } })
-            config.vehicles.filter { usable(it, config) }.forEach { v -> DropdownMenuItem({ Text(v.name) }, { open = false; store.update { it.copy(selected = v.id) } }) }
         }
     }
 }

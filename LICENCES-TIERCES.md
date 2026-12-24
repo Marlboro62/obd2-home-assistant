@@ -26,4 +26,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+Les tracés des logos de voitures (`logos.txt`) viennent de [Simple Icons](https://github.com/simple-icons/simple-icons) 11.0.0, sous licence CC0 1.0. Les noms et logos restent des marques de leurs propriétaires : ils servent seulement à reconnaître sa propre voiture. OBD2HA n'est lié à aucun constructeur.
+
+Les zones de danger sont calculées à partir de la [liste des radars fixes en France](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france) du ministère de l'Intérieur, sous [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+
 Le QR code est lu avec [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) et [ZXing](https://github.com/zxing/zxing), sous licence [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).

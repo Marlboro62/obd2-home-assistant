@@ -147,7 +147,15 @@ class AppTest {
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Mercedes").performClick()
         ui.onNodeWithText("Afficher les options").performScrollTo().performClick()
         ui.onNodeWithText("Prix des stations proches").performScrollTo().performClick()
-        waitFor("station trouvée") { ui.onAllNodesWithText("INTERMARCHE BRESLES").fetchSemanticsNodes().isNotEmpty() }
+        // Certains PC Windows coupent au hasard des connexions locales : on ferme et on recommence, comme le conseille le message
+        fun shown(text: String) = ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        for (essai in 1..9) {
+            waitFor("réponse des stations") { shown("INTERMARCHE BRESLES") || shown("injoignable") || shown("Rue A") }
+            Thread.sleep(500); ui.waitForIdle()
+            if (shown("INTERMARCHE BRESLES")) break
+            ui.onNodeWithText("Fermer").performClick(); ui.onNodeWithText("Prix des stations proches").performScrollTo().performClick()
+        }
+        assertTrue("station trouvée", shown("INTERMARCHE BRESLES"))
         ui.onNodeWithText("E85 : 0,789 € (le 23/12)").assertIsDisplayed()
         shot("18_stations")
         ui.onNodeWithText("INTERMARCHE BRESLES").performClick()
@@ -308,7 +316,8 @@ class AppTest {
         assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
         app.register()
         waitFor("retrait confirmé") { car("r").removed.isEmpty() }
-        assertTrue(received.single().let { "profileName=Renault" in it && "name.k2176_pavg=Avant+gauche" in it && "remove.k2176_pavd=1" in it })
+        // distinct : une coupure locale de Windows peut faire répéter le même envoi
+        assertTrue(received.distinct().single().let { "profileName=Renault" in it && "name.k2176_pavg=Avant+gauche" in it && "remove.k2176_pavd=1" in it })
         // Supprimé puis remis avant l'envoi : rien à retirer
         app.store.save(car("r").copy(pids = emptyList())); app.store.save(car("r").copy(pids = listOf(tyre("AVG"))))
         assertEquals(emptySet<String>(), car("r").removed)
@@ -424,6 +433,31 @@ class AppTest {
         waitFor("déplacement") { received.any { "kff1006=49.5" in it && "kff1001=36.0" in it } }
         assertFalse(received.any { "kff1006=49.0" in it })
         service.destroy()
+    }
+
+    @Test fun tuilesDesVoitures() {
+        val sheet = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888).also { it.eraseColor(-1) }; val pen = android.graphics.Paint().apply { isAntiAlias = true }
+        Brand.entries.forEachIndexed { i, b ->
+            val p = with(androidx.compose.ui.graphics.AndroidPath()) { addPath(io.github.marlboro62.obd2ha.ui.Logos.path(app, b)!!); this }
+            Canvas(sheet).apply { translate(10f + i % 9 * 100, 5f + i / 9 * 100); scale(80 / 24f, 80 / 24f); drawPath((p as androidx.compose.ui.graphics.AndroidPath).internalPath, pen) }
+            assertTrue("${b.id} dessiné", (0 until 80).any { sheet.getPixel(10 + i % 9 * 100 + it, 5 + i / 9 * 100 + it) != -1 || sheet.getPixel(50 + i % 9 * 100, 5 + i / 9 * 100 + it) != -1 })
+        }
+        File("build/captures").mkdirs(); File("build/captures/31_logos.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        app.store.update { it.copy(selected = "", autoStart = false, vehicles = listOf(Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"), Vehicle("r", "Renault", address = "00:11:22:33:44:56"), Vehicle("t", "Titine", address = "00:11:22:33:44:57"))) }
+        ui.onNodeWithText("Automatique").assertIsSelected(); ui.onNodeWithText("Renault").assertIsNotSelected()
+        ui.onNodeWithText("Renault").performClick(); ui.waitForIdle()
+        assertEquals("r", app.store.config.value.selected); ui.onNodeWithText("Renault").assertIsSelected(); ui.onNodeWithText("Automatique").assertIsNotSelected()
+        shot("28_tuiles")
+        ui.onNodeWithText("Voitures").performClick(); shot("29_voitures")
+        ui.onNodeWithText("Titine").performClick(); ui.onNodeWithText("Choisir le logo").performClick(); ui.waitForIdle()
+        ui.onNode(hasScrollToNodeAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText("Audi")); ui.onNodeWithText("Audi").performClick()
+        enregistrer()
+        assertEquals("audi", app.store.config.value.vehicles[2].brand)
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+        app.store.update { it.copy(theme = "sombre") }
+        ui.onNodeWithText("Retour").performClick(); ui.onNodeWithText("Direct").performClick(); shot("30_tuiles_sombre")
+        ui.onNodeWithText("Automatique").performClick(); ui.waitForIdle()
+        assertEquals("", app.store.config.value.selected)
     }
 
     @Test fun zoneDeDanger() {

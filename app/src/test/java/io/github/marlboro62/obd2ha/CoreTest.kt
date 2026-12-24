@@ -29,6 +29,17 @@ class CoreTest {
         assertEquals("toujours le même décalage", z[5].lat, Zones.parse(official, "x").list[5].lat, 0.0)
     }
 
+    @Test fun marqueReconnue() {
+        fun of(name: String, brand: String = "") = Brand.of(Vehicle("x", name, brand = brand))
+        assertEquals(Brand.RENAULT, of("Renault")); assertEquals(Brand.RENAULT, of("Laguna 3")); assertEquals(Brand.MERCEDES, of("Mercedes-Benz SLK"))
+        assertEquals(Brand.CITROEN, of("citroën C3")); assertEquals(Brand.VOLKSWAGEN, of("Ma VW")); assertEquals(Brand.LAND, of("Land-Rover"))
+        assertEquals("la marque avant le modèle", Brand.DACIA, of("Espace Dacia"))
+        assertNull("mot entier", of("Seattle")); assertNull(of("Minibus")); assertNull(of("Titine"))
+        assertEquals("choix dans la fiche", Brand.AUDI, of("Titine", "audi")); assertNull(of("Renault", Brand.NONE))
+        val logos = File("src/main/res/raw/logos.txt").readLines().map { it.substringBefore(';') }
+        assertEquals("un logo par marque", Brand.entries.map { it.id }, logos)
+    }
+
     @Test fun entreeDansUneZone() {
         val zones = Zones(listOf(Zone(48.0, 2.0, 1250.0, false), Zone(48.02, 2.0, 1250.0, false), Zone(47.0, 2.0, 2500.0, true)), "")
         val w = ZoneWatch()

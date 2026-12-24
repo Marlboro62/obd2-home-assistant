@@ -39,12 +39,12 @@ fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) =
 ) {
     items(config.vehicles, key = { it.id }) { v ->
         Card(Modifier.fillMaxWidth().clickable { open(v.id) }) {
-            Column(Modifier.padding(16.dp)) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { BrandIcon(Brand.of(v), 44.dp); Column(Modifier.padding(start = 16.dp)) {
                 Text(v.name.ifBlank { "Sans nom" }, style = MaterialTheme.typography.titleMedium)
                 Hint(if (v.link == LinkType.DEMO) "Voiture de démonstration" else if (v.address.isBlank()) "Adaptateur à choisir" else v.adapterName.ifEmpty { v.address })
                 if (v.profile.type.isNotEmpty()) Hint(v.profile.type)
                 if (v.pids.isNotEmpty()) Hint("${v.pids.count { it.enabled }} PID constructeur")
-            }
+            } }
         }
     }
     item {
@@ -102,6 +102,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
         "copy" -> AlertDialog({ dialog = "" }, { TextButton({ dialog = "" }) { Text("Fermer") } }, title = { Text("Copier les PID de…") }, text = {
             Column { others.forEach { o -> Text("${o.name.ifBlank { "Sans nom" }} (${o.pids.size})", Modifier.fillMaxWidth().clickable { dialog = ""; copyFrom(o) }.padding(vertical = 14.dp)) } }
         })
+        "brand" -> BrandDialog(v, { dialog = "" }) { save(v.copy(brand = it)); dialog = "" }
         "adapter" -> AdapterDialog(v, { dialog = "" }) { save(it); dialog = "" }
         "lists" -> ListsDialog(context, { dialog = "" }) { name, text -> dialog = ""; import(name, text, limits = true) }
         "standard" -> StandardDialog(v, { dialog = "" }, ::save)
@@ -120,6 +121,9 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 var name by rememberSaveable(v.id) { mutableStateOf(v.name) }
                 if (part == Part.ALL) OutlinedTextField(name, { name = it; if (it.trim() != v.name) save(v.copy(name = it.trim(), haName = "")) }, Modifier.fillMaxWidth(), label = { Text("Nom du véhicule") }, singleLine = true,
                     supportingText = { Text("Il désigne la voiture dans Home Assistant, par exemple Renault") })
+                if (part == Part.ALL) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    BrandIcon(Brand.of(v), 40.dp); OutlinedButton({ dialog = "brand" }) { Text("Choisir le logo") }
+                }
                 if (part == Part.ALL && v.named) {
                     val answers by app.registrations.collectAsStateWithLifecycle()
                     if (v.fillText.isNotEmpty()) Hint("Dernier plein reçu : ${v.fillText}")

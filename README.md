@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.13, première version d'essai.
+> Version 0.2.14, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -18,6 +18,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Envoi toutes les 1, 2, 5 ou 10 secondes, écran éteint compris, par le Wi-Fi ou les données mobiles.
 - Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
 - Voiture créée automatiquement dans Home Assistant.
+- Une tuile par voiture, avec le logo de la marque reconnue dans son nom ou choisie dans sa fiche.
 - Alarmes sur seuil, avec notification et voix.
 - Zones de danger de la Sécurité routière pendant le trajet (France).
 - Enregistrement des trajets en CSV sur le téléphone (facultatif).

@@ -74,7 +74,7 @@ object Json {
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
         .put("haName", v.haName).put("synced", v.synced).put("fillId", v.fillId).put("fillText", v.fillText).put("pinned", JSONArray(v.pinned)).put("removed", JSONArray(v.removed.toList()))
-        .put("altHeader", v.altHeader).put("elmSetup", v.elmSetup).put("profile", profile(v.profile)).put("pids", JSONArray(v.pids.map(::pid)))
+        .put("brand", v.brand).put("altHeader", v.altHeader).put("elmSetup", v.elmSetup).put("profile", profile(v.profile)).put("pids", JSONArray(v.pids.map(::pid)))
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
         id = o.getString("id"), name = o.optString("name"),
@@ -86,7 +86,7 @@ object Json {
         haName = o.optString("haName"), synced = o.optString("synced"), fillId = o.optString("fillId"), fillText = o.optString("fillText"),
         pinned = o.optJSONArray("pinned")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         removed = o.optJSONArray("removed")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
-        altHeader = o.optBoolean("altHeader"), elmSetup = o.optString("elmSetup"), profile = o.optJSONObject("profile")?.let(::profile) ?: Profile(),
+        brand = o.optString("brand"), altHeader = o.optBoolean("altHeader"), elmSetup = o.optString("elmSetup"), profile = o.optJSONObject("profile")?.let(::profile) ?: Profile(),
     )
 
     private fun profile(p: Profile) = JSONObject()
