@@ -60,29 +60,41 @@ def devices(hass, entry):
     return sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
 
 
+def qr(result) -> str:
+    return result["data_schema"].schema["qr"].config["data"]
+
+
 async def test_install_and_addresses(hass) -> None:
     await hass.config.async_update(external_url="https://ha.exemple.fr")
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert r["type"] is FlowResultType.FORM
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
+    assert r["step_id"] == "pair"
+    shown = r["description_placeholders"]["url"]
+    assert qr(r) == shown
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     e = r["result"]
     first = e.data["webhook_id"]
-    assert r["description_placeholders"]["url"] == f"https://ha.exemple.fr/api/webhook/{first}#{e.data['key']}"
+    assert shown == f"https://ha.exemple.fr/api/webhook/{first}#{e.data['key']}"
     old_key = e.data["key"]
     assert len(old_key) >= 40
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert r["type"] is FlowResultType.ABORT
     o = await hass.config_entries.options.async_init(e.entry_id)
     o = await hass.config_entries.options.async_configure(o["flow_id"], {"next_step_id": "address"})
-    assert first in o["description_placeholders"]["url"]
+    assert qr(o) == o["description_placeholders"]["url"] == shown
+    o = await hass.config_entries.options.async_configure(o["flow_id"], {})
+    assert o["type"] is FlowResultType.CREATE_ENTRY and e.data["webhook_id"] == first
     o = await hass.config_entries.options.async_init(e.entry_id)
     o = await hass.config_entries.options.async_configure(o["flow_id"], {"next_step_id": "new_address"})
     o = await hass.config_entries.options.async_configure(o["flow_id"], {})
     second = e.data["webhook_id"]
     assert e.data["key"] != old_key
-    assert second != first and second in o["description_placeholders"]["url"]
+    assert second != first and second in qr(o)
+    await hass.config_entries.options.async_configure(o["flow_id"], {})
+    assert e.data["webhook_id"] == second
     assert set(hass.data["webhook"]) == {second}
 
 

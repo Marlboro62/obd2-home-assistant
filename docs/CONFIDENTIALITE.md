@@ -7,4 +7,5 @@ OBD2HA n'a ni compte, ni publicité, ni statistiques, ni serveur.
 - **Sur le téléphone** : les réglages, l'adresse privée et les PID restent dans l'espace privé de l'application et sont exclus des sauvegardes Android. Désinstaller l'application les efface.
 - **Trajets** : si vous activez leur enregistrement, un fichier CSV par trajet (mesures et position) reste dans l'espace privé de l'application, jusqu'à ce que vous l'exportiez ou le supprimiez.
 - **Journal** : échanges avec l'adaptateur, en mémoire seulement, sans l'adresse privée ni la position. Il n'est copié que si vous le demandez.
+- **Appareil photo** : utilisé seulement quand vous appuyez sur **Scanner le QR code**. L'image est lue sur le téléphone, ni enregistrée ni envoyée.
 - **Signature** : chaque envoi est signé avec la clé d'association. La clé elle-même n'est jamais transmise, et aucun identifiant du téléphone n'est envoyé.

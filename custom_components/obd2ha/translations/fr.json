@@ -4,6 +4,13 @@
       "user": {
         "title": "OBD2HA",
         "description": "Une adresse privée va être créée pour l'application Android OBD2HA. Les voitures seront ajoutées toutes seules par l'application."
+      },
+      "pair": {
+        "title": "Relier le téléphone",
+        "description": "**1.** Dans l'application : **Réglages → Enregistrement et envoi → Scanner le QR code**.\n\n**2.** Scanne le code ci-dessous.\n\n**3.** Valide ici, puis appuie sur **Tester la connexion** dans l'application.\n\nCe code est secret : ne le partage pas. Sans caméra, copie cette adresse en entier :\n\n`{url}`",
+        "data": {
+          "qr": "QR code"
+        }
       }
     },
     "abort": {
@@ -11,7 +18,7 @@
       "single_instance_allowed": "OBD2HA est déjà installée."
     },
     "create_entry": {
-      "default": "Dans l'application : **Réglages → Enregistrement et envoi → Adresse privée**, colle :\n\n`{url}`\n\nGarde cette adresse secrète : elle suffit pour envoyer des données. Tu peux la revoir avec **Configurer**."
+      "default": "OBD2HA est prête. Pour revoir le QR code : **Configurer**."
     }
   },
   "options": {
@@ -19,17 +26,21 @@
       "init": {
         "title": "OBD2HA",
         "menu_options": {
-          "address": "Voir l'adresse à coller dans l'application",
+          "address": "Afficher le QR code",
           "new_address": "Créer une nouvelle adresse"
         }
       },
       "new_address": {
         "title": "Créer une nouvelle adresse",
-        "description": "L'adresse actuelle cessera de fonctionner : il faudra coller la nouvelle dans l'application."
+        "description": "L'adresse actuelle cessera de fonctionner : il faudra scanner le nouveau QR code dans l'application."
+      },
+      "address": {
+        "title": "Relier le téléphone",
+        "description": "Dans l'application : **Réglages → Enregistrement et envoi → Scanner le QR code**.\n\nCe code est secret : ne le partage pas. Sans caméra, copie cette adresse en entier :\n\n`{url}`",
+        "data": {
+          "qr": "QR code"
+        }
       }
-    },
-    "abort": {
-      "address": "Adresse à coller dans l'application :\n\n`{url}`"
     }
   }
 }

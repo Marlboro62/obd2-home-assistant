@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.1, première version d'essai.
+> Version 0.2.2, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -28,8 +28,8 @@ Elle ne fait que lire : aucune commande d'effacement ou d'écriture ne peut êtr
 ## Mise en route
 
 1. Dans les réglages Bluetooth d'Android, associez l'adaptateur (code `1234` ou `0000`).
-2. Dans Home Assistant, ajoutez ce dépôt à la Marketplace (dépôt personnalisé, type **Intégration**) et installez **OBD2HA**, ou copiez `custom_components/obd2ha` dans le dossier `custom_components` de votre configuration. Redémarrez, puis **Paramètres > Appareils et services > Ajouter une intégration > OBD2HA**. L'adresse à copier s'affiche ; **Configurer** permet de la revoir ou d'en créer une autre.
-3. Dans l'application, **Réglages > Enregistrement et envoi**, collez l'adresse en entier (avec la clé après `#`), puis **Tester la connexion**.
+2. Dans Home Assistant, ajoutez ce dépôt à la Marketplace (dépôt personnalisé, type **Intégration**) et installez **OBD2HA**, ou copiez `custom_components/obd2ha` dans le dossier `custom_components` de votre configuration. Redémarrez, puis **Paramètres > Appareils et services > Ajouter une intégration > OBD2HA**. Un QR code s'affiche ; **Configurer** permet de le revoir ou de créer une autre adresse.
+3. Dans l'application, **Réglages > Enregistrement et envoi**, appuyez sur **Scanner le QR code** (ou collez l'adresse en entier, avec la clé après `#`).
 4. Dans **Voitures**, ajoutez la voiture : elle est créée aussitôt dans Home Assistant.
 5. Choisissez l'adaptateur, puis importez vos PID constructeur si besoin.
 6. Dans **Direct**, appuyez sur **Démarrer**. La position part tout de suite, les mesures une fois le contact mis.

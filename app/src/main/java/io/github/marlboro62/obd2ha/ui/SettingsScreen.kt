@@ -26,6 +26,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.BuildConfig
 import io.github.marlboro62.obd2ha.core.*
@@ -129,11 +131,42 @@ private fun Upload(store: Store, config: Config) {
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var testing by remember { mutableStateOf(false) }
     val problem = if (url.isBlank()) null else HaSender.problem(url)
+    fun change(v: String) {
+        url = v.trim(); result = null
+        if (url.isBlank() || HaSender.problem(url) == null) store.update { c -> if (c.url == url) c else c.copy(url = url, vehicles = c.vehicles.map { it.copy(haName = "") }) }
+    }
+    fun test() {
+        testing = true; result = null
+        val tested = url
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { HaSender(tested).send(emptyList()) }
+            result = when (r) {
+                HaSender.Result.Ok -> true to "Home Assistant répond et accepte cette application."
+                HaSender.Result.UnknownWebhook -> false to HaSender.UNKNOWN + ". Si tu viens de scanner le QR code, valide d'abord la fenêtre dans Home Assistant."
+                is HaSender.Result.Failed -> false to r.reason
+            }
+            if (r == HaSender.Result.Ok) (context.applicationContext as App).register()
+            testing = false
+        }
+    }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { r ->
+        val text = r.contents?.trim()
+        when {
+            text == null -> if (r.originalIntent?.hasExtra("MISSING_CAMERA_PERMISSION") == true) result = false to "Autorise l'appareil photo pour scanner le QR code."
+            // Un autre QR code ne remplace jamais l'adresse déjà enregistrée
+            HaSender.problem(text) != null -> result = false to "Ce QR code n'est pas celui de l'intégration OBD2HA."
+            else -> { change(text); test() }
+        }
+    }
 
     Section("Home Assistant")
-    Hint("Dans Home Assistant : Paramètres > Appareils et services > OBD2HA > Configurer > Voir l'adresse. Copie-la en entier, avec la clé après #. Garde-la secrète : elle associe ton téléphone.")
+    Hint("Dans Home Assistant : Paramètres > Appareils et services > OBD2HA > Configurer > Afficher le QR code.")
+    Button({
+        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Vise le QR code affiché par Home Assistant").setBeepEnabled(false).setOrientationLocked(false))
+    }, enabled = !testing) { Text("Scanner le QR code") }
+    Hint("Ou colle l'adresse en entier, avec la clé après #. Garde-la secrète : elle associe ton téléphone.")
     OutlinedTextField(
-        url, { v -> url = v.trim(); result = null; if (v.isBlank() || HaSender.problem(v) == null) store.update { c -> if (c.url == v.trim()) c else c.copy(url = v.trim(), vehicles = c.vehicles.map { it.copy(haName = "") }) } },
+        url, { change(it) },
         Modifier.fillMaxWidth(), label = { Text("Adresse privée") }, singleLine = true, isError = problem != null,
         supportingText = problem?.let { { Text(it) } },
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -141,19 +174,7 @@ private fun Upload(store: Store, config: Config) {
         trailingIcon = { TextButton({ visible = !visible }) { Text(if (visible) "Masquer" else "Voir") } },
     )
     if (url.startsWith("http://", true)) Hint("Attention : en http, l'adresse et la position circulent en clair. À réserver au réseau de la maison ou à un VPN.")
-    Button({
-        testing = true; result = null
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { HaSender(url).send(emptyList()) }
-            result = when (r) {
-                HaSender.Result.Ok -> true to "Home Assistant répond et accepte cette application."
-                HaSender.Result.UnknownWebhook -> false to HaSender.UNKNOWN
-                is HaSender.Result.Failed -> false to r.reason
-            }
-            if (r == HaSender.Result.Ok) (context.applicationContext as App).register()
-            testing = false
-        }
-    }, enabled = url.isNotBlank() && problem == null && !testing) { Text(if (testing) "Test en cours…" else "Tester la connexion") }
+    OutlinedButton({ test() }, enabled = url.isNotBlank() && problem == null && !testing) { Text(if (testing) "Test en cours…" else "Tester la connexion") }
     result?.let { (ok, text) -> Text(text, color = (if (ok) Light.OK else Light.ERROR).color()) }
 
     Section("Fréquence")

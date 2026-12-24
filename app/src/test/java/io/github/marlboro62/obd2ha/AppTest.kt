@@ -77,6 +77,7 @@ class AppTest {
         while (got < n) got += r.read(body, got, n - got)
         if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         else { received += String(body); c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 23\r\nConnection: close\r\n\r\nOBD2HA existing:Renault".toByteArray()) }
+        c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
     }
 
     private fun waitFor(what: String, ms: Long = 15_000, ok: () -> Boolean) {
@@ -122,6 +123,30 @@ class AppTest {
         service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2)
         service.destroy()
         waitFor("arrêt") { !Live.status.value.running }
+    }
+
+    @Test fun scanDuQrCode() {
+        val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
+        app.store.update { it.copy(url = "", vehicles = listOf(Vehicle("r", "Renault"))) }
+        ui.onNodeWithText("Réglages").performClick()
+        ui.onNodeWithText("Enregistrement et envoi").performClick()
+        fun scan(text: String?) {
+            ui.onNodeWithText("Scanner le QR code").performScrollTo().performClick(); ui.waitForIdle()
+            val asked = shadowOf(ui.activity).nextStartedActivityForResult.intent
+            assertEquals("com.journeyapps.barcodescanner.CaptureActivity", asked.component!!.className)
+            ui.runOnUiThread { shadowOf(ui.activity).receiveResult(asked, if (text == null) 0 else -1, text?.let { Intent().putExtra("SCAN_RESULT", it) }) }
+            ui.waitForIdle()
+        }
+        scan("https://exemple.fr/menu")
+        ui.onNodeWithText("Ce QR code n'est pas celui de l'intégration OBD2HA.").assertExists()
+        assertEquals("", app.store.config.value.url)
+        scan(url)
+        waitFor("connexion testée") { ui.onAllNodesWithText("Home Assistant répond et accepte cette application.").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(url, app.store.config.value.url)
+        waitFor("voiture créée") { received.any { "profileName=Renault" in it } }
+        shot("9_scan")
+        scan("https://exemple.fr/menu"); scan(null)
+        assertEquals("adresse gardée", url, app.store.config.value.url)
     }
 
     @Test fun positionSansAdaptateur() {

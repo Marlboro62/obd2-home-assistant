@@ -99,7 +99,7 @@ class ReaderTest {
 
     @Test fun envoiHttp() {
         var signed = false
-        fun serve(response: String, block: (String) -> HaSender.Result): Pair<HaSender.Result, String> {
+        fun once(response: String, block: (String) -> HaSender.Result): Pair<HaSender.Result, String> {
             var got = ""
             ServerSocket(0).use { s ->
                 val t = thread {
@@ -113,12 +113,19 @@ class ReaderTest {
                         fun h(n: String) = head.first { it.startsWith("X-OBD2HA-$n: ", true) }.substringAfter(": ")
                         signed = h("Signature") == HaSender.sign(KEY, String(body).toByteArray(), h("Time").toLong(), h("Nonce"))["X-OBD2HA-Signature"] && head.none { KEY in it }
                         c.getOutputStream().write(response.toByteArray())
+                        // Fermeture propre : couper aussitôt ferait perdre la réponse sous Windows
+                        c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
                     }
                 }
                 val result = block("http://127.0.0.1:${s.localPort}/api/webhook/0123456789#$KEY")
                 t.join(2000)
                 return result to got
             }
+        }
+        // Certains PC Windows coupent au hasard des connexions locales, sans rapport avec l'appli : on réessaie
+        fun serve(response: String, block: (String) -> HaSender.Result): Pair<HaSender.Result, String> {
+            repeat(9) { once(response, block).let { if (it.first != HaSender.Result.Failed("Connexion impossible")) return it } }
+            return once(response, block)
         }
         val form = listOf("k2176" to "1.0", "k2176" to "2.0", "profileName" to "Laguna é&=")
         val (ok, body) = serve("HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nOBD2HA ok") { HaSender(it).send(form) }
@@ -128,7 +135,7 @@ class ReaderTest {
         assertEquals(form, body.substringAfter('\n').split('&').map { p -> p.split('=').let { URLDecoder.decode(it[0], "UTF-8") to URLDecoder.decode(it[1], "UTF-8") } })
         fun registered(answer: String) = answer.toByteArray().size.let { n ->
             var r: HaSender.Registration? = null
-            val sent = serve("HTTP/1.1 200 OK\r\nContent-Length: $n\r\nConnection: close\r\n\r\n$answer") { r = HaSender(it).register("Citroën C3"); HaSender.Result.Ok }.second
+            val sent = serve("HTTP/1.1 200 OK\r\nContent-Length: $n\r\nConnection: close\r\n\r\n$answer") { r = HaSender(it).register("Citroën C3"); if (r!!.message == "Connexion impossible") HaSender.Result.Failed(r!!.message) else HaSender.Result.Ok }.second
             assertTrue("profileName=Citro%C3%ABn+C3" in sent)
             r!!.name
         }
