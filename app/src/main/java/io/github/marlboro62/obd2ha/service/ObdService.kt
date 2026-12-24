@@ -85,6 +85,7 @@ class ObdService : Service(), LocationListener {
         (application as App).register(all = true)
         launch { presence() }
         launch { zones() }
+        launch { limits() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {
             val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO) }
@@ -233,6 +234,65 @@ class ObdService : Service(), LocationListener {
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
         getSystemService(NotificationManager::class.java).notify(ZONE, n)
         if (config.voiceZones) say("Zone de danger. Prudence.")
+    }
+
+    /** Limitation de la route suivie, et alerte tant qu'elle est dépassée. */
+    private suspend fun limits() = coroutineScope {
+        val trace = Trace()
+        fun on() = config.limits == true && config.gps
+        fun fresh() = fix?.takeIf { System.currentTimeMillis() - it.at <= 8_000 }
+        launch {
+            var asked: Fix? = null; var found: Fix? = null; var pause = PACE
+            while (isActive) {
+                delay(pause)
+                val f = trace.points.lastOrNull()
+                if (!on() || f == null) { asked = null; pause = PACE; continue }
+                if (trace.points.size < 2 || asked?.let { it.metersTo(f) < 25 } == true) continue
+                try {
+                    val road = (application as App).limits.find(trace.points)
+                    if (pause > PACE) Live.log("Limitations de vitesse : service de nouveau joignable")
+                    asked = f; found = f; pause = PACE
+                    Live.set { it.copy(road = road.takeIf { on() }) }
+                } catch (e: IOException) {
+                    if (pause == PACE) Live.log("Limitations de vitesse : service injoignable (${e.message})")
+                    pause = (pause * 2).coerceAtMost(60_000)
+                    // Plus loin, la route a pu changer : aucun panneau vaut mieux qu'un faux
+                    if (found?.let { it.metersTo(f) > 400 } == true) Live.set { it.copy(road = null) }
+                }
+            }
+        }
+        val watch = SpeedWatch()
+        try {
+            while (isActive) {
+                val f = fresh()
+                if (!on() || f == null) { if (!on()) trace.clear(); watch.step(null, null, 0); Live.set { if (it.road == null) it else it.copy(road = null) }; speeding(null) }
+                else {
+                    trace.add(f)
+                    val road = Live.status.value.road
+                    val say = watch.step(f.speedKmh, road?.limit, System.currentTimeMillis())
+                    val now = if (watch.over && road != null && f.speedKmh != null) Speeding(f.speedKmh.toInt(), road.limit, road.france) else null
+                    speeding(now)
+                    if (say && now != null) tooFast(now)
+                }
+                delay(500)
+            }
+        } finally { Live.set { it.copy(road = null) }; speeding(null) }
+    }
+
+    private fun speeding(s: Speeding?) {
+        val was = Live.status.value.speeding
+        if (was == s) return
+        Live.set { it.copy(speeding = s) }
+        if (s == null) getSystemService(NotificationManager::class.java).cancel(SPEED)
+    }
+
+    private fun tooFast(s: Speeding) {
+        val n = NotificationCompat.Builder(this, ALARMS).setSmallIcon(R.drawable.ic_notif).setContentTitle("Excès de vitesse : limite ${s.limit} km/h")
+            .setContentText(listOf("Tu roules à ${s.speed} km/h", s.penalty).filter { it.isNotEmpty() }.joinToString(". "))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_NAVIGATION).setAutoCancel(true).setTimeoutAfter(60_000)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        getSystemService(NotificationManager::class.java).notify(SPEED, n)
+        if (config.voiceLimits) say("Trop vite. Limite ${s.limit}.")
     }
 
     private val trips = mutableMapOf<String, TripComputer>()
@@ -411,6 +471,9 @@ class ObdService : Service(), LocationListener {
         private const val CHANNEL = "liaison"
         private const val ALARMS = "alarmes"
         private const val ZONE = 3
+        private const val SPEED = 4
+        /** Une question toutes les 4 s au plus : le service est public et gratuit. */
+        private const val PACE = 4_000L
         private const val STOP = "io.github.marlboro62.obd2ha.STOP"
 
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java))

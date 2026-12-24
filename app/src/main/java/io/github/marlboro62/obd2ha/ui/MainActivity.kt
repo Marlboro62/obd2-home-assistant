@@ -118,15 +118,16 @@ private fun Root(app: App) {
             }
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            when {
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            status.speeding?.let { SpeedingBanner(it) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { when {
                 tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }) { editing = it; tab = 1 }
                 tab == 3 -> TyreScreen(wheels, config.units, status.running)
                 tab == 4 -> FaultScreen(status)
                 tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, close = { editing = null }) }
                 tab == 1 -> VehiclesScreen(app.draft, draft) { editing = it }
                 else -> key(revision) { SettingsScreen(app.draft, draft, status.running, page) { page = it } }
-            }
+            } }
         }
     }
 }

@@ -84,7 +84,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     if (explainGps) AlertDialog(
         onDismissRequest = { explainGps = false },
         title = { Text("Position du véhicule") },
-        text = { Text("OBD2HA envoie la position du téléphone à ton Home Assistant dès le démarrage, même sans adaptateur et écran éteint. Home Assistant sait ainsi si la voiture est à la maison ou en déplacement. Elle ne va nulle part ailleurs, et s'arrête quand tu appuies sur Arrêter.") },
+        text = { Text("OBD2HA envoie la position du téléphone à ton Home Assistant dès le démarrage, même sans adaptateur et écran éteint. Home Assistant sait ainsi si la voiture est à la maison ou en déplacement. Si tu actives les limitations de vitesse, elle part aussi au service qui les donne. Rien d'autre ne la reçoit pendant le trajet, et l'envoi s'arrête quand tu appuies sur Arrêter.") },
         confirmButton = { TextButton({ explainGps = false; launch() }) { Text("Continuer") } },
         dismissButton = { TextButton({ explainGps = false; store.update { it.copy(gps = false) }; ObdService.start(context) }) { Text("Sans position") } },
     )
@@ -105,6 +105,8 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Text("Zone de danger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("Prudence, adapte ta vitesse", style = MaterialTheme.typography.bodyLarge)
                 }
+                if (status.speeding == null) status.road?.let { RoadCard(it) }
+                if (config.limits == null && config.gps && config.zones && config.vehicles.any { usable(it, config) }) AskLimits { on -> store.update { it.copy(limits = on) } }
                 val ready = config.vehicles.filter { usable(it, config) }
                 val incomplete = config.vehicles.firstOrNull { !it.ready }
                 if (ready.isEmpty() && incomplete != null) {

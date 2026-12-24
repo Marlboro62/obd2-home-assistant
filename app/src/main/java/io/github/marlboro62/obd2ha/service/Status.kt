@@ -2,6 +2,8 @@ package io.github.marlboro62.obd2ha.service
 
 import io.github.marlboro62.obd2ha.core.PidGroup
 import io.github.marlboro62.obd2ha.core.Readings
+import io.github.marlboro62.obd2ha.core.Road
+import io.github.marlboro62.obd2ha.core.Speeding
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
@@ -23,6 +25,9 @@ data class Status(
     val sent: Int = 0,
     /** Dans une zone de danger. */
     val danger: Boolean = false,
+    /** Route suivie, quand sa limitation est connue. */
+    val road: Road? = null,
+    val speeding: Speeding? = null,
 )
 
 /** État partagé entre le service et l'écran. */

@@ -55,6 +55,67 @@ class CoreTest {
         assertTrue("sur la voie rapide", ZoneWatch().step(zones, at(47.0, 2.0, 110.0), 0))
     }
 
+    @Test fun excesDeVitesse() {
+        val w = SpeedWatch()
+        assertFalse(w.step(60.0, 50, 0)); assertFalse("le temps de ralentir", w.over)
+        assertTrue("annonce", w.step(60.0, 50, 2_000)); assertTrue(w.over)
+        assertFalse("une seule fois", w.step(61.0, 50, 3_000)); assertTrue(w.over)
+        assertFalse(w.step(51.0, 50, 4_000)); assertTrue("encore au-dessus", w.over)
+        assertFalse(w.step(50.0, 50, 5_000)); assertFalse("revenu à la limite", w.over)
+        assertFalse(w.step(52.0, 50, 6_000)); assertFalse(w.step(52.0, 50, 9_000)); assertFalse("tolérance", w.over)
+        assertFalse(w.step(60.0, 50, 10_000)); assertFalse("pas répété aussitôt", w.step(60.0, 50, 12_000)); assertTrue(w.over)
+        assertFalse("nouveau panneau", w.step(60.0, 30, 13_000)); assertFalse(w.over)
+        assertTrue("autre limite, autre annonce", w.step(60.0, 30, 15_000))
+        assertFalse(w.step(60.0, null, 16_000)); assertFalse("route inconnue", w.over)
+    }
+
+    @Test fun baremeDesExces() {
+        fun p(speed: Int, limit: Int) = Speeding(speed, limit, true).penalty
+        assertEquals("Amende de 135 €", p(54, 50)); assertEquals("Amende de 68 €", p(84, 80))
+        assertEquals("Amende de 135 € et 1 point", p(60, 50)); assertEquals("Amende de 135 € et 1 point", p(49, 30)); assertEquals("Amende de 68 € et 1 point", p(149, 130))
+        assertEquals("Amende de 135 € et 2 points", p(100, 80)); assertTrue("3 points" in p(110, 80)); assertTrue("4 points" in p(129, 80))
+        assertTrue(p(130, 80).startsWith("Délit : 6 points")); assertTrue(p(100, 50).startsWith("Délit"))
+        assertEquals("barème français seulement", "", Speeding(80, 50, false).penalty)
+    }
+
+    @Test fun derniersPoints() {
+        val t = Trace(); fun p(lat: Double, s: Int, acc: Double = 5.0) = Fix(lat, 2.0, acc, null, 50.0, null, s * 1000L)
+        for (i in 0..9) t.add(p(48.0 + i * 0.0003, i * 2)); assertEquals(5, t.points.size); assertEquals(48.0027, t.points.last().lat, 1e-9)
+        t.add(p(48.00271, 19)); assertEquals("à l'arrêt", 48.0027, t.points.last().lat, 1e-9)
+        t.add(p(48.0035, 20, 80.0)); assertEquals("trop imprécis", 48.0027, t.points.last().lat, 1e-9)
+        t.add(p(48.2, 21)); assertEquals("saut", 1, t.points.size)
+    }
+
+    @Test fun limitationDeLaRoute() {
+        var edge = ""; var kind = "matched"; var country = "FR"; var urban = "true"; var status = 200; var asked = ""; var ign = 0
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        fun reply(x: com.sun.net.httpserver.HttpExchange, s: String) { val b = s.toByteArray(); x.sendResponseHeaders(status, b.size.toLong()); x.responseBody.use { it.write(b) } }
+        server.createContext("/m") { x ->
+            asked = x.requestBody.reader().readText()
+            reply(x, """{"edges":[{"speed_limit":130},{$edge,"end_node":{"admin_index":0}}],"matched_points":[{"type":"matched","edge_index":0},{"type":"$kind","edge_index":1,"distance_from_trace_point":3.1}],"admins":[{"country_code":"$country"}]}""")
+        }
+        // La route la plus proche décide, pas le sentier qui la longe
+        server.createContext("/ign") { x -> ign++; reply(x, """{"features":[{"properties":{"nature":"Sentier","urbain":${urban != "true"}},"geometry":{"coordinates":[[2.0,47.9],[2.0,48.1]]}},{"properties":{"nature":"Route à 1 chaussée","urbain":${urban != "true"}},"geometry":{"coordinates":[[2.0003,47.9,1],[2.0003,48.1,1]]}},{"properties":{"nature":"Route à 1 chaussée","urbain":$urban},"geometry":{"coordinates":[[2.0001,47.9,1],[2.0001,48.1,1]]}}]}""") }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"; val s = LimitSource("$base/m", "$base/ign")
+            fun find() = s.find(listOf(at(47.9995, 2.0), at(48.0, 2.0)))
+            edge = """"speed_limit":30,"names":["Rue Basse"],"use":"road","road_class":"residential""""
+            assertEquals(Road(30, "Rue Basse", false, true), find()); assertEquals("panneau connu", 0, ign)
+            assertTrue(asked, "\"lat\":47.9995" in asked && "map_snap" in asked)
+            country = "BE"; assertEquals(false, find()?.france)
+            edge = """"use":"road","road_class":"unclassified""""; assertNull("règle générale de France seulement", find())
+            country = "FR"; assertEquals(Road(50, "", true, true), find()); urban = "false"; assertEquals(80, find()?.limit)
+            edge = """"use":"living_street","road_class":"service_other""""; assertEquals(20, find()?.limit)
+            edge = """"use":"road","road_class":"motorway""""; assertEquals(130, find()?.limit)
+            edge = """"use":"ramp","road_class":"motorway""""; assertNull("bretelle", find())
+            edge = """"use":"parking_aisle","road_class":"service_other""""; assertNull("parking", find())
+            edge = """"speed_limit":50,"use":"road","road_class":"primary""""; kind = "unmatched"; assertNull("hors route", find())
+            status = 400; assertNull("aucune route", find())
+            status = 429; assertThrows(java.io.IOException::class.java) { find() }
+        } finally { server.stop(0) }
+    }
+
     @Test fun listeDesZonesMiseAJour() {
         val dir = java.nio.file.Files.createTempDirectory("zones").toFile()
         var body = official; var gets = 0

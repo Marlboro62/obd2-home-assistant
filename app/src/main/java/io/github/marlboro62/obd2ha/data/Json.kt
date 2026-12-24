@@ -33,6 +33,9 @@ data class Config(
     /** Zones de danger de la Sécurité routière, en France. */
     val zones: Boolean = true,
     val voiceZones: Boolean = true,
+    /** Limitation de vitesse de la route suivie. null : pas encore demandé, car la position part vers un service public. */
+    val limits: Boolean? = null,
+    val voiceLimits: Boolean = true,
 )
 
 object Json {
@@ -42,7 +45,7 @@ object Json {
         .put("theme", c.theme).put("accent", c.accent).put("autoStart", c.autoStart).put("slowS", c.slowS)
         .put("miles", c.units.miles).put("fahrenheit", c.units.fahrenheit).put("pressure", c.units.pressure)
         .put("logTrips", c.logTrips).put("voice", c.voice).put("voiceLink", c.voiceLink)
-        .put("zones", c.zones).put("voiceZones", c.voiceZones)
+        .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
 
@@ -59,6 +62,7 @@ object Json {
             voice = o.optBoolean("voice", true), voiceLink = o.optBoolean("voiceLink"),
             alarms = objects(o.optJSONArray("alarms")).map(::alarm),
             zones = o.optBoolean("zones", true), voiceZones = o.optBoolean("voiceZones", true),
+            limits = if (o.has("limits")) o.optBoolean("limits") else null, voiceLimits = o.optBoolean("voiceLimits", true),
         )
     }
 

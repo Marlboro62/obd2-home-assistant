@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.15, première version d'essai.
+> Version 0.2.16, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -20,6 +20,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Voiture créée automatiquement dans Home Assistant.
 - Une tuile par voiture : un appui et la lecture démarre. Le logo de la marque est reconnu dans son nom ou choisi dans sa fiche.
 - Alarmes sur seuil, avec notification et voix.
+- Limitation de la route suivie, avec alerte et rappel de la sanction en cas d'excès.
 - Zones de danger de la Sécurité routière pendant le trajet (France).
 - Enregistrement des trajets en CSV sur le téléphone (facultatif).
 - Thème clair ou sombre, couleur, unités d'affichage.
@@ -72,9 +73,17 @@ Si une entité `input_text` ou `sensor` garde le dernier plein d'une voiture, l'
 
 La position est celle du téléphone, envoyée entre **Démarrer** et **Arrêter** : si le téléphone n'est pas dans la voiture, elle est fausse. À l'arrêt, la dernière position est conservée.
 
+## Limitations de vitesse
+
+Une fois la fonction activée, le panneau de la route suivie s'affiche dans **Direct**. À partir de 3 km/h de trop pendant 2 secondes, un bandeau rouge couvre le haut de l'écran, avec une notification et la voix ; en France, il rappelle la sanction prévue.
+
+- Les limitations viennent d'OpenStreetMap. Quand aucun panneau n'est connu, en France, l'application applique la règle générale (50 en ville, 80 hors agglomération, 130 sur autoroute) et l'affiche comme « probable ».
+- La carte peut se tromper ou dater. Elle ne connaît ni les travaux, ni la pluie, ni le permis probatoire : seul le panneau au bord de la route compte.
+- Il faut une connexion Internet. Sans elle, le panneau disparaît.
+
 ## Zones de danger (France)
 
-Pendant un trajet, avec ou sans adaptateur, l'application prévient à l'entrée d'une zone de danger : bandeau, notification et voix. **Réglages > Zones de danger** permet de la faire taire ou de tout désactiver.
+Pendant un trajet, avec ou sans adaptateur, l'application prévient à l'entrée d'une zone de danger : bandeau, notification et voix. **Réglages > Vitesse et zones de danger** permet de la faire taire ou de tout désactiver.
 
 - Une zone mesure au moins 500 m en ville, 2 km sur route et 4 km sur voie rapide. L'application n'indique ni l'emplacement, ni la distance, ni le type d'un radar, ce que la loi française interdit. Le centre de chaque zone est décalé au hasard.
 - Les contrôles mobiles et les radars de chantier n'y figurent pas, et une zone peut manquer. Les limitations s'appliquent partout.

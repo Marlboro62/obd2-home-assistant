@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import io.github.marlboro62.obd2ha.core.Fill
+import io.github.marlboro62.obd2ha.core.LimitSource
 import io.github.marlboro62.obd2ha.core.Stations
 import io.github.marlboro62.obd2ha.core.Vehicle
 import io.github.marlboro62.obd2ha.core.ZoneSource
@@ -31,6 +32,7 @@ class App : Application() {
         private set
     var stations = Stations()
     lateinit var zones: ZoneSource
+    var limits = LimitSource()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()

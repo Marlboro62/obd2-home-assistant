@@ -32,8 +32,8 @@ import kotlin.coroutines.resume
 
 /** Nombre facultatif : enregistré dès qu'il est valable, l'ancienne valeur reste sinon. */
 @Composable
-private fun NumberField(label: String, value: Double?, unit: String, range: ClosedFloatingPointRange<Double>, hint: String = "", empty: Double? = null, change: (Double?) -> Unit) {
-    fun shown(v: Double?) = v?.let { String.format(Locale.US, "%.3f", it).trimEnd('0').trimEnd('.').replace('.', ',') }.orEmpty()
+private fun NumberField(label: String, value: Double?, unit: String, range: ClosedFloatingPointRange<Double>, hint: String = "", empty: Double? = null, /** Comme sur les fiches des constructeurs : 2.0 */ point: Boolean = false, change: (Double?) -> Unit) {
+    fun shown(v: Double?) = v?.let { String.format(Locale.US, "%.3f", it).trimEnd('0').let { s -> if (point && s.endsWith('.')) s + "0" else s.trimEnd('.') }.let { s -> if (point) s else s.replace('.', ',') } }.orEmpty()
     var text by remember { mutableStateOf(shown(value)) }
     var known by remember { mutableStateOf(value) }
     // Changé ailleurs (compteur qui avance) : le champ suit, sans gêner la saisie en cours
@@ -189,7 +189,7 @@ private fun MainOptions(p: Profile, change: ((Profile) -> Profile) -> Unit) {
     Choice("Type", p.type.ifEmpty { "Non indiqué" }, listOf("Non indiqué") + Profile.TYPES) { i -> change { it.copy(type = if (i == 0) "" else Profile.TYPES[i - 1]) } }
     FuelOptions(p, change)
     if (p.fuel == Fuel.DIESEL) Hint("Sur un diesel, la consommation n'est calculée que si le calculateur donne le débit de carburant ou la richesse mesurée.")
-    NumberField("Cylindrée", p.engineL, "L", 0.1..10.0, "Par exemple 2,3") { n -> change { it.copy(engineL = n) } }
+    NumberField("Cylindrée", p.engineL, "L", 0.1..10.0, "Par exemple 2.0", point = true) { n -> change { it.copy(engineL = n) } }
     NumberField("Poids total", p.weightKg, "kg", 100.0..10_000.0, "Avec conducteur et carburant, pour la puissance et le couple") { n -> change { it.copy(weightKg = n) } }
     NumberField("Capacité du réservoir", p.tankL, "L", 2.0..300.0) { n -> change { it.copy(tankL = n) } }
     var level by remember(p.level) { mutableFloatStateOf((p.level ?: 0.0).toFloat()) }

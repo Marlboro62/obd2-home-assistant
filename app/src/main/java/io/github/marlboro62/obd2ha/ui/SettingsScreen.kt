@@ -50,7 +50,7 @@ enum class Page(val title: String, val hint: String) {
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence, trajets"),
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),
-    ZONES("Zones de danger", "Sécurité routière, en France"),
+    ZONES("Vitesse et zones de danger", "Panneaux, excès, sécurité routière"),
     PIDS("PID et capteurs", "Mesures standard, PID constructeur, import CSV"),
     GPS("Position GPS", "Envoi de la position"),
     HELP("Aide et à propos", "Journal, version"),
@@ -96,9 +96,15 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
                 }
                 Page.ZONES -> {
+                    SwitchLine("Limitations de vitesse", "Le panneau de la route suivie, et une alerte à partir de 3 km/h de trop.", config.limits == true) { on -> store.update { it.copy(limits = on) } }
+                    if (config.limits == true) SwitchLine("Dire les excès à voix haute", "« Trop vite. Limite 50. »", config.voiceLimits) { on -> store.update { it.copy(voiceLimits = on) } }
+                    Hint(LIMITS_PRIVACY)
+                    Hint("La carte peut se tromper ou dater, et ne connaît ni les travaux, ni la pluie, ni le permis probatoire : le panneau au bord de la route compte seul. « Probable » : aucun panneau connu, l'appli applique la règle générale.")
+                    Hint("Limitations : © contributeurs OpenStreetMap (ODbL), IGN BD TOPO. Sanctions : service-public.gouv.fr, décembre 2025.")
                     SwitchLine("Signaler les zones de danger", "Pendant le trajet, un bandeau et une notification à l'entrée de chaque zone.", config.zones) { on -> store.update { it.copy(zones = on) } }
                     if (config.zones) SwitchLine("Les dire à voix haute", "« Zone de danger. Prudence. »", config.voiceZones) { on -> store.update { it.copy(voiceZones = on) } }
                     if (config.zones && !config.gps) Hint("Active aussi Position GPS dans les réglages : sans elle, aucune zone ne peut être signalée.")
+                    if (config.limits == true && !config.gps) Hint("Les limitations ont aussi besoin de Position GPS.")
                     val app = LocalContext.current.applicationContext as App
                     val day by produceState("") { value = withContext(Dispatchers.IO) { app.zones.zones().day } }
                     Hint("Une zone mesure au moins 500 m en ville, 2 km sur route et 4 km sur voie rapide. Comme la loi l'exige, l'appli n'indique jamais l'emplacement d'un radar.")

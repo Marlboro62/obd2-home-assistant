@@ -498,6 +498,55 @@ class AppTest {
         service.destroy()
     }
 
+    @Test fun limitationEtExces() {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        var limit = 50
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            asked.incrementAndGet(); x.requestBody.readBytes()
+            val b = """{"edges":[{"speed_limit":$limit,"names":["Avenue de la Gare"],"use":"road","road_class":"primary","end_node":{"admin_index":0}}],"matched_points":[{"type":"matched","edge_index":0,"distance_from_trace_point":2.0}],"admins":[{"country_code":"FR"}]}""".toByteArray()
+            x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) }
+        }
+        server.start(); val url = "http://127.0.0.1:${server.address.port}/"
+        app.limits = LimitSource(url, url)
+        app.store.update { it.copy(url = "", gps = true, autoStart = false, limits = null, vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:1"))) }
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val notifications = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        var lat = 49.0; var kmh = 48f
+        fun drive() { lat += 0.0003; ui.runOnUiThread { service.get().onLocationChanged(android.location.Location("gps").apply { latitude = lat; longitude = 2.2; accuracy = 5f; speed = kmh / 3.6f }) } }
+        fun until(what: String, ok: () -> Boolean) = waitFor(what, 40_000) { drive(); Thread.sleep(150); ok() }
+        fun picture(name: String) {
+            ui.mainClock.autoAdvance = false
+            repeat(5) { ui.mainClock.advanceTimeBy(300); shadowOf(android.os.Looper.getMainLooper()).idle() }
+            val v = ui.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            ui.runOnUiThread { v.draw(Canvas(b)) }; File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        repeat(40) { drive(); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(150) }
+        assertEquals("rien ne part sans accord", 0, asked.get())
+        picture("29_accord")
+        ui.onNodeWithText("Afficher les limitations de vitesse ?").assertIsDisplayed()
+        ui.onNodeWithText("Activer").performClick()
+        assertEquals(true, app.store.config.value.limits)
+        until("panneau") { Live.status.value.road?.limit == 50 }
+        assertNull("48 km/h : rien à dire", Live.status.value.speeding)
+        picture("30_limitation")
+        ui.onNodeWithContentDescription("Limitation 50").assertIsDisplayed(); ui.onNodeWithText("Avenue de la Gare").assertIsDisplayed()
+        kmh = 60.4f
+        until("excès") { Live.status.value.speeding?.speed == 60 && notifications.getNotification(4) != null }
+        picture("31_exces")
+        ui.onNodeWithText("Excès de vitesse").assertIsDisplayed(); ui.onNodeWithText("60 km/h").assertIsDisplayed(); ui.onNodeWithText("Amende de 135 € et 1 point").assertIsDisplayed()
+        ui.onNodeWithText("Voitures").performClick(); picture("32_exces_ailleurs"); ui.onNodeWithText("Excès de vitesse").assertIsDisplayed()
+        kmh = 45f
+        until("ralenti") { Live.status.value.speeding == null && notifications.getNotification(4) == null }
+        limit = 30
+        until("zone 30") { Live.status.value.speeding?.limit == 30 }
+        app.store.update { it.copy(limits = false) }
+        until("désactivé") { Live.status.value.road == null && Live.status.value.speeding == null }
+        assertEquals(false, Json.read(Json.write(app.store.config.value)).limits); assertNull(Json.read(Json.write(app.store.config.value.copy(limits = null))).limits)
+        service.destroy(); server.stop(0)
+    }
+
     @Test fun positionJamaisAuHasard() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
         app.store.update { it.copy(url = url, gps = true, selected = "", vehicles = listOf(Vehicle("r", "Renault"), Vehicle("m", "Mercedes"))) }

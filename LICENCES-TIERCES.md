@@ -30,4 +30,6 @@ Les tracés des logos de voitures (`logos.txt`) viennent de [Simple Icons](https
 
 Les zones de danger sont calculées à partir de la [liste des radars fixes en France](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france) du ministère de l'Intérieur, sous [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 
+Les limitations de vitesse viennent d'[OpenStreetMap](https://www.openstreetmap.org/copyright), © contributeurs OpenStreetMap, sous licence ODbL, par le service [Valhalla](https://github.com/valhalla/valhalla) de l'association [FOSSGIS](https://www.fossgis.de/). La distinction entre ville et campagne vient de la [BD TOPO](https://geoservices.ign.fr/bdtopo) de l'IGN, sous Licence Ouverte 2.0.
+
 Le QR code est lu avec [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) et [ZXing](https://github.com/zxing/zxing), sous licence [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).
