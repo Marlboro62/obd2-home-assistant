@@ -286,7 +286,8 @@ class AppTest {
         haDown = true
         waitFor("erreur visible") { Live.status.value.ha.light == Light.ERROR }
         haDown = false; val before = received.size
-        waitFor("reprise") { received.size > before && Live.status.value.ha.light == Light.OK }
+        // Un envoi toutes les 3 s : plusieurs peuvent se perdre à la suite quand Windows coupe les connexions locales
+        waitFor("reprise", 60_000) { received.size > before && Live.status.value.ha.light == Light.OK }
         assertFalse("adresse privée absente du journal", Live.journal.value.any { "0123456789abcdef" in it || KEY in it })
         service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2)
         service.destroy()
@@ -443,10 +444,14 @@ class AppTest {
             assertTrue("${b.id} dessiné", (0 until 80).any { sheet.getPixel(10 + i % 9 * 100 + it, 5 + i / 9 * 100 + it) != -1 || sheet.getPixel(50 + i % 9 * 100, 5 + i / 9 * 100 + it) != -1 })
         }
         File("build/captures").mkdirs(); File("build/captures/31_logos.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
-        app.store.update { it.copy(selected = "", autoStart = false, vehicles = listOf(Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"), Vehicle("r", "Renault", address = "00:11:22:33:44:56"), Vehicle("t", "Titine", address = "00:11:22:33:44:57"))) }
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS)
+        fun started() = generateSequence { shadowOf(app).nextStartedService }.count { it.component?.className == ObdService::class.java.name }
+        app.store.update { it.copy(gps = false, selected = "", autoStart = false, vehicles = listOf(Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"), Vehicle("r", "Renault", address = "00:11:22:33:44:56"), Vehicle("t", "Titine", address = "00:11:22:33:44:57"))) }
         ui.onNodeWithText("Automatique").assertIsSelected(); ui.onNodeWithText("Renault").assertIsNotSelected()
+        assertEquals("rien avant l'appui", 0, started())
         ui.onNodeWithText("Renault").performClick(); ui.waitForIdle()
         assertEquals("r", app.store.config.value.selected); ui.onNodeWithText("Renault").assertIsSelected(); ui.onNodeWithText("Automatique").assertIsNotSelected()
+        assertEquals("un appui démarre", 1, started())
         shot("28_tuiles")
         ui.onNodeWithText("Voitures").performClick(); shot("29_voitures")
         ui.onNodeWithText("Titine").performClick(); ui.onNodeWithText("Choisir le logo").performClick(); ui.waitForIdle()
@@ -457,7 +462,15 @@ class AppTest {
         app.store.update { it.copy(theme = "sombre") }
         ui.onNodeWithText("Retour").performClick(); ui.onNodeWithText("Direct").performClick(); shot("30_tuiles_sombre")
         ui.onNodeWithText("Automatique").performClick(); ui.waitForIdle()
-        assertEquals("", app.store.config.value.selected)
+        assertEquals("", app.store.config.value.selected); assertEquals("Automatique démarre aussi", 1, started())
+        // Une seule voiture : sa tuile démarre, sans changer le choix
+        app.store.update { c -> c.copy(vehicles = c.vehicles.take(1)) }; ui.waitForIdle()
+        ui.onNodeWithText("Automatique").assertDoesNotExist(); ui.onNodeWithText("Mercedes").performClick(); ui.waitForIdle()
+        assertEquals(1, started()); assertEquals("", app.store.config.value.selected)
+        // Sans l'autorisation de position, l'explication passe d'abord
+        app.store.update { it.copy(gps = true) }; ui.waitForIdle()
+        ui.onNodeWithText("Mercedes").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Position du véhicule").assertIsDisplayed(); assertEquals(0, started())
     }
 
     @Test fun zoneDeDanger() {

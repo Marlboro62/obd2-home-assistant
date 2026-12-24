@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.14, première version d'essai.
+> Version 0.2.15, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -18,7 +18,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Envoi toutes les 1, 2, 5 ou 10 secondes, écran éteint compris, par le Wi-Fi ou les données mobiles.
 - Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
 - Voiture créée automatiquement dans Home Assistant.
-- Une tuile par voiture, avec le logo de la marque reconnue dans son nom ou choisie dans sa fiche.
+- Une tuile par voiture : un appui et la lecture démarre. Le logo de la marque est reconnu dans son nom ou choisi dans sa fiche.
 - Alarmes sur seuil, avec notification et voix.
 - Zones de danger de la Sécurité routière pendant le trajet (France).
 - Enregistrement des trajets en CSV sur le téléphone (facultatif).
@@ -34,7 +34,7 @@ Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement d
 3. Dans l'application, **Réglages > Enregistrement et envoi**, appuyez sur **Scanner le QR code** (ou collez l'adresse en entier, avec la clé après `#`).
 4. Dans **Voitures**, ajoutez la voiture : elle est créée aussitôt dans Home Assistant.
 5. Choisissez l'adaptateur, puis importez vos PID constructeur si besoin.
-6. Dans **Direct**, appuyez sur **Démarrer**. La position part tout de suite, les mesures une fois le contact mis.
+6. Dans **Direct**, appuyez sur la tuile de la voiture, ou sur **Démarrer** pour reprendre la dernière choisie. La position part tout de suite, les mesures une fois le contact mis.
 
 Fermez Torque avant : un adaptateur ne parle qu'à une application à la fois.
 

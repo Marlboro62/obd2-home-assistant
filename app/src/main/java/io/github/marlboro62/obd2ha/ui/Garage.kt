@@ -55,7 +55,7 @@ fun BrandIcon(brand: Brand?, size: Dp) {
 /** Comme une carte de visite de la marque : claire dans les deux thèmes, entourée quand elle est choisie. */
 @Composable
 private fun CarTile(name: String, hint: String, chosen: Boolean, pick: () -> Unit, modifier: Modifier, icon: @Composable () -> Unit) = Surface(
-    pick, modifier.semantics { selected = chosen; role = Role.RadioButton }, shape = CARD, color = Color.White, contentColor = Color(0xFF1A1F36),
+    pick, modifier.semantics { selected = chosen; role = Role.Button }, shape = CARD, color = Color.White, contentColor = Color(0xFF1A1F36),
     border = if (chosen) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
 ) {
     Column(Modifier.padding(horizontal = 10.dp, vertical = 16.dp).heightIn(min = 118.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
@@ -66,16 +66,16 @@ private fun CarTile(name: String, hint: String, chosen: Boolean, pick: () -> Uni
     }
 }
 
-/** Choix de la voiture avant de démarrer. [selected] vide : la première dont l'adaptateur répond. */
+/** Un appui sur une tuile démarre. [go] reçoit la voiture, vide pour la première dont l'adaptateur répond, ou null s'il n'y en a qu'une. */
 @Composable
-fun Garage(cars: List<Vehicle>, selected: String, choose: (String) -> Unit) {
+fun Garage(cars: List<Vehicle>, selected: String, go: (String?) -> Unit) {
     val tiles: List<Vehicle?> = if (cars.size > 1) listOf(null) + cars else cars
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (row in tiles.chunked(2)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (v in row) {
                 val m = Modifier.weight(1f).fillMaxHeight()
-                if (v == null) CarTile("Automatique", "La première qui répond", cars.none { it.id == selected }, { choose("") }, m) { TabIcon(0, 60.dp) }
-                else CarTile(v.name, "", v.id == selected || cars.size == 1, { if (cars.size > 1) choose(v.id) }, m) { BrandIcon(Brand.of(v), 60.dp) }
+                if (v == null) CarTile("Automatique", "La première qui répond", cars.none { it.id == selected }, { go("") }, m) { TabIcon(0, 60.dp) }
+                else CarTile(v.name, "", v.id == selected || cars.size == 1, { go(v.id.takeIf { cars.size > 1 }) }, m) { BrandIcon(Brand.of(v), 60.dp) }
             }
             if (row.size == 1 && tiles.size > 1) Spacer(Modifier.weight(1f))
         }

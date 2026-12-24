@@ -80,6 +80,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
         }.filterNot(context::granted)
         if (wanted.isEmpty()) ObdService.start(context) else ask.launch(wanted.toTypedArray())
     }
+    fun start() { if (config.gps && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) explainGps = true else launch() }
     if (explainGps) AlertDialog(
         onDismissRequest = { explainGps = false },
         title = { Text("Position du véhicule") },
@@ -113,7 +114,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Hint("Ajoute une voiture et son adaptateur OBD2 pour commencer.")
                     Button({ goTo(1) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
                 } else {
-                    if (!status.running) Garage(ready, config.selected) { id -> store.update { it.copy(selected = id) } }
+                    if (!status.running) Garage(ready, config.selected) { id -> if (id != null) store.update { it.copy(selected = id) }; start() }
                     if (config.vehicles.count { it.named } > 1 && config.selected.isEmpty()) Hint("En automatique, la position part une fois la voiture reconnue. Choisis une voiture pour l'envoyer tout de suite.")
                     if (incomplete != null && incomplete.named) {
                         Hint("${incomplete.name} n'a pas encore d'adaptateur : seule sa position sera envoyée.")
@@ -123,7 +124,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                         Hint("Home Assistant n'est pas encore relié : les mesures resteront sur le téléphone.")
                         OutlinedButton({ goTo(2) }) { Text("Relier Home Assistant") }
                     }
-                    if (!status.running) Button({ if (config.gps && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) explainGps = true else launch() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Démarrer") }
+                    if (!status.running) Button({ start() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Démarrer") }
                 }
                 if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, car, tick)
                 if (status.running) Trip(pids, config, tick) { ObdService.stop(context) }
