@@ -30,6 +30,9 @@ data class Config(
     val voice: Boolean = true,
     val voiceLink: Boolean = false,
     val alarms: List<Alarm> = emptyList(),
+    /** Zones de danger de la Sécurité routière, en France. */
+    val zones: Boolean = true,
+    val voiceZones: Boolean = true,
 )
 
 object Json {
@@ -39,6 +42,7 @@ object Json {
         .put("theme", c.theme).put("accent", c.accent).put("autoStart", c.autoStart).put("slowS", c.slowS)
         .put("miles", c.units.miles).put("fahrenheit", c.units.fahrenheit).put("pressure", c.units.pressure)
         .put("logTrips", c.logTrips).put("voice", c.voice).put("voiceLink", c.voiceLink)
+        .put("zones", c.zones).put("voiceZones", c.voiceZones)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
 
@@ -54,6 +58,7 @@ object Json {
             slowS = o.optInt("slowS", 10).coerceIn(1, 300), logTrips = o.optBoolean("logTrips"),
             voice = o.optBoolean("voice", true), voiceLink = o.optBoolean("voiceLink"),
             alarms = objects(o.optJSONArray("alarms")).map(::alarm),
+            zones = o.optBoolean("zones", true), voiceZones = o.optBoolean("voiceZones", true),
         )
     }
 

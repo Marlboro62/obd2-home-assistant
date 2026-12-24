@@ -100,6 +100,10 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (status.danger) ColorCard(Kind.TEMP.colors()) {
+                    Text("Zone de danger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Prudence, adapte ta vitesse", style = MaterialTheme.typography.bodyLarge)
+                }
                 val ready = config.vehicles.filter { usable(it, config) }
                 val incomplete = config.vehicles.firstOrNull { !it.ready }
                 if (ready.isEmpty() && incomplete != null) {

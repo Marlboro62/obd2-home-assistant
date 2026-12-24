@@ -21,6 +21,8 @@ data class Status(
     val gps: Line = Line(),
     val groups: List<PidGroup> = emptyList(),
     val sent: Int = 0,
+    /** Dans une zone de danger. */
+    val danger: Boolean = false,
 )
 
 /** État partagé entre le service et l'écran. */

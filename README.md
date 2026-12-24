@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.12, première version d'essai.
+> Version 0.2.13, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -19,6 +19,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
 - Voiture créée automatiquement dans Home Assistant.
 - Alarmes sur seuil, avec notification et voix.
+- Zones de danger de la Sécurité routière pendant le trajet (France).
 - Enregistrement des trajets en CSV sur le téléphone (facultatif).
 - Thème clair ou sombre, couleur, unités d'affichage.
 - Reprise automatique après une coupure de la voiture ou du réseau.
@@ -69,6 +70,15 @@ Si une entité `input_text` ou `sensor` garde le dernier plein d'une voiture, l'
 - `binary_sensor.obd2ha_<voiture>_en_deplacement` : allumé dès 5 km/h, éteint deux minutes après.
 
 La position est celle du téléphone, envoyée entre **Démarrer** et **Arrêter** : si le téléphone n'est pas dans la voiture, elle est fausse. À l'arrêt, la dernière position est conservée.
+
+## Zones de danger (France)
+
+Pendant un trajet, avec ou sans adaptateur, l'application prévient à l'entrée d'une zone de danger : bandeau, notification et voix. **Réglages > Zones de danger** permet de la faire taire ou de tout désactiver.
+
+- Une zone mesure au moins 500 m en ville, 2 km sur route et 4 km sur voie rapide. L'application n'indique ni l'emplacement, ni la distance, ni le type d'un radar, ce que la loi française interdit. Le centre de chaque zone est décalé au hasard.
+- Les contrôles mobiles et les radars de chantier n'y figurent pas, et une zone peut manquer. Les limitations s'appliquent partout.
+- Données : [liste des radars fixes en France](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france), ministère de l'Intérieur, Licence Ouverte 2.0. L'application cherche une nouvelle liste chaque semaine ; aucune position n'est envoyée.
+- L'application n'est ni certifiée ni agréée. Hors de France, vérifiez la loi du pays.
 
 ## Limites connues
 

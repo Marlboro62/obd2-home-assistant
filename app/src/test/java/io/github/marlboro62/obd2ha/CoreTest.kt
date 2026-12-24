@@ -8,6 +8,68 @@ import java.io.File
 class CoreTest {
     private fun f(eq: String, vararg b: Int) = Formula.parse(eq).eval(b)
 
+    private val official by lazy { File("src/main/res/raw/zones.csv").readText(Charsets.ISO_8859_1) }
+    private fun at(lat: Double, lon: Double, speed: Double? = 80.0) = Fix(lat, lon, 5.0, null, speed, null, 0)
+
+    /** Chaque lieu est couvert sur la longueur prévue, sans jamais être au centre de façon devinable. */
+    @Test fun zonesSansEmplacementExact() {
+        val z = Zones.parse(official, "2025-12-30").list
+        val rows = official.lines().drop(1).filter { it.isNotBlank() }.map { it.split(';').map(String::trim) }
+        assertEquals(rows.size, z.size); assertTrue(z.size > 3000)
+        val shifts = rows.zip(z).map { (c, zone) ->
+            val real = at(c[4].toDouble(), c[5].toDouble()); val d = at(zone.lat, zone.lon).metersTo(real)
+            assertTrue("$c", d <= zone.radius * 0.605)
+            // Longueur de route couverte, dans le pire des cas où la route passe au plus loin du centre
+            val length = 2 * Math.sqrt(zone.radius * zone.radius - d * d)
+            val limit = c[3].toIntOrNull()
+            assertTrue("$c $length", length >= 0.99 * when { limit != null && limit >= 110 -> 4000; limit != null && limit > 50 -> 2000; else -> 500 })
+            d / zone.radius
+        }
+        assertTrue("décalées", shifts.average() > 0.3)
+        assertEquals("toujours le même décalage", z[5].lat, Zones.parse(official, "x").list[5].lat, 0.0)
+    }
+
+    @Test fun entreeDansUneZone() {
+        val zones = Zones(listOf(Zone(48.0, 2.0, 1250.0, false), Zone(48.02, 2.0, 1250.0, false), Zone(47.0, 2.0, 2500.0, true)), "")
+        val w = ZoneWatch()
+        assertFalse(w.step(zones, at(47.95, 2.0), 0)); assertFalse(w.inside)
+        assertTrue("entrée", w.step(zones, at(47.995, 2.0), 1_000))
+        assertFalse("une seule annonce", w.step(zones, at(48.0, 2.0), 2_000)); assertTrue(w.inside)
+        assertFalse("zones qui se touchent", w.step(zones, at(48.02, 2.0), 90_000)); assertTrue(w.inside)
+        assertFalse(w.step(zones, at(48.05, 2.0), 120_000)); assertFalse("sortie", w.inside)
+        assertTrue("retour", w.step(zones, at(48.02, 2.0), 180_000))
+        assertFalse("à l'arrêt", ZoneWatch().step(zones, at(48.0, 2.0, 0.0), 0))
+        assertFalse("vitesse inconnue", ZoneWatch().step(zones, at(48.0, 2.0, null), 0))
+        assertFalse("petite route près d'une voie rapide", ZoneWatch().step(zones, at(47.0, 2.0, 40.0), 0))
+        assertTrue("sur la voie rapide", ZoneWatch().step(zones, at(47.0, 2.0, 110.0), 0))
+    }
+
+    @Test fun listeDesZonesMiseAJour() {
+        val dir = java.nio.file.Files.createTempDirectory("zones").toFile()
+        var body = official; var gets = 0
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val base = "http://127.0.0.1:${server.address.port}/"
+        fun page(path: String, text: () -> String) = server.createContext(path) { x -> gets++; val b = text().toByteArray(Charsets.ISO_8859_1); x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) } }
+        fun res(url: String, day: String, type: String = "main") = """{"format":"csv","type":"$type","url":"$url","last_modified":"${day}T10:00:00"}"""
+        page("/api") { """{"resources":[${res(base + "f/old.csv", "2024-10-18")},${res(base + "f/new.csv", "2026-12-20")},${res("https://ailleurs.example/x.csv", "2027-01-01")},${res(base + "f/doc.csv", "2027-01-01", "documentation")}]}""" }
+        page("/f/new.csv") { body }
+        server.start()
+        try {
+            fun source() = ZoneSource(dir, { official.byteInputStream(Charsets.ISO_8859_1) }, base + "api", base + "f/")
+            val s = source(); val week = 7 * 86_400_000L; val now = 100 * week
+            assertEquals(ZoneSource.BUNDLED, s.zones().day)
+            body = "<html>panne</html>"
+            assertThrows(java.io.IOException::class.java) { s.refresh(now) }
+            assertEquals("la bonne liste reste", ZoneSource.BUNDLED, s.zones().day)
+            body = official
+            assertTrue(s.refresh(now)); assertEquals("2026-12-20", s.zones().day)
+            gets = 0
+            assertFalse(s.refresh(now + week - 1)); assertEquals("une fois par semaine", 0, gets)
+            assertFalse(s.refresh(now + week)); assertEquals("rien de neuf", 1, gets)
+            assertEquals("gardée après redémarrage", "2026-12-20", source().zones().day)
+        } finally { server.stop(0); dir.deleteRecursively() }
+    }
+
     @Test fun classementDesMesures() {
         fun p(n: String, u: String) = Pid.custom(n, n, "2101", "A", u)
         for ((n, u, k) in listOf(Triple("SLK Sonde O2 amont", "V", Kind.FUEL), Triple("SLK Tension batterie", "V", Kind.POWER), Triple("SLK Pedale accelerateur", "V", Kind.ENGINE),

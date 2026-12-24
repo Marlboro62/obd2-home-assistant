@@ -9,6 +9,7 @@ import android.widget.Toast
 import io.github.marlboro62.obd2ha.core.Fill
 import io.github.marlboro62.obd2ha.core.Stations
 import io.github.marlboro62.obd2ha.core.Vehicle
+import io.github.marlboro62.obd2ha.core.ZoneSource
 import io.github.marlboro62.obd2ha.data.Draft
 import io.github.marlboro62.obd2ha.data.Store
 import io.github.marlboro62.obd2ha.service.Live
@@ -29,6 +30,7 @@ class App : Application() {
     lateinit var draft: Draft
         private set
     var stations = Stations()
+    lateinit var zones: ZoneSource
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
@@ -39,6 +41,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
+        zones = ZoneSource(filesDir, { resources.openRawResource(R.raw.zones) })
         draft = Draft(store).apply { onCommit = { register() } }
     }
 

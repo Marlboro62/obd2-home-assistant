@@ -426,6 +426,31 @@ class AppTest {
         service.destroy()
     }
 
+    @Test fun zoneDeDanger() {
+        app.zones = ZoneSource(app.cacheDir, { "x\n1;ETF;;80;+49.4;+2.2\n".byteInputStream() }, "http://127.0.0.1:1/", "http://127.0.0.1:1/")
+        app.store.update { it.copy(url = "", gps = true, autoStart = false, vehicles = listOf(Vehicle("r", "Renault"))) }
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val notifications = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun at(lat: Double) = ui.runOnUiThread { service.get().onLocationChanged(android.location.Location("gps").apply { latitude = lat; longitude = 2.2; accuracy = 5f; speed = 20f }) }
+        at(49.3); Thread.sleep(1500)
+        assertFalse(Live.status.value.danger); assertNull(notifications.getNotification(3))
+        at(49.4)
+        waitFor("zone signalée") { Live.status.value.danger && notifications.getNotification(3) != null }
+        ui.mainClock.autoAdvance = false
+        repeat(5) { ui.mainClock.advanceTimeBy(300); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        ui.onNodeWithText("Zone de danger").assertIsDisplayed()
+        val v = ui.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        ui.runOnUiThread { v.draw(Canvas(b)) }; File("build/captures/27_zone.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        at(49.5)
+        waitFor("sortie") { !Live.status.value.danger && notifications.getNotification(3) == null }
+        app.store.update { it.copy(zones = false) }
+        at(49.4); Thread.sleep(1500)
+        assertFalse("désactivé", Live.status.value.danger)
+        assertEquals(false, Json.read(Json.write(app.store.config.value)).zones)
+        service.destroy()
+    }
+
     @Test fun positionJamaisAuHasard() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
         app.store.update { it.copy(url = url, gps = true, selected = "", vehicles = listOf(Vehicle("r", "Renault"), Vehicle("m", "Mercedes"))) }

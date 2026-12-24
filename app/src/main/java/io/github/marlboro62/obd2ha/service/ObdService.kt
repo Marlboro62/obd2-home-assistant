@@ -84,6 +84,7 @@ class ObdService : Service(), LocationListener {
         startGps()
         (application as App).register(all = true)
         launch { presence() }
+        launch { zones() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {
             val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO) }
@@ -189,6 +190,49 @@ class ObdService : Service(), LocationListener {
                 is HaSender.Result.Failed -> { error(r.reason); delay(3_000) }
             }
         }
+    }
+
+    /** Prévient à l'entrée d'une zone de danger, avec ou sans adaptateur. */
+    private suspend fun zones() = coroutineScope {
+        val source = (application as App).zones
+        launch {
+            while (isActive) {
+                if (config.zones && config.gps) try {
+                    if (source.refresh(System.currentTimeMillis())) Live.log("Zones de danger mises à jour")
+                } catch (e: IOException) { Live.log("Zones de danger : pas de mise à jour (${e.message}), liste du ${source.zones().day} gardée") }
+                delay(3_600_000)
+            }
+        }
+        var watch = ZoneWatch()
+        try {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val f = fix
+                if (!config.zones || !config.gps) { watch = ZoneWatch(); danger(false) }
+                else if (f == null || now - f.at > 15_000) danger(false) // tunnel : on ne sait plus où on est
+                else {
+                    val entered = watch.step(source.zones(), f, now)
+                    danger(watch.inside)
+                    if (entered) warn()
+                }
+                delay(1_000)
+            }
+        } finally { danger(false) }
+    }
+
+    private fun danger(on: Boolean) {
+        if (Live.status.value.danger == on) return
+        Live.set { it.copy(danger = on) }
+        if (!on) getSystemService(NotificationManager::class.java).cancel(ZONE)
+    }
+
+    private fun warn() {
+        val n = NotificationCompat.Builder(this, ALARMS).setSmallIcon(R.drawable.ic_notif).setContentTitle("Zone de danger")
+            .setContentText("Prudence, adapte ta vitesse").setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setAutoCancel(true).setTimeoutAfter(300_000)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        getSystemService(NotificationManager::class.java).notify(ZONE, n)
+        if (config.voiceZones) say("Zone de danger. Prudence.")
     }
 
     private val trips = mutableMapOf<String, TripComputer>()
@@ -366,6 +410,7 @@ class ObdService : Service(), LocationListener {
     companion object {
         private const val CHANNEL = "liaison"
         private const val ALARMS = "alarmes"
+        private const val ZONE = 3
         private const val STOP = "io.github.marlboro62.obd2ha.STOP"
 
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java))

@@ -50,6 +50,7 @@ enum class Page(val title: String, val hint: String) {
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence, trajets"),
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),
+    ZONES("Zones de danger", "Sécurité routière, en France"),
     PIDS("PID et capteurs", "Mesures standard, PID constructeur, import CSV"),
     GPS("Position GPS", "Envoi de la position"),
     HELP("Aide et à propos", "Journal, version"),
@@ -58,8 +59,8 @@ enum class Page(val title: String, val hint: String) {
 @Composable
 fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
     when (page) {
-        null -> LazyColumn(Modifier.fillMaxSize()) {
-            items(Page.entries) { p ->
+        null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            for (p in Page.entries) {
                 Column(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Text(p.title, style = MaterialTheme.typography.titleMedium); Hint(p.hint)
                 }
@@ -93,6 +94,16 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                 Page.VOICE -> {
                     SwitchLine("Dire les alarmes", "Par la voix du téléphone, ou de l'autoradio s'il est relié.", config.voice) { on -> store.update { it.copy(voice = on) } }
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
+                }
+                Page.ZONES -> {
+                    SwitchLine("Signaler les zones de danger", "Pendant le trajet, un bandeau et une notification à l'entrée de chaque zone.", config.zones) { on -> store.update { it.copy(zones = on) } }
+                    if (config.zones) SwitchLine("Les dire à voix haute", "« Zone de danger. Prudence. »", config.voiceZones) { on -> store.update { it.copy(voiceZones = on) } }
+                    if (config.zones && !config.gps) Hint("Active aussi Position GPS dans les réglages : sans elle, aucune zone ne peut être signalée.")
+                    val app = LocalContext.current.applicationContext as App
+                    val day by produceState("") { value = withContext(Dispatchers.IO) { app.zones.zones().day } }
+                    Hint("Une zone mesure au moins 500 m en ville, 2 km sur route et 4 km sur voie rapide. Comme la loi l'exige, l'appli n'indique jamais l'emplacement d'un radar.")
+                    Hint("Les contrôles mobiles et les radars de chantier n'y sont pas, et une zone peut manquer : respecte toujours les limitations.")
+                    if (day.length == 10) Hint("Source : ministère de l'Intérieur, data.gouv.fr, liste du ${day.substring(8)}/${day.substring(5, 7)}/${day.take(4)}. L'appli cherche une nouvelle liste chaque semaine, sans envoyer ta position.")
                 }
                 Page.GPS -> {
                     SwitchLine("Envoyer la position", "Position du téléphone entre Démarrer et Arrêter, même sans adaptateur. Prend effet au prochain démarrage.", config.gps) { on -> store.update { it.copy(gps = on) } }
