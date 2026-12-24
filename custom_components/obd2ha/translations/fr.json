@@ -53,5 +53,15 @@
     "abort": {
       "no_vehicle": "Aucune voiture : ajoute-la d'abord dans l'application."
     }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "state": {
+          "waiting": "En attente de réception des valeurs",
+          "receiving": "Réception des valeurs"
+        }
+      }
+    }
   }
 }

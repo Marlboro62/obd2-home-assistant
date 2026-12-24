@@ -286,3 +286,33 @@ async def test_fills(hass, entry, post) -> None:
     assert (await ask("Mercedes"))["price"] is None
     await options("fills", {})
     assert await ask("Mercedes") is None
+
+
+async def test_sensors_before_any_value(hass, entry, post) -> None:
+    """Capteurs créés au lancement, sans valeur, puis remplis ; ils survivent à un redémarrage."""
+    names = {"name.k2176_p_avg": "Pneu AVG", "unit.k2176_p_avg": "bar", "name.k222006_km": "Km", "unit.k222006_km": "km"}
+    create = {"create.k2176_p_avg": "1", "create.kinconnu": "1", "create.kff1006": "1"}
+    assert await post(profileName="Renault", **names, **create) == "OBD2HA created:Renault"
+    tyre = "sensor.obd2ha_renault_pneu_avg"
+    status = "sensor.obd2ha_renault_etat"
+    await post(profileName="Renault", kff1006="49.4", kff1005="2.2", kff1001="0", k2176_p_avg="NaN")
+    assert hass.states.get(status).state == "waiting"  # position seule
+    state = hass.states.get(tyre)
+    assert state.state == "unknown" and state.attributes["unit_of_measurement"] == "bar"
+    assert hass.states.get("sensor.obd2ha_renault_km") is None  # nommé mais désactivé
+    count = len(hass.states.async_entity_ids("sensor"))
+    await post(profileName="Renault", **names, **create)
+    assert len(hass.states.async_entity_ids("sensor")) == count
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(tyre).state == "unknown"
+    assert await post(profileName="Renault", k2176_p_avg="2.4") == "OBD2HA existing:Renault"
+    assert float(hass.states.get(tyre).state) == 2.4
+    assert hass.states.get(status).state == "receiving"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
+    await hass.async_block_till_done()
+    assert hass.states.get(status).state == "waiting"
+    await post(profileName="Renault", **names, **create)
+    assert float(hass.states.get(tyre).state) == 2.4
+    await post(profileName="Renault", **{"remove.k2176_p_avg": "1"})
+    assert hass.states.get(tyre) is None

@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.8, première version d'essai.
+> Version 0.2.9, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -40,6 +40,7 @@ Fermez Torque avant : un adaptateur ne parle qu'à une application à la fois.
 
 Exportez vos PID personnalisés depuis Torque et importez ce fichier dans la fiche de chaque voiture, en cochant seulement ses PID. Vous pouvez aussi les copier d'une voiture à l'autre.
 
+- Les capteurs des PID activés sont créés dès **Enregistrer** ou **Démarrer**, sans attendre la voiture : ils restent « Inconnu » jusqu'à la première valeur. `sensor.obd2ha_<voiture>_etat` indique « En attente de réception des valeurs » ou « Réception des valeurs ».
 - Un PID renommé ou dont l'unité change est mis à jour dans Home Assistant ; un PID supprimé y perd son capteur.
 - Le nom court désigne le capteur : le changer en crée un nouveau à la place de l'ancien.
 - Un minimum et un maximum peuvent être appliqués par PID, pour ignorer les fausses valeurs (255, 655,35…).

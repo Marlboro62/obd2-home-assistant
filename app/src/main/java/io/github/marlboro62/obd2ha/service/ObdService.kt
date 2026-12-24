@@ -82,7 +82,7 @@ class ObdService : Service(), LocationListener {
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OBD2HA:trajet").apply { acquire() }
         Live.set { Status(running = true, adapter = Line(Light.WAIT, "Recherche…")) }
         startGps()
-        (application as App).register()
+        (application as App).register(all = true)
         launch { presence() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {

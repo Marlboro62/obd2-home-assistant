@@ -42,13 +42,13 @@ class App : Application() {
         draft = Draft(store).apply { onCommit = { register() } }
     }
 
-    /** Crée dans Home Assistant les voitures qui n'y sont pas, et y reporte les PID renommés ou supprimés. Avec [fills], demande aussi les nouveaux pleins. */
-    fun register(fills: Boolean = false) {
+    /** Crée dans Home Assistant les voitures qui n'y sont pas, et y reporte les PID renommés ou supprimés. Avec [fills], demande aussi les nouveaux pleins ; avec [all], renvoie tout, même déjà transmis. */
+    fun register(fills: Boolean = false, all: Boolean = false) {
         scope.launch {
             lock.withLock {
                 val c = store.config.value
                 if (HaSender.problem(c.url) != null) return@withLock
-                for (v in c.vehicles.filter { it.named && (it.haName.isEmpty() || it.removed.isNotEmpty() || it.synced != Payload.signature(it)) }) {
+                for (v in c.vehicles.filter { it.named && (all || it.haName.isEmpty() || it.removed.isNotEmpty() || it.synced != Payload.signature(it)) }) {
                     val r = HaSender(c.url).register(v)
                     registrations.update { it + (v.id to r.message) }
                     Live.log("${v.name} : ${r.message}")

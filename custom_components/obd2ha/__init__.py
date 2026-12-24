@@ -174,6 +174,12 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         if entity_id := registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{slug}_{pid}"):
             registry.async_remove(entity_id)
 
+    # Capteurs annoncés avant toute lecture : créés sans valeur
+    wanted = {pid: "" for key in data if key.startswith("create.") and (pid := key[7:]) in vehicle.described}
+    wanted = {pid: "" for pid in wanted if pid not in vehicle.sensors and pid not in POSITION_KEYS}
+    if wanted and vehicle.add_sensors is not None:
+        vehicle.add_sensors(wanted)
+
     values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
     missing = False
     if values:

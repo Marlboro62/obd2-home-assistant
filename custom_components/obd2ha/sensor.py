@@ -3,15 +3,25 @@ from __future__ import annotations
 
 import math
 
-from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorStateClass
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.util import slugify
 
 from . import Obd2haConfigEntry, Vehicle
-from .const import DOMAIN, MAX_SENSORS, SIGNAL_DESCRIBE, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE
+from .const import (
+    DOMAIN,
+    KEY_GPS_SPEED,
+    MAX_SENSORS,
+    POSITION_KEYS,
+    SIGNAL_DESCRIBE,
+    SIGNAL_NEW_VEHICLE,
+    SIGNAL_UPDATE,
+    TIMEOUT_SECONDS,
+)
 
 UNIT_CLASS = {
     "°C": SensorDeviceClass.TEMPERATURE,
@@ -47,6 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             async_add_entities([ObdSensor(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
 
         vehicle.add_sensors = add
+        async_add_entities([StatusSensor(vehicle)])
 
     for vehicle in entry.runtime_data.vehicles.values():
         prefix = f"{DOMAIN}_{vehicle.slug}_k"
@@ -61,6 +72,55 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
         async_add_entities(restored)
         attach(vehicle)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
+
+
+class StatusSensor(SensorEntity):
+    """Dit si des mesures de la voiture arrivent. La position seule ne compte pas."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "État"
+    _attr_translation_key = "status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["waiting", "receiving"]
+    _attr_native_value = "waiting"
+    _attr_icon = "mdi:car-connected"
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._slug = vehicle.slug
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_status"
+        self._attr_device_info = vehicle.device_info
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_etat"
+        self._timer: CALLBACK_TYPE | None = None
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE.format(self._slug), self._update))
+        self.async_on_remove(self._cancel)
+
+    @callback
+    def _cancel(self) -> None:
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
+
+    @callback
+    def _update(self, values: dict[str, str]) -> None:
+        if all(ObdSensor._parse(v) is None for k, v in values.items() if k not in POSITION_KEYS and k != KEY_GPS_SPEED):
+            return
+        self._cancel()
+        self._timer = async_call_later(self.hass, TIMEOUT_SECONDS, self._expired)
+        self._set("receiving")
+
+    @callback
+    def _expired(self, _now: object) -> None:
+        self._timer = None
+        self._set("waiting")
+
+    @callback
+    def _set(self, value: str) -> None:
+        if value != self._attr_native_value:
+            self._attr_native_value = value
+            self.async_write_ha_state()
 
 
 class ObdSensor(RestoreSensor):

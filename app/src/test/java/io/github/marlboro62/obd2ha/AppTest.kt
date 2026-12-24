@@ -228,8 +228,15 @@ class AppTest {
         app.register()
         waitFor("synchronisées") { car("r").synced.isNotEmpty() && car("m").synced.isNotEmpty() }
         assertTrue(received.any { "profileName=Renault" in it && "name.k2176_pavd=Pneu+AVD" in it && "remove." !in it })
+        assertTrue(received.any { "profileName=Renault" in it && "create.k2176_pavg=1" in it && "create.k2176_pavd=1" in it })
         received.clear(); app.register(); Thread.sleep(400)
         assertTrue("rien à redire", received.isEmpty())
+        // « Démarrer » : tout est renvoyé, même déjà transmis
+        app.register(all = true)
+        waitFor("tout renvoyé") { received.count { "create.k2176_pavg=1" in it } == 2 }
+        received.clear()
+        // PID désactivé : son capteur n'est plus demandé
+        assertTrue(Payload.sync(car("r").copy(pids = listOf(tyre("AVG").copy(enabled = false)))).none { it.first.startsWith("create.") })
         app.store.save(car("r").copy(pids = listOf(tyre("AVG").copy(name = "Avant gauche"))))
         assertEquals(setOf("k2176_pavd"), car("r").removed)
         assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))

@@ -75,13 +75,15 @@ class Payload(
             }
         }
 
-        /** Voiture à créer ou à mettre à jour dans Home Assistant : noms actuels et capteurs à retirer. */
+        /** Voiture à créer ou à mettre à jour dans Home Assistant : noms actuels, capteurs à créer sans attendre de valeur et capteurs à retirer. */
         fun sync(v: Vehicle): List<Pair<String, String>> =
-            listOf("profileName" to v.name) + describe(customKeys(v.pids)) + v.removed.map { "remove.$it" to "1" }
+            listOf("profileName" to v.name) + describe(customKeys(v.pids)) + creates(v) + v.removed.map { "remove.$it" to "1" }
 
-        /** Change dès qu'un nom, une unité ou la liste des PID change. */
+        private fun creates(v: Vehicle) = customKeys(v.pids).filterValues { it.enabled && it.problem() == null }.keys.map { "create.$it" to "1" }
+
+        /** Change dès qu'un nom, une unité, la liste des PID ou leur activation change. */
         fun signature(v: Vehicle): String =
-            if (v.pids.isEmpty()) "" else describe(customKeys(v.pids)).toString().hashCode().toUInt().toString(16)
+            if (v.pids.isEmpty()) "" else (describe(customKeys(v.pids)) + creates(v)).toString().hashCode().toUInt().toString(16)
 
         private fun describe(keys: Map<String, Pid>) = keys.flatMap { (key, p) ->
             listOf("name.$key" to p.name, "unit.$key" to p.unit)
