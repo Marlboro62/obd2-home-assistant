@@ -19,6 +19,8 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
 
     /** Home Assistant ne connaît pas encore le nom de certaines mesures du dernier envoi. */
     var namesWanted = false; private set
+    /** Plein joint à la dernière réponse. */
+    var fill: Fill? = null; private set
     private var status = ""
     private var car = ""
 
@@ -48,8 +50,10 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     fun send(form: List<Pair<String, String>>): Result {
+        fill = null
         val r = request(form) { text ->
-            val answer = text.removePrefix(PREFIX)
+            val answer = text.removePrefix(PREFIX).substringBefore('\n')
+            fill = text.substringAfter('\n', "").takeIf { it.isNotEmpty() }?.let(Fill::parse)
             status = answer.substringBefore(':'); car = answer.substringAfter(':', "")
             namesWanted = "names" in status.split('+')
         }
@@ -78,7 +82,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
             c.outputStream.use { it.write(body) }
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.use { s ->
-                val buffer = ByteArray(256); var n = 0
+                val buffer = ByteArray(1024); var n = 0
                 while (n < buffer.size) { val r = s.read(buffer, n, buffer.size - n); if (r < 0) break; n += r }
                 String(buffer, 0, n)
             }.orEmpty()

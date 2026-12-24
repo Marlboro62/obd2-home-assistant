@@ -240,3 +240,49 @@ async def test_real_payload_and_restart(hass, entry, post) -> None:
     reg.async_remove_device(device.id)
     await hass.async_block_till_done()
     assert await post(values) == "OBD2HA created+names:Renault"
+
+
+async def test_fills(hass, entry, post) -> None:
+    """Un plein noté après la liaison est transmis une seule fois, à la bonne voiture."""
+    async def options(step, answer=None):
+        o = await hass.config_entries.options.async_init(entry.entry_id)
+        o = await hass.config_entries.options.async_configure(o["flow_id"], {"next_step_id": step})
+        return o if answer is None else await hass.config_entries.options.async_configure(o["flow_id"], answer)
+
+    def note(car, at, **more):
+        hass.states.async_set(f"input_text.{car}", json.dumps({"d": at.isoformat(timespec="minutes"), "f": "SP95", "l": 15.0, "p": 1.909, "km": 1, **more}))
+
+    async def ask(car, known=""):
+        first, _, fill = (await post(profileName=car, fill=known)).partition("\n")
+        assert first == f"OBD2HA existing:{car}"
+        return json.loads(fill) if fill else None
+
+    assert (await options("fills"))["reason"] == "no_vehicle"
+    await post(profileName="Renault")
+    await post(profileName="Mercedes")
+    now = dt_util.now()
+    note("slk", now - timedelta(days=1))
+    hass.states.async_set("input_text.autre", "bonjour")
+    assert (await options("fills", {"Mercedes": "input_text.autre"}))["errors"] == {"Mercedes": "not_a_fill"}
+    assert (await options("fills", {"Mercedes": "input_text.slk"}))["type"] is FlowResultType.CREATE_ENTRY
+    assert await ask("Mercedes") is None  # plein d'avant la liaison
+
+    note("slk", at := now + timedelta(minutes=5))
+    fill = await ask("Mercedes")
+    assert fill == {"id": at.isoformat(timespec="minutes"), "fuel": "SP95", "litres": 15.0, "price": 1.909}
+    assert await ask("Mercedes", fill["id"]) is None
+    assert await ask("Renault") is None
+    # Une ancienne application ne demande rien et ne reçoit rien de plus
+    assert await post(profileName="Mercedes") == "OBD2HA existing:Mercedes"
+    # Revoir le QR code ou valider à nouveau ne perd pas la liaison
+    linked = dict(entry.options)
+    await options("address", {})
+    await options("fills", {"Mercedes": "input_text.slk"})
+    assert entry.options == linked
+    for bad in ({"l": -1}, {"l": True}, {"f": ""}, {"d": "hier"}, {"d": "2026-13-45T10:00"}, {"d": 5}):
+        note("slk", at, **bad)
+        assert await ask("Mercedes") is None
+    note("slk", at, p=None)
+    assert (await ask("Mercedes"))["price"] is None
+    await options("fills", {})
+    assert await ask("Mercedes") is None

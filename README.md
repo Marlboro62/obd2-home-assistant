@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.6, première version d'essai.
+> Version 0.2.7, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -51,6 +51,16 @@ Dans la fiche de chaque voiture : type, carburant, cylindrée, poids, réservoir
 - Deux carburants possibles, par exemple E85 et SP95 : le mélange du réservoir est pris en compte. **Prix des stations proches** relève les prix officiels autour du téléphone (France).
 - Sans débit de carburant fourni par la voiture, la consommation est une estimation : comparez-la à un plein et corrigez-la avec l'ajustement. Sur un diesel, elle n'est calculée que si la voiture donne le débit ou une richesse mesurée.
 - Sans couple fourni par la voiture, la puissance est estimée d'après l'accélération, sur route plate.
+
+### Recevoir les pleins notés dans Home Assistant
+
+Si une entité `input_text` ou `sensor` garde le dernier plein d'une voiture, l'application peut le reprendre : niveau, mélange et prix. Dans Home Assistant : **OBD2HA → Configurer → Recevoir les pleins**, puis choisissez l'entité de chaque voiture. Son état doit être un texte JSON :
+
+```json
+{"d": "2026-12-23T18:00+01:00", "f": "SP95", "l": 15.0, "p": 1.909}
+```
+
+`d` date, `f` carburant (SP95, SP98, E10, E85, Gazole, GPL), `l` litres, `p` prix au litre (facultatif). Seul le dernier plein est transmis, une fois, au prochain échange avec l'application.
 
 ## Présence de la voiture
 

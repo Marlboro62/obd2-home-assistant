@@ -265,6 +265,24 @@ class ReaderTest {
         assertTrue(flow(p) > flow(full) && flow(full) > flow(p.copy(share2 = 100.0)))
     }
 
+    @Test fun pleinRecu() {
+        val f = Fill.parse("""{"id":"2026-12-24T18:00+01:00","fuel":"SP95","litres":15.0,"price":1.909}""")!!
+        val v = Vehicle("m", "Mercedes", profile = Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95, tankL = 60.0, level = 25.0, pricePerL = 0.8))
+        val after = f.applyTo(v)
+        assertEquals(50.0, after.profile.level!!, 1e-9); assertEquals(50.0, after.profile.share2, 1e-9); assertEquals(1.909, after.profile.price2!!, 1e-9)
+        assertEquals(0.8, after.profile.pricePerL!!, 1e-9)
+        assertEquals("15 L de SP95, le 24/12", after.fillText)
+        assertSame("une seule fois", after, f.applyTo(after))
+        // SP98 à la place du SP95, E85 dans la place libre, gazole refusé
+        f.copy(id = "b", fuel = "SP98").applyTo(v).profile.let { assertEquals(Fuel.E85 to Fuel.SP98, it.fuel to it.fuel2) }
+        f.copy(fuel = "E85").applyTo(v.copy(profile = Profile(fuel = Fuel.SP98))).let { assertEquals(Fuel.E85, it.profile.fuel2); assertTrue("Indique la capacité" in it.fillText) }
+        assertEquals(Fuel.DIESEL, f.copy(fuel = "Gazole").applyTo(v.copy(profile = Profile())).profile.fuel)
+        assertEquals(v.profile, f.copy(fuel = "Gazole").applyTo(v).profile)
+        assertEquals(v.profile, f.copy(fuel = "Autre").applyTo(v).profile)
+        assertNull(Fill.parse("")); assertNull(Fill.parse("""{"id":"a","fuel":"SP95","litres":-1}"""))
+        assertNull(Fill.parse("""{"id":"a","fuel":"SP95","litres":5,"price":null}""")!!.price)
+    }
+
     @Test fun stationsLues() {
         val json = """{"total_count":3,"results":[
             {"id":2,"adresse":"Rue B","ville":"Beauvais","geom":{"lon":2.10,"lat":49.43},"e85_prix":0.799,"e85_maj":"2026-12-24T00:01:00+00:00","sp95_prix":null,"sp95_maj":null},

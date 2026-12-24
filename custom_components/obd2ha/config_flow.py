@@ -8,10 +8,18 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.selector import QrCodeSelector, QrCodeSelectorConfig, QrErrorCorrectionLevel
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    QrCodeSelector,
+    QrCodeSelectorConfig,
+    QrErrorCorrectionLevel,
+)
+from homeassistant.util import dt as dt_util
 
 from . import new_credentials, pairing_url
 from .const import DOMAIN
+from .fills import CONF_ENTITY, CONF_FILLS, CONF_SINCE, EMPTY, parse
 
 
 def pairing_form(hass: HomeAssistant, data: Mapping[str, Any]) -> dict[str, Any]:
@@ -56,12 +64,38 @@ class Obd2haOptionsFlow(OptionsFlow):
     """Revoir l'adresse, ou en changer si elle a fuité."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["address", "new_address"])
+        return self.async_show_menu(step_id="init", menu_options=["address", "fills", "new_address"])
 
     async def async_step_address(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is None:
             return self.async_show_form(step_id="address", **pairing_form(self.hass, self.config_entry.data))
-        return self.async_create_entry(data={})
+        return self.async_create_entry(data=dict(self.config_entry.options))
+
+    async def async_step_fills(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Quelle entité garde le dernier plein de chaque voiture."""
+        vehicles = self.config_entry.runtime_data.vehicles
+        if not vehicles:
+            return self.async_abort(reason="no_vehicle")
+        links = self.config_entry.options.get(CONF_FILLS, {})
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            # Une voiture absente du formulaire garde son réglage
+            chosen = {slug: link for slug, link in links.items() if slug not in vehicles}
+            for slug, vehicle in vehicles.items():
+                if not (entity_id := user_input.get(vehicle.name)):
+                    continue
+                state = self.hass.states.get(entity_id)
+                if state is not None and state.state not in EMPTY and parse(state.state) is None:
+                    errors[vehicle.name] = "not_a_fill"
+                old = links.get(slug)
+                same = old is not None and old[CONF_ENTITY] == entity_id
+                chosen[slug] = old if same else {CONF_ENTITY: entity_id, CONF_SINCE: dt_util.utcnow().isoformat()}
+            if not errors:
+                return self.async_create_entry(data={**self.config_entry.options, CONF_FILLS: chosen})
+        shown = user_input if user_input is not None else {v.name: links[slug][CONF_ENTITY] for slug, v in vehicles.items() if slug in links}
+        entity = EntitySelector(EntitySelectorConfig(domain=["input_text", "sensor"]))
+        schema = {vol.Optional(v.name, description={"suggested_value": shown.get(v.name)}): entity for v in vehicles.values()}
+        return self.async_show_form(step_id="fills", data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_new_address(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is None:

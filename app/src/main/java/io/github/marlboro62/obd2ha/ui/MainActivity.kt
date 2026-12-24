@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.service.Live
@@ -68,9 +69,10 @@ private fun Root(app: App) {
     }, title = { Text("Modifications non enregistrées") }, text = { Text("Veux-tu les garder avant de quitter ?") }, dismissButton = {
         TextButton({ app.draft.discard(); quit() }) { Text("Quitter sans enregistrer") }
     })
+    // À chaque retour dans l'appli : un plein a pu être noté entre-temps
+    LifecycleResumeEffect(Unit) { app.register(fills = true); onPauseOrDispose { } }
     var autoDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        app.register()
         // Une seule fois par ouverture : « Arrêter » n'est pas suivi d'un redémarrage
         if (!autoDone && config.autoStart && !status.running && canStart(context, config)) ObdService.start(context)
         autoDone = true

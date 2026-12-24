@@ -3,7 +3,12 @@ package io.github.marlboro62.obd2ha
 import android.app.Application
 import io.github.marlboro62.obd2ha.core.HaSender
 import io.github.marlboro62.obd2ha.core.Payload
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import io.github.marlboro62.obd2ha.core.Fill
 import io.github.marlboro62.obd2ha.core.Stations
+import io.github.marlboro62.obd2ha.core.Vehicle
 import io.github.marlboro62.obd2ha.data.Draft
 import io.github.marlboro62.obd2ha.data.Store
 import io.github.marlboro62.obd2ha.service.Live
@@ -34,11 +39,11 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
-        draft = Draft(store).apply { onCommit = ::register }
+        draft = Draft(store).apply { onCommit = { register() } }
     }
 
-    /** Crée dans Home Assistant les voitures qui n'y sont pas, et y reporte les PID renommés ou supprimés. */
-    fun register() {
+    /** Crée dans Home Assistant les voitures qui n'y sont pas, et y reporte les PID renommés ou supprimés. Avec [fills], demande aussi les nouveaux pleins. */
+    fun register(fills: Boolean = false) {
         scope.launch {
             lock.withLock {
                 val c = store.config.value
@@ -50,7 +55,24 @@ class App : Application() {
                     // Le nom a pu changer pendant l'échange
                     if (r.name != null) store.update { now -> now.copy(vehicles = now.vehicles.map { if (it.id == v.id && it.name == v.name && now.url == c.url) it.copy(haName = r.name, synced = Payload.signature(v), removed = if (r.removed) it.removed - v.removed else it.removed) else it }) }
                 }
+                if (!fills) return@withLock
+                for (v in store.config.value.vehicles.filter { it.named && it.haName.isNotEmpty() }) {
+                    val ha = HaSender(c.url)
+                    if (ha.send(listOf("profileName" to v.name, Fill.ask(v))) == HaSender.Result.Ok) receive(v.id, ha.fill)
+                }
             }
+        }
+    }
+
+    /** Compte un plein reçu, une seule fois même s'il arrive par deux envois. */
+    fun receive(id: String, fill: Fill?) {
+        if (fill == null) return
+        var done: Vehicle? = null
+        store.update { c -> c.copy(vehicles = c.vehicles.map { v -> if (v.id == id && v.fillId != fill.id) fill.applyTo(v).also { done = it } else v }) }
+        done?.let { v ->
+            val text = "${v.name} : plein reçu, ${v.fillText}"
+            Live.log(text)
+            Handler(Looper.getMainLooper()).post { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
         }
     }
 }

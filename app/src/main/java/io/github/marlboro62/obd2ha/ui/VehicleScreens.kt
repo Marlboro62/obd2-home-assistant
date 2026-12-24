@@ -122,6 +122,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                     supportingText = { Text("Il désigne la voiture dans Home Assistant, par exemple Renault") })
                 if (part == Part.ALL && v.named) {
                     val answers by app.registrations.collectAsStateWithLifecycle()
+                    if (v.fillText.isNotEmpty()) Hint("Dernier plein reçu : ${v.fillText}")
                     if (v.haName.isNotEmpty()) Text("Dans Home Assistant : ${v.haName}", color = io.github.marlboro62.obd2ha.service.Light.OK.color())
                     else {
                         answers[v.id]?.let { Hint(it) }

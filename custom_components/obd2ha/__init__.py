@@ -44,6 +44,7 @@ from .const import (
     SIGNAL_UPDATE,
     VALID_KEY,
 )
+from .fills import pending
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -128,7 +129,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
                 hub.warned = True
                 _LOGGER.warning("Envoi refusé (%s) : il ne vient pas d'une application associée", refused)
             return web.Response(status=403, text="OBD2HA " + refused)
-        data = {key: value.strip() for key, value in parse_qsl(body)}
+        data = {key: value.strip() for key, value in parse_qsl(body, keep_blank_values=True)}
         return web.Response(text="OBD2HA " + _receive(hass, entry, data))
 
     webhook.async_register(hass, DOMAIN, "OBD2HA", entry.data[CONF_WEBHOOK_ID], handle, allowed_methods=["POST"])
@@ -185,7 +186,9 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(slug), values)
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
     status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing]
-    return f"{'+'.join(status)}:{vehicle.name}"
+    answer = f"{'+'.join(status)}:{vehicle.name}"
+    # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
+    return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:

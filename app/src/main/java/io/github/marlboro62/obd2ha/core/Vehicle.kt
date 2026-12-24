@@ -26,6 +26,9 @@ data class Vehicle(
     val altHeader: Boolean = false,
     /** Commandes de réglage ajoutées par l'utilisateur, voir [ElmSetup]. */
     val elmSetup: String = "",
+    /** Dernier plein reçu de Home Assistant, et ce qui en est affiché. */
+    val fillId: String = "",
+    val fillText: String = "",
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO

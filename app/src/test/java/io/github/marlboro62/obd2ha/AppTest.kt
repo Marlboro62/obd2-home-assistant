@@ -69,14 +69,18 @@ class AppTest {
 
     private val received = CopyOnWriteArrayList<String>()
     @Volatile private var haDown = false
-    private fun homeAssistant(status: String = "existing") = serve { c ->
+    private fun homeAssistant(status: String = "existing", fill: String = "") = serve { c ->
         val r = c.getInputStream().bufferedReader()
         val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
         val n = head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt()
         val body = CharArray(n); var got = 0
         while (got < n) got += r.read(body, got, n - got)
         if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
-        else { received += String(body); c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault".toByteArray()) }
+        else {
+            received += String(body)
+            val asked = String(body).split('&').any { it == "fill=" }
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length + if (asked) fill.length else 0}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault${if (asked) fill else ""}".toByteArray())
+        }
         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
     }
 
@@ -151,6 +155,28 @@ class AppTest {
         assertNull(app.store.config.value.vehicles[0].profile.price2)
         enregistrer()
         assertEquals(Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95, pricePerL = 0.789, price2 = 1.85, station = "INTERMARCHE BRESLES"), app.store.config.value.vehicles[0].profile)
+    }
+
+    /** Plein noté dans Home Assistant : reçu au retour dans l'appli, compté une fois, sans perdre une saisie en cours. */
+    @Test fun pleinDeHomeAssistant() {
+        val fill = """${'\n'}{"id":"2026-12-24T18:00+01:00","fuel":"SP95","litres":15.0,"price":1.909}"""
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant(fill = fill)}/api/webhook/0123456789abcdef#$KEY",
+            vehicles = listOf(Vehicle("r", "Renault", haName = "Renault", profile = Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95, tankL = 60.0, level = 25.0)))) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        app.draft.save(app.draft.config.value.vehicles[0].copy(adapterName = "en cours"))
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED).moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        fun car() = app.store.config.value.vehicles.single()
+        waitFor("plein reçu") { car().fillId.isNotEmpty() }
+        assertEquals(50.0, car().profile.level!!, 1e-9); assertEquals(1.909, car().profile.price2!!, 1e-9)
+        ui.waitForIdle()
+        ui.onNodeWithText("Dernier plein reçu : 15 L de SP95, le 24/12").assertExists()
+        shot("20_plein")
+        assertEquals("en cours", app.draft.config.value.vehicles[0].adapterName); assertTrue(app.draft.dirty.value)
+        received.clear(); app.register(fills = true)
+        waitFor("redemandé") { received.any { "fill=2026-12-24T18" in it } }
+        app.receive("r", Fill.parse(fill.trim()))
+        assertEquals(50.0, car().profile.level!!, 1e-9)
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
     }
 
     @Test fun trajetComplet() {

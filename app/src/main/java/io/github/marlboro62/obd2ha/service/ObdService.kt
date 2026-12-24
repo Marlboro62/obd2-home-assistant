@@ -175,7 +175,9 @@ class ObdService : Service(), LocationListener {
             if (payload?.first != v.name) { payload = v.name to Payload(v.name); pacer = PositionPacer() }
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
-            val r = HaSender(c.url).send(payload!!.second.position(f))
+            val ha = HaSender(c.url)
+            val r = ha.send(payload!!.second.position(f) + Fill.ask(v))
+            (application as App).receive(v.id, ha.fill)
             currentCoroutineContext().ensureActive()
             when (r) {
                 HaSender.Result.Ok -> { pacer.sent(f, now); Live.set { it.copy(ha = Line(Light.OK, "Position de ${v.name} reçue"), sent = it.sent + 1) } }
@@ -267,7 +269,8 @@ class ObdService : Service(), LocationListener {
             val t = System.currentTimeMillis()
             val ha = HaSender(config.url)
             // Un PID supprimé pendant la lecture ne doit pas recréer son capteur
-            val now = config.vehicles.find { it.id == v.id }?.pids ?: emptyList()
+            val current = config.vehicles.find { it.id == v.id }
+            val now = current?.pids ?: emptyList()
             if (now !== pids) { pids = now; payload = Payload(v.name, pids) }
             // Les noms partent avant les valeurs, puis si Home Assistant les redemande
             val names = if (named) null else payload.names(groups)
@@ -276,7 +279,8 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values)
+                result = ha.send(values + Fill.ask(current ?: v))
+                (application as App).receive(v.id, ha.fill)
                 if (ha.namesWanted) named = false
             }
             currentCoroutineContext().ensureActive()

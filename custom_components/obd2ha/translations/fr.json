@@ -27,6 +27,7 @@
         "title": "OBD2HA",
         "menu_options": {
           "address": "Afficher le QR code",
+          "fills": "Recevoir les pleins",
           "new_address": "Créer une nouvelle adresse"
         }
       },
@@ -40,7 +41,17 @@
         "data": {
           "qr": "QR code"
         }
+      },
+      "fills": {
+        "title": "Recevoir les pleins",
+        "description": "Pour chaque voiture, choisis l'entité qui garde son dernier plein, par exemple `input_text.plein_laguna_dernier`. L'application reçoit les pleins faits à partir de maintenant."
       }
+    },
+    "error": {
+      "not_a_fill": "Cette entité ne contient pas un plein reconnu."
+    },
+    "abort": {
+      "no_vehicle": "Aucune voiture : ajoute-la d'abord dans l'application."
     }
   }
 }

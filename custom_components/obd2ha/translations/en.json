@@ -27,6 +27,7 @@
         "title": "OBD2HA",
         "menu_options": {
           "address": "Show the QR code",
+          "fills": "Receive fill-ups",
           "new_address": "Create a new address"
         }
       },
@@ -40,7 +41,17 @@
         "data": {
           "qr": "QR code"
         }
+      },
+      "fills": {
+        "title": "Receive fill-ups",
+        "description": "For each car, choose the entity that keeps its last fill-up, for example `input_text.last_fill`. The app receives fill-ups made from now on."
       }
+    },
+    "error": {
+      "not_a_fill": "This entity does not hold a recognised fill-up."
+    },
+    "abort": {
+      "no_vehicle": "No car yet: add it in the app first."
     }
   }
 }
