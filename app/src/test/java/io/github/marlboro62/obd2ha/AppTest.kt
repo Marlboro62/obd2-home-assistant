@@ -149,6 +149,22 @@ class AppTest {
         assertEquals("adresse gardée", url, app.store.config.value.url)
     }
 
+    /** Image du QR code tel que Home Assistant l'affiche, lue par le décodeur que l'écran de scan utilise. */
+    @Test fun qrCodeClairEtSombre() {
+        val url = "https://maison.exemple.fr/api/webhook/${"0123456789abcdef".repeat(4)}#$KEY"
+        val code = com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 400, 400)
+        val asked = com.journeyapps.barcodescanner.ScanContract().createIntent(app, io.github.marlboro62.obd2ha.ui.scanOptions())
+        fun read(type: Int, ink: Int, paper: Int): String? {
+            val pixels = IntArray(400 * 400) { if (code.get(it % 400, it / 400)) ink else paper }
+            val decoder = com.journeyapps.barcodescanner.DefaultDecoderFactory(listOf(com.google.zxing.BarcodeFormat.QR_CODE), null, null, type).createDecoder(emptyMap<com.google.zxing.DecodeHintType, Any>())
+            return (1..2).firstNotNullOfOrNull { decoder.decode(com.google.zxing.RGBLuminanceSource(400, 400, pixels))?.text }
+        }
+        val type = asked.getIntExtra("SCAN_TYPE", 0)
+        assertEquals("thème clair", url, read(type, 0x212121, 0xffffff))
+        assertEquals("thème sombre", url, read(type, 0xe1e1e1, 0x1c1c1c))
+        assertNull("l'ancien réglage ne lisait pas le thème sombre", read(0, 0xe1e1e1, 0x1c1c1c))
+    }
+
     @Test fun positionSansAdaptateur() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
         app.store.update { it.copy(url = url, gps = true, vehicles = listOf(Vehicle("r", "Renault"))) }

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.marlboro62.obd2ha.App
@@ -122,6 +123,11 @@ private fun ForVehicle(store: Store, config: Config, running: Boolean, part: Par
     }
 }
 
+/** Home Assistant dessine le QR code en clair sur fond sombre avec un thème sombre : les deux sens sont lus. */
+fun scanOptions(): ScanOptions = ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+    .setPrompt("Vise le QR code affiché par Home Assistant").setBeepEnabled(false).setOrientationLocked(false)
+    .addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
+
 @Composable
 private fun Upload(store: Store, config: Config) {
     val context = LocalContext.current
@@ -162,7 +168,7 @@ private fun Upload(store: Store, config: Config) {
     Section("Home Assistant")
     Hint("Dans Home Assistant : Paramètres > Appareils et services > OBD2HA > Configurer > Afficher le QR code.")
     Button({
-        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Vise le QR code affiché par Home Assistant").setBeepEnabled(false).setOrientationLocked(false))
+        scanner.launch(scanOptions())
     }, enabled = !testing) { Text("Scanner le QR code") }
     Hint("Ou colle l'adresse en entier, avec la clé après #. Garde-la secrète : elle associe ton téléphone.")
     OutlinedTextField(
