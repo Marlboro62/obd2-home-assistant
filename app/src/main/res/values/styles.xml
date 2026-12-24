@@ -4,5 +4,4 @@
         <item name="android:windowBackground">@color/fond</item>
     </style>
     <color name="fond">#0E1518</color>
-    <color name="icone_fond">#0F3A45</color>
 </resources>
