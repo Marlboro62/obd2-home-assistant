@@ -9,7 +9,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Seulement pour scanner le QR code d'association -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- QR code d'association, et dashcam si elle est activée -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -23,6 +25,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Son de la dashcam, coupé par défaut -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- « Envoyer maintenant », sans limite de durée depuis Android 14 -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <!-- Exigée par le type connectedDevice pour un adaptateur Wi-Fi -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
@@ -61,6 +69,20 @@
         <service
             android:name=".service.ObdService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|location" />
+            android:foregroundServiceType="connectedDevice|location|camera|microphone" />
+
+        <service
+            android:name=".service.UploadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Lire ou partager une vidéo avec une autre appli -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.videos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/videos" />
+        </provider>
     </application>
 </manifest>

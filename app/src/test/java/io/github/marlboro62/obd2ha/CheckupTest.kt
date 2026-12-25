@@ -3,6 +3,7 @@ package io.github.marlboro62.obd2ha
 import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.data.Backup
 import io.github.marlboro62.obd2ha.data.Config
+import io.github.marlboro62.obd2ha.data.Json
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -155,8 +156,41 @@ class CheckupTest {
         val text = Backup.write(c, false)
         assertFalse("0123456789abcdef" in text || "SECRET" in text)
         val back = Backup.restore(Config(url = "actuelle"), Backup.read(text)!!)
-        assertEquals(c.copy(url = "actuelle", vehicles = c.vehicles.map { it.copy(haName = "", synced = "") }), back)
+        assertEquals(c.copy(url = "actuelle", phone = back.phone, vehicles = c.vehicles.map { it.copy(haName = "", synced = "", others = Counters(12.0)) }), back)
+        assertTrue(back.phone.isNotEmpty())
         assertEquals(url, Backup.restore(Config(url = "actuelle"), Backup.read(Backup.write(c, true))!!).url)
         for (bad in listOf("", "{}", "[1]", "{\"app\":\"obd2ha\",\"backup\":2,\"config\":{}}", "{\"app\":\"obd2ha\",\"backup\":1}")) assertNull(bad, Backup.read(bad))
+    }
+
+    /** Deux téléphones sur la même voiture, avec un faux Home Assistant qui additionne. */
+    @Test fun deuxTelephones() {
+        val server = mutableMapOf<String, Counters>()
+        fun sync(phone: String, v: Vehicle): Vehicle {
+            val sent = Counters.ask(phone, v); assertEquals(listOf("phone", "own"), sent.map { it.first })
+            server[phone] = Counters.parse(sent[1].second)!!
+            val o = server.filterKeys { it != phone }.values
+            return Counters.hear(v, Counters(o.sumOf { it.km }, o.sumOf { it.fuelKm }, o.sumOf { it.litres }, o.sumOf { it.level }))
+        }
+        fun drive(v: Vehicle, km: Double, litres: Double, percent: Double) = Counters.follow(v, v.copy(profile = v.profile.run { copy(totalKm = totalKm + km, fuelKm = fuelKm + km, fuelL = fuelL + litres, level = level!! - percent) }))
+        fun check(v: Vehicle, km: Double, litres: Double, level: Double) { assertEquals(km, v.profile.totalKm, 1e-5); assertEquals(litres, v.profile.fuelL, 1e-5); assertEquals(level, v.profile.level!!, 1e-5) }
+
+        var a = sync("a", Vehicle("1", "Laguna", profile = io.github.marlboro62.obd2ha.core.Profile(totalKm = 1000.0, fuelKm = 1000.0, fuelL = 60.0, level = 80.0, tankL = 60.0)))
+        check(a, 1000.0, 60.0, 80.0)
+        // Le deuxième téléphone reprend la sauvegarde du premier
+        val config = Config(phone = "a", vehicles = listOf(a))
+        val copy = Backup.restore(Config(phone = "z"), Backup.read(Backup.write(config, false))!!)
+        assertTrue(copy.phone.length > 30 && copy.phone != "a")
+        var b = sync("b", copy.vehicles.single()); check(b, 1000.0, 60.0, 80.0)
+        a = drive(a, 50.0, 3.0, 5.0); a = sync("a", a); a = sync("a", a)
+        b = drive(b, 10.0, 0.6, 1.0) // sans réseau, puis les deux se retrouvent
+        b = sync("b", b); a = sync("a", a); check(a, 1060.0, 63.6, 74.0); check(b, 1060.0, 63.6, 74.0)
+        // Un plein arrive sur chaque téléphone : il n'est pas compté deux fois
+        val fill = Fill("2026-12-25T10:00", "SP95", 6.0, 1.8)
+        fun full(v: Vehicle) = Counters.follow(v, fill.applyTo(v.copy(profile = v.profile.copy(fuel = Fuel.SP95))))
+        a = full(a); b = full(b); a = sync("a", a); b = sync("b", b); check(a, 1060.0, 63.6, 84.0); check(b, 1060.0, 63.6, 84.0)
+        // Voiture créée à la main : son niveau reste, les kilomètres se rejoignent ; un niveau corrigé suit
+        var c = sync("c", Vehicle("9", "Laguna", profile = io.github.marlboro62.obd2ha.core.Profile(level = 84.0))); check(c, 1060.0, 63.6, 84.0)
+        a = Counters.follow(a, a.copy(profile = a.profile.copy(level = 70.0))); a = sync("a", a); c = sync("c", c); check(c, 1060.0, 63.6, 70.0)
+        assertEquals(config, Json.read(Json.write(config)))
     }
 }

@@ -38,6 +38,8 @@ object Live {
     @Volatile var place: Pair<Double, Double>? = null
     /** Heure et vitesse (km/h) du GPS. */
     @Volatile var gps: Pair<Long, Double>? = null
+    val cam = MutableStateFlow(CamState())
+    val uploads = MutableStateFlow(UploadState())
     val journal = MutableStateFlow<List<String>>(emptyList())
 
     fun set(change: (Status) -> Status) = status.update(change)

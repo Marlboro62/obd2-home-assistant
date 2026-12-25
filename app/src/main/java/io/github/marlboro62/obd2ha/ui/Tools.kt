@@ -142,9 +142,11 @@ fun BackupPage(running: Boolean) {
         }
     }
     Hint("Voitures, PID, alarmes, compteurs et réglages dans un seul fichier. Les trajets enregistrés s'exportent à part, dans Trajets.")
-    SwitchLine("Inclure l'adresse de Home Assistant", "Elle contient la clé secrète : garde alors le fichier pour toi. Sans elle, il suffira de scanner à nouveau le QR code.", address) { address = it }
+    SwitchLine("Inclure l'adresse de Home Assistant", "Elle contient la clé secrète, et le mot de passe d'envoi des vidéos est ajouté aussi : garde alors le fichier pour toi. Sinon, il faudra scanner à nouveau le QR code et retaper le mot de passe.", address) { address = it }
     Button({ save.launch("OBD2HA ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.json") }, Modifier.fillMaxWidth()) { Text("Enregistrer une sauvegarde") }
     OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !running) { Text("Reprendre une sauvegarde") }
     if (running) Hint("Arrête d'abord la lecture dans Direct pour reprendre une sauvegarde.")
     if (message.isNotEmpty()) Text(message)
+    Section("Même voiture sur un autre téléphone")
+    Hint("Enregistre une sauvegarde ici, envoie le fichier à l'autre téléphone et reprends-le là-bas, puis scannes-y le QR code de Home Assistant. Une voiture qui porte le même nom garde les mêmes capteurs, et les compteurs s'additionnent.")
 }

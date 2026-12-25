@@ -338,3 +338,40 @@ async def test_fault_codes(hass, entry, post) -> None:
     await post(profileName="Renault", kcalc_codes="0", codes="", lamp="0")
     state = hass.states.get(sensor)
     assert float(state.state) == 0 and state.attributes["codes"] == [] and state.attributes["voyant_moteur"] is False
+
+
+async def test_two_phones(hass, entry, post) -> None:
+    """Deux téléphones, une seule voiture : mêmes capteurs, compteurs additionnés, position de celui qui la lit."""
+    me, her = "11111111-aaaa", "22222222-bbbb"
+
+    async def send(phone, own, **data):
+        first, *rest = (await post(profileName="Laguna", phone=phone, own=own, **data)).split("\n")
+        return first, [float(x) for x in rest[0].removeprefix("others:").split(";")]
+
+    assert (await send(me, "100;80;6;-10", **{"name.kc": "Régime", "unit.kc": "tr/min", "kc": "900"}))[1] == [0, 0, 0, 0]
+    assert await send(her, "20;10;1;-2", kc="1500", kff1006="49.0", kff1005="2.0") == ("OBD2HA existing:Laguna", [100, 80, 6, -10])
+    assert (await send(me, "100;80;6;-10"))[1] == [20, 10, 1, -2]
+    # Répéter le même envoi n'ajoute rien
+    await send(her, "20;10;1;-2")
+    assert (await send(me, "100;80;6;-10"))[1] == [20, 10, 1, -2]
+    assert devices(hass, entry) == ["Laguna"]
+    assert float(hass.states.get("sensor.obd2ha_laguna_regime").state) == 1500
+    assert len([s for s in hass.states.async_all("sensor") if s.entity_id.endswith("regime")]) == 1
+
+    # Elle lit la voiture : ma position seule est laissée de côté, la sienne non
+    tracker = hass.states.async_all("device_tracker")[0].entity_id
+    assert (await send(me, "100;80;6;-10", kff1006="45.0", kff1005="1.0"))[0] == "OBD2HA existing+elsewhere:Laguna"
+    assert hass.states.get(tracker).attributes["latitude"] == 49.0
+    assert (await send(her, "20;10;1;-2", kff1006="49.5", kff1005="2.0"))[0] == "OBD2HA existing:Laguna"
+    assert hass.states.get(tracker).attributes["latitude"] == 49.5
+    entry.runtime_data.vehicles["laguna"].reader = (her, time.monotonic() - 301)
+    await send(me, "100;80;6;-10", kff1006="45.0", kff1005="1.0")
+    assert hass.states.get(tracker).attributes["latitude"] == 45.0
+
+    # Gardés après un rechargement ; un envoi douteux ou une ancienne application n'y touchent pas
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (await send(her, "20;10;1;-2"))[1] == [100, 80, 6, -10]
+    for phone, own in ((me, "nan;0;0;0"), (me, "1;2"), ("../x", "1;1;1;1"), ("", "")):
+        assert await post(profileName="Laguna", phone=phone, own=own) == "OBD2HA existing:Laguna"
+    assert (await send(her, "20;10;1;-2"))[1] == [100, 80, 6, -10]

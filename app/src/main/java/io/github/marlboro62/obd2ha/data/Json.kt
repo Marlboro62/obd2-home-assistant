@@ -1,6 +1,9 @@
 package io.github.marlboro62.obd2ha.data
 
+import io.github.marlboro62.obd2ha.core.Counters
 import io.github.marlboro62.obd2ha.core.Alarm
+import io.github.marlboro62.obd2ha.core.Cloud
+import io.github.marlboro62.obd2ha.core.CloudKind
 import io.github.marlboro62.obd2ha.core.Fuel
 import io.github.marlboro62.obd2ha.core.LinkType
 import io.github.marlboro62.obd2ha.core.Profile
@@ -50,6 +53,19 @@ data class Config(
     val nightLook: String = "",
     /** Fond de carte des trajets : la zone affichée est demandée à l'IGN. */
     val map: Boolean = false,
+    /** Dashcam : filme la route pendant la lecture. */
+    val cam: Boolean = false,
+    val camSound: Boolean = false,
+    val camHd: Boolean = false,
+    /** Place réservée aux vidéos, en Go. */
+    val camGb: Int = 5,
+    /** Choc qui protège une séquence, en g. */
+    val camShock: Double = 2.0,
+    /** Date, vitesse et régime écrits sur l'image. */
+    val camText: Boolean = true,
+    val cloud: Cloud = Cloud(),
+    /** Numéro tiré au hasard : distingue les téléphones d'une même voiture. */
+    val phone: String = "",
 ) {
     val pauseMs: Long get() = if (tripPause) 30 * 60_000L else 2 * 60_000L
 }
@@ -64,6 +80,8 @@ object Json {
         .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
         .put("watchFaults", c.watchFaults).put("warmUp", c.warmUp).put("voiceEngine", c.voiceEngine).put("tripPause", c.tripPause)
         .put("remind", c.remind).put("nightLook", c.nightLook).put("map", c.map)
+        .put("cam", c.cam).put("camSound", c.camSound).put("camHd", c.camHd).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText)
+        .put("cloud", cloud(c.cloud)).put("phone", c.phone)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
 
@@ -83,8 +101,18 @@ object Json {
             limits = if (o.has("limits")) o.optBoolean("limits") else null, voiceLimits = o.optBoolean("voiceLimits", true),
             watchFaults = o.optBoolean("watchFaults", true), warmUp = o.optBoolean("warmUp", true), voiceEngine = o.optBoolean("voiceEngine", true), tripPause = o.optBoolean("tripPause", true),
             remind = o.optBoolean("remind", true), nightLook = o.optString("nightLook"), map = o.optBoolean("map"),
+            cam = o.optBoolean("cam"), camSound = o.optBoolean("camSound"), camHd = o.optBoolean("camHd"), camGb = o.optInt("camGb", 5).coerceIn(1, 500),
+            camShock = o.optDouble("camShock", 2.0).coerceIn(0.5, 10.0), camText = o.optBoolean("camText", true), cloud = o.optJSONObject("cloud")?.let(::cloud) ?: Cloud(), phone = o.optString("phone"),
         )
     }
+
+    private fun cloud(c: Cloud) = JSONObject().put("kind", c.kind.name).put("url", c.url).put("user", c.user).put("secret", c.secret).put("bucket", c.bucket)
+        .put("region", c.region).put("folder", c.folder).put("auto", c.auto).put("mobile", c.mobile).put("keptOnly", c.keptOnly).put("delete", c.delete)
+
+    private fun cloud(o: JSONObject) = Cloud(
+        runCatching { CloudKind.valueOf(o.optString("kind")) }.getOrDefault(CloudKind.NONE), o.optString("url"), o.optString("user"), o.optString("secret"), o.optString("bucket"),
+        o.optString("region"), o.optString("folder", "OBD2HA"), o.optBoolean("auto", true), o.optBoolean("mobile"), o.optBoolean("keptOnly"), o.optBoolean("delete"),
+    )
 
     private fun alarm(a: Alarm) = JSONObject().put("id", a.id).put("vehicle", a.vehicleId).put("pid", a.pidId).put("label", a.label)
         .put("unit", a.unit).put("above", a.above).put("threshold", a.threshold).put("enabled", a.enabled)
@@ -98,7 +126,7 @@ object Json {
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
         .put("haName", v.haName).put("synced", v.synced).put("fillId", v.fillId).put("fillText", v.fillText).put("pinned", JSONArray(v.pinned)).put("removed", JSONArray(v.removed.toList()))
-        .put("trip", v.trip).put("seen", JSONArray(v.seen.toList()))
+        .put("trip", v.trip).putOpt("others", v.others?.text).put("drift", v.drift).put("seen", JSONArray(v.seen.toList()))
         .put("brand", v.brand).put("altHeader", v.altHeader).put("elmSetup", v.elmSetup).put("profile", profile(v.profile)).put("pids", JSONArray(v.pids.map(::pid)))
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
@@ -111,7 +139,7 @@ object Json {
         haName = o.optString("haName"), synced = o.optString("synced"), fillId = o.optString("fillId"), fillText = o.optString("fillText"),
         pinned = o.optJSONArray("pinned")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         removed = o.optJSONArray("removed")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
-        trip = o.optString("trip"), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+        trip = o.optString("trip"), others = Counters.parse(o.optString("others")), drift = o.optDouble("drift", 0.0), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         brand = o.optString("brand"), altHeader = o.optBoolean("altHeader"), elmSetup = o.optString("elmSetup"), profile = o.optJSONObject("profile")?.let(::profile) ?: Profile(),
     )
 
@@ -153,9 +181,9 @@ object Json {
 
 /** Tous les réglages dans un fichier, pour changer de téléphone. */
 object Backup {
-    /** Sans [address], l'adresse privée de Home Assistant n'y figure pas : le QR code la redonne. */
+    /** Sans [address], ni l'adresse privée de Home Assistant ni le mot de passe du serveur de vidéos n'y figurent : le QR code la redonne. */
     fun write(c: Config, address: Boolean): String = JSONObject().put("app", "obd2ha").put("backup", 1)
-        .put("config", JSONObject(Json.write(if (address) c else c.copy(url = "")))).toString(1)
+        .put("config", JSONObject(Json.write(if (address) c else c.copy(url = "", cloud = c.cloud.open())))).toString(1)
 
     /** Réglages du fichier, ou null si ce n'est pas une sauvegarde d'OBD2HA. */
     fun read(text: String): Config? = try {
@@ -164,5 +192,5 @@ object Backup {
     } catch (e: org.json.JSONException) { null }
 
     /** Remplace tout. L'adresse actuelle reste si la sauvegarde n'en contient pas, et les voitures sont annoncées à nouveau. */
-    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, vehicles = saved.vehicles.map { it.copy(haName = "", synced = "") })
+    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, cloud = if (saved.cloud == now.cloud.open()) now.cloud else saved.cloud, phone = Counters.newPhone(), vehicles = saved.vehicles.map { Counters.handOver(it).copy(haName = "", synced = "") })
 }

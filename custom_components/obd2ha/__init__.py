@@ -37,14 +37,17 @@ from .const import (
     HEADER_NONCE,
     HEADER_SIGNATURE,
     HEADER_TIME,
+    KEY_GPS_SPEED,
     MAX_NAME,
     MAX_VEHICLES,
     POSITION_KEYS,
+    READING_SECONDS,
     SIGNAL_DESCRIBE,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
     VALID_KEY,
 )
+from .counters import Counters
 from .fills import pending
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,6 +65,8 @@ class Vehicle:
     described: dict[str, tuple[str, str]] = field(default_factory=lambda: dict(BUILTIN))
     sensors: set[str] = field(default_factory=set)
     last_seen: datetime | None = None
+    # Téléphone qui lit la voiture, et depuis quand
+    reader: tuple[str, float] | None = None
     # Codes défaut et voyant, en attributs du capteur « Codes défaut »
     faults: dict[str, Any] | None = None
     add_sensors: Callable[[dict[str, str]], None] | None = None
@@ -75,6 +80,7 @@ class Vehicle:
 class Hub:
     """Voitures connues."""
 
+    counters: Counters
     vehicles: dict[str, Vehicle] = field(default_factory=dict)
     # Envois déjà acceptés : un envoi recopié ne passe pas deux fois
     nonces: dict[str, float] = field(default_factory=dict)
@@ -114,7 +120,8 @@ def _check(hub: Hub, key: str, headers: Mapping[str, str], body: str) -> str | N
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
     """Reprend les voitures connues puis écoute l'adresse privée."""
-    hub = entry.runtime_data = Hub()
+    hub = entry.runtime_data = Hub(Counters(hass))
+    await hub.counters.async_load()
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
         for domain, slug in device.identifiers:
             if domain == DOMAIN:
@@ -188,7 +195,14 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         vehicle.faults = {"codes": codes, "voyant_moteur": {"1": True, "0": False}.get(data.get("lamp", ""))}
 
     values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
-    missing = False
+    missing = elsewhere = False
+    phone = data.get("phone", "")
+    if values:
+        if any(k not in POSITION_KEYS and k != KEY_GPS_SPEED for k in values):
+            vehicle.reader = (phone, time.monotonic())
+        elif vehicle.reader is not None and vehicle.reader[0] != phone and time.monotonic() - vehicle.reader[1] < READING_SECONDS:
+            # Un téléphone resté ouvert ailleurs ne déplace pas la voiture qu'un autre est en train de lire
+            elsewhere, values = True, {}
     if values:
         vehicle.last_seen = dt_util.utcnow()
         new = {k: v for k, v in values.items() if k not in vehicle.sensors and k not in POSITION_KEYS}
@@ -198,14 +212,15 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
             vehicle.add_sensors(ready)
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(slug), values)
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
-    status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing]
-    answer = f"{'+'.join(status)}:{vehicle.name}"
+    status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing, *["elsewhere"] * elsewhere]
+    answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
     """Arrêt de l'intégration."""
+    await entry.runtime_data.counters.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
@@ -214,4 +229,10 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: Obd2haCon
     for domain, slug in device.identifiers:
         if domain == DOMAIN:
             entry.runtime_data.vehicles.pop(slug, None)
+            entry.runtime_data.counters.forget(slug)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> None:
+    """Intégration supprimée : les compteurs partagés aussi ; chaque téléphone garde les siens."""
+    await Counters(hass).async_remove()

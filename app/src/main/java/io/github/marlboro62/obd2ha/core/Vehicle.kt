@@ -37,6 +37,10 @@ data class Vehicle(
     val trip: String = "",
     /** Codes défaut déjà signalés. */
     val seen: Set<String> = emptySet(),
+    /** Compté par les autres téléphones, déjà compris dans [profile] ; null avant le premier échange. Voir [Counters]. */
+    val others: Counters? = null,
+    /** Variation du niveau du réservoir notée ici, pleins exclus. */
+    val drift: Double = 0.0,
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO

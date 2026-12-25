@@ -33,7 +33,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "regles.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -56,6 +57,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // Lecture du QR code sur le téléphone même, sans service Google
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Dashcam
+    for (part in listOf("camera2", "lifecycle", "video", "effects", "view")) implementation("androidx.camera:camera-$part:1.7.0")
+    // Envoi des vidéos : WebDAV demande des commandes que Java ne connaît pas
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Connexion à Google Drive
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
     testImplementation("org.robolectric:robolectric:4.16.1")

@@ -1,0 +1,108 @@
+package io.github.marlboro62.obd2ha.core
+
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.sqrt
+
+/** Une séquence filmée. L'état tient dans les noms : rien à tenir à jour à côté. */
+data class Clip(val file: File, val kept: Boolean, val sent: Boolean) {
+    val bytes: Long get() = file.length()
+}
+
+/** Séquences de la dashcam, dans un dossier de l'appli. */
+class Clips(val dir: File) {
+    private fun mark(f: File) = File(dir, f.name + SENT)
+
+    fun list(): List<Clip> = dir.listFiles().orEmpty().filter { it.name.endsWith(".mp4") }.sortedBy { it.name }.map { Clip(it, it.name.endsWith(KEPT), mark(it).exists()) }
+
+    /** Fichier en cours d'écriture, invisible jusqu'à [finish]. */
+    fun begin(vehicle: String, now: Long): File {
+        dir.mkdirs()
+        val car = vehicle.replace(Regex("[^\\p{L}\\p{N}-]"), "-").take(30).ifEmpty { "trajet" }
+        return File(dir, "${SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(now))}_$car$PART")
+    }
+
+    fun finish(part: File, keep: Boolean): File? {
+        val f = File(dir, part.name.removeSuffix(PART) + if (keep) KEPT else ".mp4")
+        return f.takeIf { part.length() > 0 && part.renameTo(it) } ?: null.also { part.delete() }
+    }
+
+    /** Protège une séquence de l'effacement automatique, ou lève la protection. */
+    fun keep(f: File, on: Boolean): File {
+        val base = f.name.removeSuffix(KEPT).removeSuffix(".mp4"); val to = File(dir, base + if (on) KEPT else ".mp4")
+        if (to == f || !f.exists()) return f
+        val sent = mark(f).exists()
+        if (!f.renameTo(to)) return f
+        if (sent) { mark(f).delete(); sent(to) }
+        return to
+    }
+
+    /** La séquence a pu être protégée pendant l'envoi : elle est retrouvée sous son nouveau nom. */
+    fun current(f: File): File? = f.takeIf { it.exists() } ?: listOf(KEPT, ".mp4").map { File(dir, f.name.removeSuffix(KEPT).removeSuffix(".mp4") + it) }.find { it.exists() }
+
+    fun sent(f: File) { mark(f).createNewFile() }
+    fun delete(f: File) { mark(f).delete(); f.delete() }
+
+    /** Restes d'un arrêt brutal : une vidéo non terminée est illisible. */
+    fun clean() { dir.listFiles().orEmpty().filter { it.name.endsWith(PART) || it.name.endsWith(SENT) && !File(dir, it.name.removeSuffix(SENT)).exists() }.forEach { it.delete() } }
+
+    /** Fait de la place : d'abord ce qui est déjà envoyé, puis le plus ancien. Jamais les séquences protégées. */
+    fun trim(max: Long) {
+        val all = list(); var used = all.sumOf { it.bytes }
+        for (c in all.filter { !it.kept }.sortedBy { !it.sent }) { if (used <= max) return; used -= c.bytes; delete(c.file) }
+    }
+
+    private companion object { const val KEPT = "_gardee.mp4"; const val PART = ".part"; const val SENT = ".envoyee" }
+}
+
+/** Moments à garder : la séquence en cours, et sa voisine si le choc tombe près d'une coupure. */
+class Guard(private val margin: Long = 15_000) {
+    private val marks = mutableListOf<Long>()
+    fun mark(at: Long) { marks += at }
+    fun keeps(start: Long, end: Long) = marks.any { it in start - margin..end + margin }
+}
+
+/** Choc senti par le téléphone, gravité déduite. Un nid-de-poule est trop bref pour passer le filtre. */
+class ShockWatch(private val limit: Double) {
+    private val f = DoubleArray(3); private var at = 0L; private var quiet = Long.MIN_VALUE / 2
+
+    fun step(x: Double, y: Double, z: Double, now: Long): Boolean {
+        val dt = now - at; at = now
+        val a = if (dt !in 0..500) 0.0 else 1 - exp(-dt / 50.0)
+        for ((i, v) in doubleArrayOf(x, y, z).withIndex()) f[i] += a * (v - f[i])
+        if (dt !in 0..500) f.fill(0.0)
+        if (sqrt(f.sumOf { it * it }) < limit || now - quiet < 10_000) return false
+        quiet = now; return true
+    }
+}
+
+/** Freinage d'urgence, d'après la vitesse de la voiture : au moins 0,7 g pendant près d'une seconde. */
+class BrakeWatch {
+    private val past = ArrayDeque<Pair<Long, Double>>(); private var quiet = Long.MIN_VALUE / 2
+
+    fun add(at: Long, kmh: Double): Boolean {
+        if (past.isNotEmpty() && at <= past.last().first) return false
+        past += at to kmh
+        while (at - past.first().first > 1_600) past.removeFirst()
+        val (t0, v0) = past.first(); val s = (at - t0) / 1000.0
+        // Au-delà de 15 m/s², c'est une mesure fausse : un vrai choc est senti par le téléphone
+        if (s < 0.7 || v0 - kmh < 25 || (v0 - kmh) / 3.6 / s !in 7.0..15.0 || at - quiet < 10_000) return false
+        quiet = at; return true
+    }
+}
+
+/** Le trajet est fini quand le moteur, vu tourner, reste éteint. Un arrêt au feu avec « stop & start » ne suffit pas. */
+class EngineWatch(private val after: Long = 120_000) {
+    private var seen = false; private var last = 0L
+
+    /** [rpm] : régime récent, ou null ; [kmh] : vitesse du GPS. */
+    fun step(rpm: Double?, kmh: Double?, now: Long): Boolean {
+        val runs = rpm != null && rpm > 300
+        if (runs) seen = true
+        if (runs || kmh != null && kmh > 10 || last == 0L) last = now
+        return !seen || now - last < after
+    }
+}

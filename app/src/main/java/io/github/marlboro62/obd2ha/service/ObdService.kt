@@ -45,6 +45,7 @@ class ObdService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { stop(); return START_NOT_STICKY }
+        if (intent?.action == KEEP) { cam?.keep("à la main"); return START_NOT_STICKY }
         try {
             foreground("Démarrage…")
         } catch (e: Exception) {
@@ -54,6 +55,7 @@ class ObdService : Service(), LocationListener {
             stopSelf(); return START_NOT_STICKY
         }
         if (speech == null) startSpeech()
+        if (cam == null) cam = Dashcam(this, { Live.status.value.vehicle }, ::film) { title, text -> pop(CAM, title, text) }.also { c -> runCatching { c.start() }.onFailure { Live.log("Dashcam indisponible : ${it.javaClass.simpleName}") } }
         if (job?.isActive != true) job = scope.launch { run() }
         return START_NOT_STICKY
     }
@@ -61,6 +63,7 @@ class ObdService : Service(), LocationListener {
     private fun stop() {
         if (plugged && config.remind) pop(REMIND, "Pense à l'adaptateur", "Laissé branché, il peut vider la batterie d'une voiture qui roule peu.", CHANNEL, 1_800_000)
         plugged = false
+        cam?.close()
         transport?.close()
         scope.coroutineContext.cancelChildren()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -68,6 +71,7 @@ class ObdService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        cam?.close(); cam = null
         transport?.close()
         scope.cancel()
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
@@ -75,6 +79,17 @@ class ObdService : Service(), LocationListener {
         wake?.takeIf { it.isHeld }?.release()
         Live.set { Status() }
         super.onDestroy()
+    }
+
+    private var cam: Dashcam? = null
+    private var types = 0
+
+    /** Ajoute la caméra, et le micro si le son est voulu, aux droits du service. Android peut refuser si l'appli n'est pas à l'écran. */
+    private fun film(sound: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        val more = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or if (sound) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        if (more == types) return true
+        return try { ServiceCompat.startForeground(this, 1, notification("Dashcam en marche"), more); types = more; true } catch (e: Exception) { false }
     }
 
     private val config get() = (application as App).store.config.value
@@ -218,11 +233,11 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + Fill.ask(v))
-            (application as App).receive(v.id, ha.fill)
+            val r = ha.send(payload!!.second.position(f) + Fill.ask(v) + Counters.ask(c.phone, v))
+            (application as App).receive(v.id, ha)
             currentCoroutineContext().ensureActive()
             when (r) {
-                HaSender.Result.Ok -> { pacer.sent(f, now); Live.set { it.copy(ha = Line(Light.OK, "Position de ${v.name} reçue"), sent = it.sent + 1) } }
+                HaSender.Result.Ok -> { pacer.sent(f, now); Live.set { it.copy(ha = Line(Light.OK, if (ha.readElsewhere) "${v.name} est lue par un autre téléphone" else "Position de ${v.name} reçue"), sent = it.sent + 1) } }
                 HaSender.Result.UnknownWebhook -> { error(HaSender.UNKNOWN); delay(5_000) }
                 is HaSender.Result.Failed -> { error(r.reason); delay(3_000) }
             }
@@ -432,8 +447,8 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + codes() + Fill.ask(current ?: v))
-                (application as App).receive(v.id, ha.fill)
+                result = ha.send(values + codes() + Fill.ask(current ?: v) + Counters.ask(config.phone, current ?: v))
+                (application as App).receive(v.id, ha)
                 if (ha.namesWanted) named = false
             }
             currentCoroutineContext().ensureActive()
@@ -514,7 +529,8 @@ class ObdService : Service(), LocationListener {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
                 if (config.gps && locationAllowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         } else 0
-        ServiceCompat.startForeground(this, 1, notification(text), type)
+        types = types or type
+        ServiceCompat.startForeground(this, 1, notification(text), types)
     }
 
     companion object {
@@ -525,11 +541,21 @@ class ObdService : Service(), LocationListener {
         private const val FAULT = 5
         private const val COLD = 6
         private const val REMIND = 7
+        private const val CAM = 10
+        private const val KEEP = "io.github.marlboro62.obd2ha.KEEP"
         /** Une question toutes les 4 s au plus : le service est public et gratuit. */
         private const val PACE = 4_000L
         private const val STOP = "io.github.marlboro62.obd2ha.STOP"
 
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java))
+        fun keepClip(c: Context) { c.startService(Intent(c, ObdService::class.java).setAction(KEEP)) }
+
+        /** Canal discret, créé au besoin : un envoi peut partir sans que la lecture ait démarré. */
+        fun channel(c: Context): String {
+            c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Liaison avec la voiture", NotificationManager.IMPORTANCE_LOW))
+            return CHANNEL
+        }
+
         fun stop(c: Context) { c.startService(Intent(c, ObdService::class.java).setAction(STOP)) }
     }
 }

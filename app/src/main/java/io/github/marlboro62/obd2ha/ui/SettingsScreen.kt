@@ -49,6 +49,8 @@ enum class Page(val title: String, val hint: String) {
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence"),
     TRIPS("Trajets", "Enregistrement, carte, courbes"),
+    CAMERA("Dashcam", "Filmer la route, son, vidéos"),
+    CLOUD("Envoi des vidéos", "Drive, Synology, Amazon S3…"),
     ENGINE("Surveillance du moteur", "Codes défaut, moteur froid"),
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),
@@ -119,6 +121,8 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     if (config.watchFaults || config.warmUp) SwitchLine("Dire ces annonces à voix haute", "", config.voiceEngine) { on -> store.update { it.copy(voiceEngine = on) } }
                     Hint("Le régime conseillé moteur froid est la moitié du régime maximum noté dans la fiche de la voiture, sinon 3000 tr/min (2500 pour un diesel). L'huile chauffe plus lentement que l'eau : reste doux encore quelques minutes.")
                 }
+                Page.CAMERA -> DashcamPage(store, config, running) { open(Page.CLOUD) }
+                Page.CLOUD -> CloudPage(store, config)
                 Page.CHRONO -> Chrono(running)
                 Page.BACKUP -> BackupPage(running)
                 Page.VOICE -> {
@@ -154,7 +158,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Choice(options: List<Pair<T, String>>, current: T, choose: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun <T> Choice(options: List<Pair<T, String>>, current: T, choose: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     for ((v, label) in options) FilterChip(v == current, { choose(v) }, { Text(label) })
 }
 

@@ -39,4 +39,8 @@ POSITION_KEYS: Final = {KEY_LATITUDE, KEY_LONGITUDE, KEY_ACCURACY, KEY_ALTITUDE,
 # Connu d'avance : la position peut partir avant toute lecture de la voiture
 BUILTIN: Final = {KEY_GPS_SPEED: ("Vitesse GPS", "km/h")}
 
+VALID_PHONE: Final = re.compile(r"^[0-9a-f-]{8,40}$")
+MAX_PHONES: Final = 50
+READING_SECONDS: Final = 300  # la position d'un autre téléphone est ignorée pendant qu'un premier lit la voiture
+
 VALID_KEY: Final = re.compile(r"^k[0-9a-z_]{1,60}$")

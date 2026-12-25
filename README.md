@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.20, première version d'essai.
+> Version 0.2.21, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -26,6 +26,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Enregistrement des trajets sur le téléphone (facultatif), avec tracé sur la carte, courbe de chaque mesure et export CSV.
 - Surveillance des codes défaut pendant la lecture, moteur froid et moteur à température.
 - Affichage tête haute dans le reflet du pare-brise, et tableau de bord différent la nuit.
+- Dashcam : la route filmée en boucle pendant le trajet, son facultatif, vidéos envoyées après le trajet vers le service de votre choix.
 - Chronos de reprise et de freinage, à réserver au circuit.
 - Sauvegarde de tous les réglages dans un fichier, pour changer de téléphone.
 - Thème clair ou sombre, couleur, unités d'affichage.
@@ -112,6 +113,24 @@ Pendant un trajet, avec ou sans adaptateur, l'application prévient à l'entrée
 ## Trajets
 
 Un arrêt de moins de 30 minutes, pour un plein par exemple, ne termine pas le trajet : distance, consommation, temps roulé et temps à l'arrêt continuent, même si l'application a été fermée. Le fond de carte (Plan IGN, France) s'affiche si vous l'acceptez.
+
+## Une voiture, plusieurs téléphones
+
+Chaque conducteur installe l'application et scanne le même QR code. Une voiture qui porte **le même nom** sur les deux téléphones reste une seule voiture dans Home Assistant, avec les mêmes capteurs, mis à jour par celui qui conduit.
+
+Le plus simple est de copier les réglages : **Réglages > Sauvegarde** sur le premier téléphone, puis **Reprendre une sauvegarde** sur le second. Les PID, donc les capteurs, sont ainsi identiques. La distance cumulée, le carburant restant et l'autonomie s'additionnent entre les téléphones (application et intégration 0.2.21 au moins). Pendant qu'un téléphone lit la voiture, la position envoyée par un autre est ignorée. Supprimer un PID sur un téléphone retire son capteur pour tous.
+
+## Dashcam
+
+**Réglages > Dashcam** active la caméra arrière du téléphone pendant la lecture, écran éteint compris. L'enregistrement se fait en séquences de 3 minutes ; les plus anciennes sont effacées quand la place choisie est pleine. Un choc, un freinage d'urgence ou le bouton **Protéger** met une séquence à l'abri. La date, la vitesse et le régime peuvent être écrits sur l'image.
+
+- **Son** : coupé d'office, avec un interrupteur dans **Direct**. Prévenez vos passagers.
+- **Fin du trajet** : la caméra s'arrête deux minutes après le moteur, ou avec **Arrêter**.
+- **Envoi** (**Réglages > Envoi des vidéos**) : Google Drive, un serveur WebDAV (Synology avec le paquet WebDAV Server, Nextcloud…) ou Amazon S3 et compatibles. Il part après le trajet, en Wi-Fi sauf réglage contraire. Amazon Photos n'accepte pas l'envoi par une autre application ; pour les autres services, **Partager** envoie une vidéo à la main.
+- **Limites** : le téléphone chauffe et doit être branché ; l'enregistrement se met en pause s'il est trop chaud. Une fraction de seconde peut manquer entre deux séquences. Android limite la durée des envois automatiques : avec une connexion lente, utilisez **Envoyer maintenant**, sans limite depuis Android 14.
+- **Images** : ne publiez pas de vidéo où l'on reconnaît des visages ou des plaques.
+
+Google Drive demande que l'application soit déclarée auprès de Google par celui qui la compile (API Drive activée, client OAuth Android avec le nom du paquet et l'empreinte de signature).
 
 ## Compiler
 

@@ -32,4 +32,6 @@ Les zones de danger sont calculées à partir de la [liste des radars fixes en F
 
 Les limitations de vitesse viennent d'[OpenStreetMap](https://www.openstreetmap.org/copyright), © contributeurs OpenStreetMap, sous licence ODbL, par le service [Valhalla](https://github.com/valhalla/valhalla) de l'association [FOSSGIS](https://www.fossgis.de/). La distinction entre ville et campagne vient de la [BD TOPO](https://geoservices.ign.fr/bdtopo) de l'IGN, sous Licence Ouverte 2.0.
 
+La dashcam utilise [CameraX](https://developer.android.com/jetpack/androidx/releases/camera) et l'envoi des vidéos [OkHttp](https://github.com/square/okhttp), sous licence [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). La connexion à Google Drive utilise la bibliothèque des services Google Play, sous [licence du SDK Android](https://developer.android.com/studio/terms).
+
 Le QR code est lu avec [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) et [ZXing](https://github.com/zxing/zxing), sous licence [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).

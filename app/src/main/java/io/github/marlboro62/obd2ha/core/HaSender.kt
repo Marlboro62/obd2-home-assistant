@@ -21,6 +21,10 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     var namesWanted = false; private set
     /** Plein joint à la dernière réponse. */
     var fill: Fill? = null; private set
+    /** Ce que les autres téléphones ont compté pour cette voiture. */
+    var others: Counters? = null; private set
+    /** Position laissée de côté : un autre téléphone lit la voiture en ce moment. */
+    val readElsewhere: Boolean get() = "elsewhere" in status.split('+')
     private var status = ""
     private var car = ""
 
@@ -50,10 +54,10 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     fun send(form: List<Pair<String, String>>): Result {
-        fill = null
+        fill = null; others = null
         val r = request(form) { text ->
             val answer = text.removePrefix(PREFIX).substringBefore('\n')
-            fill = text.substringAfter('\n', "").takeIf { it.isNotEmpty() }?.let(Fill::parse)
+            for (line in text.lines().drop(1)) if (line.startsWith(OTHERS)) others = Counters.parse(line.removePrefix(OTHERS)) else if (line.isNotEmpty()) fill = Fill.parse(line)
             status = answer.substringBefore(':'); car = answer.substringAfter(':', "")
             namesWanted = "names" in status.split('+')
         }
@@ -112,6 +116,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
         const val UNREACHABLE = "Connexion impossible"
         const val UNKNOWN = "Adresse inconnue de Home Assistant : recopie-la depuis l'intégration OBD2HA"
         private const val PREFIX = "OBD2HA "
+        private const val OTHERS = "others:"
 
         /** L'intégration n'accepte que les envois signés avec la clé d'association ; la clé elle-même ne circule jamais. */
         fun sign(key: String, body: ByteArray, seconds: Long, nonce: String): Map<String, String> {

@@ -280,6 +280,8 @@ class AppTest {
             "Kilométrage total,Odo,222006,A*65536+B*256+C,0,999999,km,7E0\nPneu AVG,PAVG,2176,(A*256+B)*0.000375,0,5,bar,745\nPneu AVD,PAVD,2176,(C*256+D)*0.000375,0,5,bar,745\n"
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
         val v = Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", pids = TorqueCsv.parse(csv).pids)
+        // Sous Windows seulement, un renommage ne remplace pas un fichier existant
+        java.io.File(app.filesDir, "config.json").delete()
         app.store.update { it.copy(url = url, intervalS = 1, vehicles = listOf(v, Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"))) }
         // Ce qui est enregistré se relit à l'identique
         assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
@@ -635,6 +637,37 @@ class AppTest {
         File("build/captures").mkdirs(); File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
+    /** Vidéos, réglages d'envoi et barre de Direct ; la caméra elle-même se teste sur un appareil. */
+    @Test fun dashcamEtEnvoi() {
+        val got = CopyOnWriteArrayList<String>()
+        val port = serve { c ->
+            val s = c.getInputStream(); val head = StringBuilder(); while (!head.endsWith("\r\n\r\n")) head.append(s.read().toChar())
+            val n = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0; var left = n; while (left > 0) left -= s.read(ByteArray(left)).coerceAtLeast(1)
+            got += head.lines().first(); c.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); c.shutdownOutput(); while (s.read() >= 0) Unit
+        }
+        app.store.update { it.copy(cloud = Cloud(CloudKind.WEBDAV, "http://127.0.0.1:$port/video", "moi", "secret", keptOnly = true)) }
+        val a = app.clips.finish(app.clips.begin("Laguna", 1_766_000_000_000).apply { writeBytes(ByteArray(3_000_000)) }, false)!!
+        app.clips.finish(app.clips.begin("Laguna", 1_766_000_200_000).apply { writeBytes(ByteArray(2_000_000)) }, true)
+        fun send(): io.github.marlboro62.obd2ha.service.Uploads.End { var r: io.github.marlboro62.obd2ha.service.Uploads.End? = null; thread { r = io.github.marlboro62.obd2ha.service.Uploads.run(app, { false }) }.join(); return r!! }
+        // Une connexion locale coupée par Windows se rattrape à l'essai suivant, comme en vrai
+        waitFor("envoi", 150_000) { send() == io.github.marlboro62.obd2ha.service.Uploads.End.DONE }
+        assertEquals(listOf(false, true), app.clips.list().map { it.sent }); assertTrue(got.none { a.name in it } && got.any { "_gardee.mp4" in it && it.startsWith("PUT /video/OBD2HA/") })
+        app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = false, delete = true)) }
+        io.github.marlboro62.obd2ha.service.UploadJob.plan(app)
+        val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+        assertEquals(1, jobs.allPendingJobs.size)
+        app.store.update { it.copy(cloud = it.cloud.copy(auto = false)) }; io.github.marlboro62.obd2ha.service.UploadJob.plan(app); assertEquals(0, jobs.allPendingJobs.size)
+
+        ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Dashcam").performScrollTo().performClick()
+        ui.onNodeWithText("2 vidéos, 5 Mo").performScrollTo(); shot("46_videos")
+        ui.onNodeWithText("Ne plus protéger").performScrollTo().performClick(); waitFor("protection levée") { app.clips.list().none { it.kept } }
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        ui.onNodeWithText("Filmer la route").performScrollTo().performClick(); ui.waitForIdle(); shot("47_dashcam")
+        ui.onNodeWithText("Retour").performClick(); ui.onNodeWithText("Envoi des vidéos").performScrollTo().performClick(); shot("48_envoi")
+        ui.onNodeWithText("Google Drive").performClick(); ui.waitForIdle(); shot("49_drive"); ui.onNodeWithText("Amazon S3 et compatibles").performClick(); ui.waitForIdle(); shot("50_s3")
+        app.draft.discard()
+    }
+
     @Test fun teteHauteEtNuit() {
         app.store.update { it.copy(gps = false, theme = "clair", look = "sobre", nightLook = "nuit", autoStart = false, vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO)), selected = "d") }
         val service = service().create().startCommand(0, 1)
@@ -773,7 +806,7 @@ class AppTest {
 
     @Test fun ajoutAlarme() {
         app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault")), alarms = emptyList()) }
-        ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Alarmes").performClick()
+        ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Alarmes").performScrollTo().performClick()
         ui.waitForIdle()
         ui.mainClock.autoAdvance = false
         ui.onNodeWithText("Ajouter une alarme").performClick()

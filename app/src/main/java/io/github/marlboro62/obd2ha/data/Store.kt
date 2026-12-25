@@ -2,6 +2,7 @@ package io.github.marlboro62.obd2ha.data
 
 import android.content.Context
 import android.util.AtomicFile
+import io.github.marlboro62.obd2ha.core.Counters
 import io.github.marlboro62.obd2ha.core.Payload
 import io.github.marlboro62.obd2ha.core.Vehicle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,8 @@ class Store(context: Context) : ConfigStore {
     private val state = MutableStateFlow(load())
     override val config: StateFlow<Config> = state
 
+    init { if (state.value.phone.isEmpty()) runCatching { update { it.copy(phone = Counters.newPhone()) } } }
+
     private fun load(): Config {
         val read = try {
             Json.read(String(file.readFully()))
@@ -55,7 +58,8 @@ class Store(context: Context) : ConfigStore {
 
     @Synchronized
     override fun update(change: (Config) -> Config) {
-        val next = change(state.value)
+        val old = state.value.vehicles.associateBy { it.id }
+        val next = change(state.value).let { c -> c.copy(vehicles = c.vehicles.map { Counters.follow(old[it.id], it) }) }
         if (next == state.value) return
         val out = file.startWrite()
         try {
