@@ -39,7 +39,11 @@ class AppTest {
     private val app get() = ApplicationProvider.getApplicationContext<App>()
     private val sockets = CopyOnWriteArrayList<AutoCloseable>()
 
-    @After fun end() { sockets.forEach { runCatching { it.close() } }; Live.set { io.github.marlboro62.obd2ha.service.Status() } }
+    private val services = mutableListOf<org.robolectric.android.controller.ServiceController<ObdService>>()
+    private fun service() = Robolectric.buildService(ObdService::class.java, Intent()).also { services += it }
+
+    // Un test en échec ne laisse pas son service déranger les suivants
+    @After fun end() { services.forEach { runCatching { it.destroy() } }; sockets.forEach { runCatching { it.close() } }; Live.set { io.github.marlboro62.obd2ha.service.Status() } }
 
     private fun shot(name: String) {
         ui.waitForIdle()
@@ -172,9 +176,16 @@ class AppTest {
             vehicles = listOf(Vehicle("r", "Renault", haName = "Renault", profile = Profile(fuel = Fuel.E85, fuel2 = Fuel.SP95, tankL = 60.0, level = 25.0)))) }
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
         app.draft.save(app.draft.config.value.vehicles[0].copy(adapterName = "en cours"))
-        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED).moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         fun car() = app.store.config.value.vehicles.single()
-        waitFor("plein reçu") { car().fillId.isNotEmpty() }
+        // Demandé à chaque retour dans l'appli : une connexion locale perdue se rattrape au suivant
+        var asked = 0L
+        waitFor("plein reçu", 40_000) {
+            if (System.currentTimeMillis() - asked > 6_000) {
+                asked = System.currentTimeMillis()
+                ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED).moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            }
+            car().fillId.isNotEmpty()
+        }
         assertEquals(50.0, car().profile.level!!, 1e-9); assertEquals(1.909, car().profile.price2!!, 1e-9)
         ui.waitForIdle()
         ui.onNodeWithText("Dernier plein reçu : 15 L de SP95, le 24/12").assertExists()
@@ -189,7 +200,7 @@ class AppTest {
 
     @Test fun codesDefautLusEtEffaces() {
         app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         waitFor("lecture") { Live.status.value.car.light == Light.OK }
         ui.mainClock.autoAdvance = false
         fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
@@ -270,7 +281,7 @@ class AppTest {
         shot("1_depart")
         ui.onNodeWithText("Démarrer").performClick()
         assertEquals(ObdService::class.java.name, shadowOf(app).peekNextStartedService().component!!.className)
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         waitFor("trois envois") { received.count { "kc=" in it } >= 3 && Live.status.value.ha.light == Light.OK }
         assertEquals(Light.OK, Live.status.value.ha.light)
         assertTrue("les noms partent d'abord", "name.k2176_pavg=Pneu+AVG" in received.first { "k2176" in it })
@@ -422,7 +433,7 @@ class AppTest {
         app.store.update { it.copy(url = url, gps = true, vehicles = listOf(Vehicle("r", "Renault"))) }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         ui.onNodeWithText("Démarrer").assertIsDisplayed()
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         fun at(lat: Double, provider: String, accuracy: Float) = ui.runOnUiThread {
             service.get().onLocationChanged(android.location.Location(provider).apply { latitude = lat; longitude = 2.2; this.accuracy = accuracy; speed = 10f })
         }
@@ -477,7 +488,7 @@ class AppTest {
         app.zones = ZoneSource(app.cacheDir, { "x\n1;ETF;;80;+49.4;+2.2\n".byteInputStream() }, "http://127.0.0.1:1/", "http://127.0.0.1:1/")
         app.store.update { it.copy(url = "", gps = true, autoStart = false, vehicles = listOf(Vehicle("r", "Renault"))) }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         val notifications = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
         fun at(lat: Double) = ui.runOnUiThread { service.get().onLocationChanged(android.location.Location("gps").apply { latitude = lat; longitude = 2.2; accuracy = 5f; speed = 20f }) }
         at(49.3); Thread.sleep(1500)
@@ -511,7 +522,7 @@ class AppTest {
         app.limits = LimitSource(url, url)
         app.store.update { it.copy(url = "", gps = true, autoStart = false, limits = null, vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:1"))) }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         val notifications = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
         var lat = 49.0; var kmh = 48f
         fun drive() { lat += 0.0003; ui.runOnUiThread { service.get().onLocationChanged(android.location.Location("gps").apply { latitude = lat; longitude = 2.2; accuracy = 5f; speed = kmh / 3.6f }) } }
@@ -547,11 +558,39 @@ class AppTest {
         service.destroy(); server.stop(0)
     }
 
+    @Test fun themesPendantLaDemo() {
+        app.store.update { it.copy(gps = false, theme = "clair", accent = 0, look = "couleurs", autoStart = false, vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO)), selected = "d") }
+        val service = service().create().startCommand(0, 1)
+        waitFor("démo lue") { Live.status.value.car.light == Light.OK }
+        ui.mainClock.autoAdvance = false
+        fun turn() = repeat(6) { ui.mainClock.advanceTimeBy(200); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        fun picture(name: String): Bitmap { turn(); val v = ui.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); ui.runOnUiThread { v.draw(Canvas(b)) }; File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }; return b }
+        fun choose(label: String) { // le défilement a besoin que l'horloge avance
+            ui.mainClock.autoAdvance = true; ui.onNodeWithText(label).performScrollTo().performClick(); ui.mainClock.autoAdvance = false; turn()
+        }
+        Thread.sleep(4000)
+        val seen = mutableListOf(picture("33_couleurs"))
+        ui.onNodeWithText("Réglages").performClick(); turn(); ui.onNodeWithText("Thème").performClick(); picture("34_choix")
+        for (l in listOf("Cadrans", "Sport", "Sobre")) {
+            if (seen.size > 1) { ui.onNodeWithText("Réglages").performClick(); turn() }
+            choose(l); assertEquals(l.lowercase(), app.store.config.value.look)
+            ui.onNodeWithText("Enregistrer").assertDoesNotExist()
+            ui.onNodeWithText("Direct").performClick(); val now = picture("35_" + l.lowercase())
+            assertTrue("$l se voit dans Direct", seen.none { it.sameAs(now) }); seen += now
+        }
+        for (l in listOf("Cadrans", "Sport")) { ui.onNodeWithText("Réglages").performClick(); turn(); choose("Orange"); choose("Sombre"); choose(l); ui.onNodeWithText("Direct").performClick(); picture("36_" + l.lowercase()) }
+        // Les compteurs sont enregistrés pendant la lecture : le thème reste
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(profile = it.profile.copy(totalKm = 3.0)) }) }
+        val kept = Json.read(Json.write(app.store.config.value)); assertEquals(Triple("sombre", 2, "sport"), Triple(kept.theme, kept.accent, kept.look))
+        assertEquals(app.store.config.value, app.draft.config.value)
+        service.destroy()
+    }
+
     @Test fun positionJamaisAuHasard() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
         app.store.update { it.copy(url = url, gps = true, selected = "", vehicles = listOf(Vehicle("r", "Renault"), Vehicle("m", "Mercedes"))) }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         fun here() = ui.runOnUiThread { service.get().onLocationChanged(android.location.Location("gps").apply { latitude = 49.4; longitude = 2.2; accuracy = 5f }) }
         here(); Thread.sleep(2500)
         assertFalse(received.any { "kff1006" in it })
@@ -564,7 +603,7 @@ class AppTest {
     @Test fun adaptateurAbsentPuisPresent() {
         val port = adapter()
         app.store.update { it.copy(gps = false, vehicles = listOf(Vehicle("a", "A", LinkType.WIFI, "127.0.0.1:1"), Vehicle("b", "B", LinkType.WIFI, "127.0.0.1:$port")), selected = "") }
-        val service = Robolectric.buildService(ObdService::class.java, Intent()).create().startCommand(0, 1)
+        val service = service().create().startCommand(0, 1)
         waitFor("passe à la voiture suivante") { Live.status.value.vehicle == "B" && Live.status.value.car.light == Light.OK }
         assertEquals("6", app.store.config.value.vehicles[1].lastProtocol)
         service.destroy()
@@ -597,8 +636,7 @@ class AppTest {
             shot("12_" + p.name.lowercase())
             ui.onNodeWithText("Retour").performClick()
         }
-        ui.onNodeWithText("Thème").performClick(); ui.onNodeWithText("Sombre").performClick(); ui.onNodeWithText("Orange").performClick()
-        enregistrer()
+        ui.onNodeWithText("Thème").performClick(); ui.onNodeWithText("Sombre").performClick(); ui.onNodeWithText("Orange").performClick(); ui.waitForIdle()
         assertEquals("sombre" to 2, app.store.config.value.let { it.theme to it.accent })
         shot("13_sombre")
         ui.onNodeWithText("Retour").performClick()

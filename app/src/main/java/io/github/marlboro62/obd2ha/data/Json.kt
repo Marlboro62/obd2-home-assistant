@@ -22,6 +22,8 @@ data class Config(
     /** « auto », « clair » ou « sombre ». */
     val theme: String = "auto",
     val accent: Int = 0,
+    /** Habillage de Direct : couleurs, cadrans, sport ou sobre. */
+    val look: String = "couleurs",
     val autoStart: Boolean = true,
     val units: Units = Units(),
     /** Intervalle des mesures lentes. */
@@ -42,7 +44,7 @@ object Json {
     fun write(c: Config): String = JSONObject()
         .put("format", 2).put("url", c.url).put("intervalS", c.intervalS).put("gps", c.gps).put("keepScreenOn", c.keepScreenOn)
         .put("selected", c.selected)
-        .put("theme", c.theme).put("accent", c.accent).put("autoStart", c.autoStart).put("slowS", c.slowS)
+        .put("theme", c.theme).put("accent", c.accent).put("look", c.look).put("autoStart", c.autoStart).put("slowS", c.slowS)
         .put("miles", c.units.miles).put("fahrenheit", c.units.fahrenheit).put("pressure", c.units.pressure)
         .put("logTrips", c.logTrips).put("voice", c.voice).put("voiceLink", c.voiceLink)
         .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
@@ -55,7 +57,7 @@ object Json {
             url = o.optString("url"), intervalS = o.optInt("intervalS", 2).coerceIn(1, 60), gps = o.optBoolean("gps", true),
             keepScreenOn = o.optBoolean("keepScreenOn", true), selected = o.optString("selected"),
             vehicles = objects(o.optJSONArray("vehicles")).map(::vehicle),
-            theme = o.optString("theme", "auto"), accent = o.optInt("accent"), // Avant le format 2, l'option existait à peine : elle est activée d'office
+            theme = o.optString("theme", "auto"), accent = o.optInt("accent"), look = o.optString("look", "couleurs"), // Avant le format 2, l'option existait à peine : elle est activée d'office
             autoStart = o.optInt("format") < 2 || o.optBoolean("autoStart", true),
             units = Units(o.optBoolean("miles"), o.optBoolean("fahrenheit"), o.optString("pressure")),
             slowS = o.optInt("slowS", 10).coerceIn(1, 300), logTrips = o.optBoolean("logTrips"),

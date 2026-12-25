@@ -44,7 +44,7 @@ import java.util.UUID
 
 enum class Page(val title: String, val hint: String) {
     GENERAL("Général", "Écran allumé, démarrage automatique"),
-    THEME("Thème", "Clair, sombre, couleur"),
+    THEME("Thème", "Cadrans, sport, sobre, clair, sombre, couleur"),
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence, trajets"),
@@ -77,10 +77,15 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
                 }
                 Page.THEME -> {
+                    // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
+                    val saved = (LocalContext.current.applicationContext as App).store
+                    Hint("Le choix s'applique et reste enregistré tout de suite.")
                     Section("Aspect")
-                    Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> store.update { it.copy(theme = v) } }
+                    Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> saved.update { it.copy(theme = v) } }
                     Section("Couleur")
-                    Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> store.update { it.copy(accent = v) } }
+                    Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
+                    Section("Tableau de bord")
+                    LookPicker(Look.of(config.look), config.accent) { l -> saved.update { it.copy(look = l.id) } }
                 }
                 Page.UNITS -> {
                     val u = config.units

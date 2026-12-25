@@ -151,32 +151,16 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     }
 }
 
-/** Vitesse et régime en grand. */
+/** Vitesse et régime en grand, dans l'habillage choisi. */
 @Composable
-private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) = Surface(Modifier.fillMaxWidth(), shape = CARD, color = Color.Transparent, contentColor = Color.White) {
-    @Composable fun Number(p: Pid, big: Boolean, side: Alignment.Horizontal) = Column(horizontalAlignment = side) {
-        val r = Live.readings.get(p); val old = r == null || tick - r.at > 30_000
+private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) {
+    fun gauge(p: Pid, label: String, max: Double, red: Double?): Gauge {
+        val r = Live.readings.get(p)
         val (v, u) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-        Text(if (p === board.speed) "Vitesse" else "Régime", style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(if (v.isFinite()) String.format(Locale.FRANCE, "%.0f", v) else "—", fontSize = if (big) 72.sp else 32.sp, lineHeight = if (big) 76.sp else 38.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alpha(if (old) 0.6f else 1f))
-            Text(if (u == "rpm") " tr/min" else " $u", Modifier.padding(bottom = if (big) 12.dp else 5.dp), style = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
-        }
+        return Gauge(label, v, u, config.units.convert(max, p.unit).first, r == null || tick - r.at > 30_000, red)
     }
-    Column(Modifier.background(Brush.linearGradient(heroColors(config.accent))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-            board.speed?.let { Number(it, true, Alignment.Start) }
-            board.rpm?.let { Number(it, board.speed == null, Alignment.End) }
-        }
-        board.rpm?.let { p ->
-            val limit = car?.profile?.maxRpm
-            val r = Live.readings.get(p)?.takeIf { tick - it.at <= 30_000 && it.value.isFinite() }
-            val share = ((r?.value ?: 0.0) / (limit ?: 7000.0)).toFloat().coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-                Box(Modifier.fillMaxWidth(share).fillMaxHeight().clip(CircleShape).background(if (limit != null && share >= 0.9f) Color(0xFFFFB4AB) else Color.White))
-            }
-        }
-    }
+    val limit = car?.profile?.maxRpm
+    Hero(Look.of(config.look), config.accent, board.speed?.let { gauge(it, "Vitesse", 220.0, null) }, board.rpm?.let { gauge(it, "Régime", limit ?: 7000.0, limit?.times(0.9)) })
 }
 
 @Composable
@@ -193,7 +177,8 @@ private fun Trip(pids: List<Pid>, config: Config, tick: Long, stop: () -> Unit) 
 private fun Tile(p: Pid, board: Board, config: Config, tick: Long, open: () -> Unit) {
     val r = tick.let { Live.readings.get(p) }
     val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    ValueTile(board.name(p), Kind.of(p), value, unit, r == null || tick - r.at > 30_000, Live.readings.history(p), open)
+    val share = span(p.name, p.unit)?.let { s -> (((r?.value ?: s.start) - s.start) / (s.endInclusive - s.start)).toFloat().coerceIn(0f, 1f) }
+    ValueTile(Look.of(config.look), board.name(p), Kind.of(p), value, unit, r == null || tick - r.at > 30_000, Live.readings.history(p), share, open)
 }
 
 @Composable
@@ -202,22 +187,7 @@ private fun TyreTile(board: Board, config: Config, tick: Long, open: () -> Unit)
     val p = low?.pressure ?: board.wheels.firstNotNullOf { it.pressure }
     val r = Live.readings.get(p)
     val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    ValueTile("Pneu le plus bas", Kind.AIR, value, unit, r == null || tick - r.at > 120_000, Live.readings.history(p), open)
-}
-
-@Composable
-private fun ValueTile(name: String, kind: Kind, value: Double, unit: String, old: Boolean, past: List<Double>, open: () -> Unit) {
-    val (back, front) = kind.colors()
-    Card(open, shape = CARD, colors = CardDefaults.cardColors(back, front)) {
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp).heightIn(min = 104.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.alpha(if (old) 0.55f else 1f), verticalAlignment = Alignment.Bottom) {
-                Text(display(value), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                if (unit.isNotEmpty()) Text(" $unit", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium)
-            }
-            Spark(past, front, Modifier.fillMaxWidth().height(26.dp))
-        }
-    }
+    ValueTile(Look.of(config.look), "Pneu le plus bas", Kind.AIR, value, unit, r == null || tick - r.at > 120_000, Live.readings.history(p), null, open)
 }
 
 /** Une mesure en grand, avec de quoi l'épingler en haut de l'écran. */
