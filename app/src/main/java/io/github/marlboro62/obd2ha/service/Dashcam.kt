@@ -269,8 +269,10 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
     private fun ended(e: VideoRecordEvent.Finalize, part: File, begun: Long) {
         recording = null
         val end = System.currentTimeMillis()
-        if (e.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA) part.delete()
-        else clips.finish(part, guard.keeps(begun, end))?.let { previous = Triple(it, begun, end) }
+        val file = if (e.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA) null.also { part.delete() } else clips.finish(part, guard.keeps(begun, end))
+        if (file != null) previous = Triple(file, begun, end)
+        // Arrêtée aussitôt lancée, une séquence est vide sans que rien n'aille mal
+        else if (end - begun > 3_000) { Live.log("Dashcam : séquence vide, $format"); warn("Vidéo non enregistrée", "La caméra n'a rien donné en $format. Essaie une résolution plus basse.") }
         val fine = !e.hasError() || e.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
         when {
             closed -> { release(); registry.currentState = Lifecycle.State.DESTROYED; state { CamState() }; scope.cancel(); UploadJob.plan(app) }

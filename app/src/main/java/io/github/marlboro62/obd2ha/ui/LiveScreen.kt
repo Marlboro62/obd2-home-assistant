@@ -133,6 +133,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                 if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, car, tick)
                 if (status.running) Trip(pids, config, tick, headUp) { ObdService.stop(context) }
                 if (status.running && config.cam) CamBar(store, config, tick)
+                UploadBar(card = true)
                 val lines = listOf(status.adapter, status.car, status.ha, status.gps)
                 if ((status.running && details) || lines.any { it.light == Light.WAIT || it.light == Light.ERROR }) Card(Modifier.fillMaxWidth(), shape = CARD) {
                     Column(Modifier.padding(16.dp)) {

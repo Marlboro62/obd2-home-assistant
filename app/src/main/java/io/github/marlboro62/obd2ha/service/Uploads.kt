@@ -54,11 +54,15 @@ object GoogleDrive {
     }
 }
 
-data class UploadState(val busy: Boolean = false, val name: String = "", val percent: Int = 0, val left: Int = 0, val message: String = "")
+/** [percent] : avancement de tout l'envoi, vidéo [rank] sur [total] ; 100 une fois fini. */
+data class UploadState(val busy: Boolean = false, val name: String = "", val percent: Int = 0, val rank: Int = 0, val total: Int = 0, val message: String = "")
 
 /** Envoi des vidéos, une à la fois. */
 object Uploads {
     enum class End { DONE, RETRY, REFUSED }
+
+    /** Vidéos laissées de côté par le réglage « Seulement les séquences protégées ». */
+    fun skipped(app: App): Int = if (app.store.config.value.cloud.keptOnly) app.clips.list().count { !it.sent && !it.kept } else 0
 
     fun pending(app: App): List<Clip> = app.store.config.value.cloud.let { c -> if (c.problem() != null) emptyList() else app.clips.list().filter { !it.sent && (it.kept || !c.keptOnly) } }
 
@@ -73,18 +77,20 @@ object Uploads {
 
     @Synchronized
     fun run(app: App, stop: () -> Boolean, progress: (UploadState) -> Unit = {}): End {
-        var count = 0
+        var count = 0; var gone = 0L
         fun tell(s: UploadState) { Live.uploads.value = s; progress(s) }
         fun end(text: String, e: End) = e.also { Live.log("Vidéos : $text"); tell(UploadState(message = text)) }
         try {
             while (true) {
                 if (stop()) return end("envoi interrompu, reprise plus tard", End.RETRY)
                 val list = pending(app); val c = app.store.config.value.cloud
-                val clip = list.firstOrNull() ?: return if (count == 0) End.DONE.also { tell(UploadState(message = Live.uploads.value.message)) } else end(if (count == 1) "1 vidéo envoyée" else "$count vidéos envoyées", End.DONE)
-                val size = clip.bytes.coerceAtLeast(1); var shown = -1
-                tell(UploadState(true, clip.file.name, 0, list.size))
-                remote(app, c, stop).send(clip.file, clip.file.name) { done -> val p = (done * 100 / size).toInt(); if (p != shown) { shown = p; tell(UploadState(true, clip.file.name, p, list.size)) } }
-                count++
+                val clip = list.firstOrNull() ?: return if (count == 0) End.DONE.also { tell(UploadState(message = Live.uploads.value.message)) } else (if (count == 1) "1 vidéo envoyée" else "$count vidéos envoyées").let { Live.log("Vidéos : $it"); tell(UploadState(percent = 100, message = it)); End.DONE }
+                val size = clip.bytes; val all = (gone + list.sumOf { it.bytes }).coerceAtLeast(1); var shown = -1
+                // 100 % seulement quand le service a confirmé la dernière vidéo
+                fun step(done: Long) { val p = ((gone + done.coerceAtMost(size)) * 100 / all).toInt().coerceAtMost(99); if (p != shown) { shown = p; tell(UploadState(true, clip.file.name, p, count + 1, count + list.size)) } }
+                step(0)
+                remote(app, c, stop).send(clip.file, clip.file.name) { done -> step(done) }
+                count++; gone += size
                 app.clips.current(clip.file)?.let { f -> if (c.delete && !f.name.endsWith("_gardee.mp4")) app.clips.delete(f) else app.clips.sent(f) }
             }
         } catch (e: Refused) { return end(e.message.orEmpty(), End.REFUSED) }
@@ -98,14 +104,19 @@ class UploadJob : JobService() {
 
     override fun onStartJob(p: JobParameters): Boolean {
         val app = application as App; val now = p.jobId == NOW
-        fun note(s: UploadState) { if (now && Build.VERSION.SDK_INT >= 34) setNotification(p, 8, notification(this, "Envoi des vidéos", if (s.busy) "${s.percent} %, encore ${s.left}" else "Préparation…"), JOB_END_NOTIFICATION_POLICY_REMOVE) }
+        val shade = getSystemService(NotificationManager::class.java)
+        fun note(s: UploadState) {
+            val n = notification(this, "Envoi des vidéos", if (s.busy) "${s.percent} %, vidéo ${s.rank} sur ${s.total}" else "Préparation…") { setProgress(100, s.percent, !s.busy).setOngoing(true) }
+            if (now && Build.VERSION.SDK_INT >= 34) setNotification(p, 8, n, JOB_END_NOTIFICATION_POLICY_REMOVE) else if (s.busy) shade.notify(8, n)
+        }
         note(UploadState())
         // Pendant un trajet, la caméra et la batterie passent d'abord
         if (Live.cam.value.filming && !now) return false
         CoroutineScope(Dispatchers.IO).launch {
             var shown = 0L
             val end = Uploads.run(app, { stopped }) { s -> if (System.currentTimeMillis() - shown > 1_000) { shown = System.currentTimeMillis(); note(s) } }
-            if (end == Uploads.End.REFUSED) getSystemService(NotificationManager::class.java).notify(9, notification(this@UploadJob, "Vidéos non envoyées", Live.uploads.value.message))
+            shade.cancel(8)
+            if (end == Uploads.End.REFUSED) shade.notify(9, notification(this@UploadJob, "Vidéos non envoyées", Live.uploads.value.message))
             if (!stopped) jobFinished(p, end == Uploads.End.RETRY)
         }
         return true
@@ -117,8 +128,8 @@ class UploadJob : JobService() {
         private const val AUTO = 20
         private const val NOW = 21
 
-        private fun notification(c: Context, title: String, text: String) = NotificationCompat.Builder(c, ObdService.channel(c)).setSmallIcon(R.drawable.ic_notif).setContentTitle(title).setContentText(text)
-            .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        private fun notification(c: Context, title: String, text: String, more: NotificationCompat.Builder.() -> Unit = {}) = NotificationCompat.Builder(c, ObdService.channel(c)).setSmallIcon(R.drawable.ic_notif).setContentTitle(title).setContentText(text)
+            .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).apply(more).build()
 
         private fun info(c: Context, id: Int, mobile: Boolean) = JobInfo.Builder(id, ComponentName(c, UploadJob::class.java)).apply {
             if (Build.VERSION.SDK_INT >= 28) setRequiredNetwork(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

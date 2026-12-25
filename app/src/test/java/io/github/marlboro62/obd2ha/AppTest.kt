@@ -646,12 +646,16 @@ class AppTest {
             got += head.lines().first(); c.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); c.shutdownOutput(); while (s.read() >= 0) Unit
         }
         app.store.update { it.copy(cloud = Cloud(CloudKind.WEBDAV, "http://127.0.0.1:$port/video", "moi", "secret", keptOnly = true)) }
+        val steps = CopyOnWriteArrayList<io.github.marlboro62.obd2ha.service.UploadState>()
         val a = app.clips.finish(app.clips.begin("Laguna", 1_766_000_000_000).apply { writeBytes(ByteArray(3_000_000)) }, false)!!
         app.clips.finish(app.clips.begin("Laguna", 1_766_000_200_000).apply { writeBytes(ByteArray(2_000_000)) }, true)
-        fun send(): io.github.marlboro62.obd2ha.service.Uploads.End { var r: io.github.marlboro62.obd2ha.service.Uploads.End? = null; thread { r = io.github.marlboro62.obd2ha.service.Uploads.run(app, { false }) }.join(); return r!! }
+        fun send(): io.github.marlboro62.obd2ha.service.Uploads.End { var r: io.github.marlboro62.obd2ha.service.Uploads.End? = null; thread { r = io.github.marlboro62.obd2ha.service.Uploads.run(app, { false }) { steps += it } }.join(); return r!! }
         // Une connexion locale coupée par Windows se rattrape à l'essai suivant, comme en vrai
         waitFor("envoi", 150_000) { send() == io.github.marlboro62.obd2ha.service.Uploads.End.DONE }
         assertEquals(listOf(false, true), app.clips.list().map { it.sent }); assertTrue(app.clips.list().last().kept); assertTrue(got.none { a.name in it } && got.any { "_gardee.mp4" in it && it.startsWith("PUT /video/OBD2HA/") })
+        // De 0 à 100 %, sans reculer, et 100 % seulement à la fin
+        assertEquals(1, io.github.marlboro62.obd2ha.service.Uploads.skipped(app))
+        steps.drop(steps.indexOfLast { it.busy && it.percent == 0 }).let { s -> assertEquals(0, s.first().percent); assertEquals(s.map { it.percent }.sorted(), s.map { it.percent }); assertTrue(s.dropLast(1).all { it.busy && it.percent < 100 && it.total == 1 }); assertEquals(100, s.last().percent); assertEquals("1 vidéo envoyée", s.last().message) }
         app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = false, delete = true)) }
         io.github.marlboro62.obd2ha.service.UploadJob.plan(app)
         val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
@@ -660,10 +664,16 @@ class AppTest {
 
         ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Dashcam").performScrollTo().performClick()
         ui.onNodeWithText("2 vidéos, 5 Mo").performScrollTo(); shot("46_videos")
+        Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState(true, a.name, 42, 1, 2)
+        ui.onNodeWithText("Envoi de la vidéo 1 sur 2").performScrollTo(); ui.onNodeWithText("42 %").assertIsDisplayed(); shot("51_progression")
+        ui.onNodeWithText("Direct").performClick(); ui.onNodeWithText("42 %").performScrollTo().assertIsDisplayed(); shot("52_progression_direct"); ui.onNodeWithText("Réglages").performClick()
         ui.onNodeWithText("Ne plus protéger").performScrollTo().performClick(); waitFor("protection levée") { app.clips.list().none { it.kept } }
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
         ui.onNodeWithText("Filmer la route").performScrollTo().performClick(); ui.waitForIdle(); shot("47_dashcam")
         ui.onNodeWithText("Retour").performClick(); ui.onNodeWithText("Envoi des vidéos").performScrollTo().performClick(); shot("48_envoi")
+        app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = true)) }; app.draft.discard(); Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState(percent = 100, message = "2 vidéos envoyées"); ui.waitForIdle()
+        waitFor("raison affichée") { ui.waitForIdle(); ui.onAllNodesWithText("non protégée", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("100 %").performScrollTo().assertIsDisplayed(); shot("53_envoi_fini"); Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState()
         ui.onNodeWithText("Google Drive").performClick(); ui.waitForIdle(); shot("49_drive"); ui.onNodeWithText("Amazon S3 et compatibles").performClick(); ui.waitForIdle(); shot("50_s3")
         app.draft.discard()
     }

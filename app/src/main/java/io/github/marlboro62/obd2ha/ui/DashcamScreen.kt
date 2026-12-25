@@ -131,6 +131,23 @@ fun DashcamPage(store: ConfigStore, config: Config, running: Boolean, cloud: () 
     Hint("Fixe le téléphone sans gêner la vue et branche-le : filmer chauffe et vide la batterie. L'enregistrement se met en pause s'il est trop chaud. Il s'arrête deux minutes après le moteur. Ne publie pas d'images où l'on reconnaît des visages ou des plaques.")
 }
 
+/** Avancement de l'envoi, de 0 à 100 %. [card] : dans Direct, il disparaît une fois lu. */
+@Composable
+fun UploadBar(card: Boolean = false) {
+    val s by Live.uploads.collectAsStateWithLifecycle()
+    var old by remember(s) { mutableStateOf(false) }
+    LaunchedEffect(s) { if (card && !s.busy) { delay(30_000); old = true } }
+    if (!s.busy && (s.message.isEmpty() || old)) return
+    @Composable fun body() = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row {
+            Text(if (s.busy) "Envoi de la vidéo ${s.rank} sur ${s.total}" else s.message.replaceFirstChar(Char::uppercase), Modifier.weight(1f))
+            if (s.busy || s.percent == 100) Text("${s.percent} %", fontWeight = FontWeight.SemiBold)
+        }
+        if (s.busy || s.percent == 100) LinearProgressIndicator({ s.percent / 100f }, Modifier.fillMaxWidth().height(8.dp))
+    }
+    if (card) Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) { Box(Modifier.padding(16.dp)) { body() } } else body()
+}
+
 /** Aperçu pour orienter le téléphone ; rien n'est enregistré. */
 @Composable
 private fun Framing(front: Boolean) {
@@ -163,18 +180,20 @@ private fun Videos(erased: Boolean) {
     var clips by remember { mutableStateOf<List<Clip>>(emptyList()) }
     var limit by rememberSaveable { mutableIntStateOf(20) }
     val cam by Live.cam.collectAsStateWithLifecycle()
+    val upload by Live.uploads.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<Clip?>(null) }
     suspend fun refresh() { clips = withContext(Dispatchers.IO) { app.clips.list().reversed() } }
     LaunchedEffect(Unit) { while (true) { refresh(); delay(3_000) } }
     fun change(action: () -> Unit) { scope.launch { withContext(Dispatchers.IO) { action() }; refresh() } }
     deleting?.let { c -> Confirm("Supprimer cette vidéo ?", "Elle disparaît du téléphone." + if (c.sent) " La copie déjà envoyée reste." else "", "Supprimer", { deleting = null }) { change { app.clips.delete(c.file) } } }
     Hint(if (clips.isEmpty()) (if (erased) "Aucune vidéo sur le téléphone : celles qui sont envoyées y sont effacées, tu l'as choisi dans Envoi des vidéos." else "Aucune vidéo pour l'instant.") else "${clips.size} vidéo${if (clips.size > 1) "s" else ""}, ${size(clips.sumOf { it.bytes })}")
+    UploadBar()
     if (cam.filming) Hint("Enregistrement en cours : la vidéo apparaîtra ici une fois terminée, au bout de 3 minutes ou à l'arrêt.")
     for (c in clips.take(limit)) Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             val (day, time, car) = c.file.name.removeSuffix(".mp4").removeSuffix("_gardee").split('_', limit = 3).let { Triple(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }) }
             Text(day.split('-').reversed().joinToString("/") + " à " + time.chunked(2).take(2).joinToString(" h ") + " · " + car.replace('-', ' '), fontWeight = FontWeight.SemiBold)
-            Hint(listOfNotNull(size(c.bytes), "protégée".takeIf { c.kept }, "envoyée".takeIf { c.sent }).joinToString(" · "))
+            Hint(listOfNotNull(size(c.bytes), "protégée".takeIf { c.kept }, "envoyée".takeIf { c.sent }, "envoi en cours".takeIf { upload.busy && upload.name == c.file.name }).joinToString(" · "))
             FlowRow {
                 TextButton({ context.video(c, false) }) { Text("Lire") }
                 TextButton({ context.video(c, true) }) { Text("Partager") }
@@ -236,13 +255,15 @@ fun CloudPage(store: ConfigStore, config: Config) {
     }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Essayer la connexion") }
     if (message.isNotEmpty()) Text(message)
     SwitchLine("Envoyer après chaque trajet", "Sinon, seulement avec le bouton du bas.", c.auto) { on -> set { it.copy(auto = on) } }
-    SwitchLine("Aussi avec les données mobiles", "Une heure de vidéo fait 2 à 5 Go. Sinon, l'envoi attend le Wi-Fi.", c.mobile) { on -> set { it.copy(mobile = on) } }
+    SwitchLine("Aussi avec les données mobiles", "Une heure de vidéo fait environ ${"%.0f".format(Locale.FRANCE, saved.camLens.run { definition.gbPerHour(fps) })} Go avec ta résolution. Sinon, l'envoi attend le Wi-Fi.", c.mobile) { on -> set { it.copy(mobile = on) } }
     SwitchLine("Seulement les séquences protégées", "Chocs, freinages d'urgence et celles que tu protèges.", c.keptOnly) { on -> set { it.copy(keptOnly = on) } }
     SwitchLine("Effacer du téléphone après l'envoi", "Sauf les séquences protégées, qui restent jusqu'à ce que tu les supprimes.", c.delete) { on -> set { it.copy(delete = on) } }
     if (saved.cloud != c) Hint("Appuie sur Enregistrer pour appliquer.") else {
         val left by produceState(0, state) { value = withContext(Dispatchers.IO) { Uploads.pending(app).size } }
-        if (state.busy) { LinearProgressIndicator({ state.percent / 100f }, Modifier.fillMaxWidth()); Hint("Envoi en cours : ${state.percent} %, encore ${state.left}") }
-        else { Hint(if (left == 0) "Aucune vidéo à envoyer." else "$left à envoyer."); if (state.message.isNotEmpty()) Text(state.message.replaceFirstChar(Char::uppercase)) }
+        val skipped by produceState(0, state) { value = withContext(Dispatchers.IO) { Uploads.skipped(app) } }
+        if (!state.busy) Hint(if (left == 0) "Aucune vidéo à envoyer." else "$left à envoyer.")
+        if (skipped > 0) Text((if (skipped == 1) "1 vidéo non protégée reste" else "$skipped vidéos non protégées restent") + " sur le téléphone, à cause du réglage « Seulement les séquences protégées ».")
+        UploadBar()
         Button({ UploadJob.now(app) }, Modifier.fillMaxWidth(), enabled = !state.busy && left > 0) { Text("Envoyer maintenant") }
     }
 }
