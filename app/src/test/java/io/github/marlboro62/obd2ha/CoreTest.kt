@@ -361,6 +361,12 @@ class CoreTest {
             assertThrows(bad, IllegalArgumentException::class.java) { elm.read(bad) }
         }
     }
+
+    @Test fun correctionDUneSondeInutilisee() {
+        val p = StandardPids.ALL.single { it.key == "k15" }; fun v(b: Int) = p.formula!!.eval(intArrayOf(87, b))
+        assertNull(v(255)); assertEquals(98.4375, v(254)!!, 1e-9); assertEquals(0.0, v(128)!!, 1e-9); assertEquals(-3.90625, v(123)!!, 1e-9); assertEquals(-100.0, v(0)!!, 1e-9)
+        assertEquals(0.435, StandardPids.ALL.single { it.key == "kff1215" }.formula!!.eval(intArrayOf(87, 255))!!, 1e-9)
+    }
 }
 
 const val KEY = "cle-de-test-0123456789-0123456789-abcdef"

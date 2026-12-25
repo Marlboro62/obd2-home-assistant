@@ -1,6 +1,8 @@
 """« Connectée » (l'application envoie), « En déplacement » (la voiture roule), dashcam, micro et réglages des vidéos."""
 from __future__ import annotations
 
+import time
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -11,7 +13,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from . import Obd2haConfigEntry, Vehicle
-from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, SIGNAL_CAMERA, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
+from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, READING_SECONDS, SIGNAL_CAMERA, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
@@ -91,14 +93,24 @@ class Moving(_Timed):
     _attr_name = "En déplacement"
     _attr_device_class = BinarySensorDeviceClass.MOVING
 
+    def __init__(self, vehicle: Vehicle) -> None:
+        super().__init__(vehicle)
+        self._stopped_at: float | None = None
+
     def _active(self, values: dict[str, str]) -> bool:
-        for key in (KEY_GPS_SPEED, KEY_SPEED):
+        def speed(key: str) -> float | None:
             try:
-                if float(values[key]) >= MOVING_KMH:
-                    return True
+                return float(values[key])
             except (KeyError, ValueError):
-                continue
-        return False
+                return None
+
+        # La vitesse de la voiture l'emporte : le téléphone peut s'éloigner à pied
+        if (car := speed(KEY_SPEED)) is not None:
+            self._stopped_at = None if car >= MOVING_KMH else time.monotonic()
+            return car >= MOVING_KMH
+        if self._stopped_at is not None and time.monotonic() - self._stopped_at < READING_SECONDS:
+            return False
+        return (speed(KEY_GPS_SPEED) or 0) >= MOVING_KMH
 
 
 class Dashcam(_Timed):

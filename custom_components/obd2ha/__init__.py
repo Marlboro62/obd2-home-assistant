@@ -41,6 +41,8 @@ from .const import (
     KEY_GPS_SPEED,
     MAX_NAME,
     MAX_VEHICLES,
+    O2_TRIMS,
+    O2_UNUSED,
     POSITION_KEYS,
     READING_SECONDS,
     SIGNAL_CAMERA,
@@ -149,6 +151,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
     return True
 
 
+def unused_trim(key: str, value: str) -> bool:
+    """Fausse correction d'une sonde O2 qui ne sert pas à corriger le mélange."""
+    try:
+        return key in O2_TRIMS and float(value) == O2_UNUSED
+    except ValueError:
+        return False
+
+
 @callback
 def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]) -> str:
     """Traite un envoi et dit à l'application ce qui en a été fait."""
@@ -196,7 +206,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         codes = [code for code in data["codes"].split(",") if DTC.match(code)][:50]
         vehicle.faults = {"codes": codes, "voyant_moteur": {"1": True, "0": False}.get(data.get("lamp", ""))}
 
-    values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
+    values = {key: value for key, value in data.items() if VALID_KEY.match(key) and not unused_trim(key, value)}
     missing = elsewhere = False
     phone = data.get("phone", "")
     other = vehicle.reader is not None and vehicle.reader[0] != phone and time.monotonic() - vehicle.reader[1] < READING_SECONDS

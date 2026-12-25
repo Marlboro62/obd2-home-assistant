@@ -25,7 +25,8 @@ object StandardPids {
             val code = "%02X".format(0x14 + i)
             val lieu = "banc ${i / 4 + 1} capteur ${i % 4 + 1}"
             add(p(code, "Tension O2 $lieu", "A/200", "V", key = "kff12" + code.lowercase()))
-            add(p(code, "Correction carburant $lieu", "B*100/128-100", "%"))
+            // B = 255 : cette sonde ne sert pas à la correction. La division par zéro écarte alors la valeur
+            add(p(code, "Correction carburant $lieu", "(B*100/128-100)/MIN(1;255-B)", "%"))
         }
         add(p("1F", "Durée depuis le démarrage", "A*256+B", "s", true))
         add(p("21", "Distance avec voyant moteur allumé", "A*256+B", "km", true))

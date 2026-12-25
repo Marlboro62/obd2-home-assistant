@@ -10,10 +10,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import RestoreEntity, async_get as async_get_restore
 from homeassistant.util import slugify
 
-from . import Obd2haConfigEntry, Vehicle
+from . import Obd2haConfigEntry, Vehicle, unused_trim
 from .const import (
     DOMAIN,
     KEY_CODES,
@@ -70,6 +70,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
         for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
             if reg.domain == "sensor" and reg.unique_id.startswith(prefix):
                 key = reg.unique_id[len(prefix) - 1 :]
+                # Capteur créé par une fausse valeur : il reviendra si une vraie arrive
+                if (last := async_get_restore(hass).last_states.get(reg.entity_id)) and unused_trim(key, last.state.state):
+                    registry.async_remove(reg.entity_id)
+                    continue
                 unit = reg.unit_of_measurement or ""
                 vehicle.described[key] = (reg.original_name or key, unit)
                 vehicle.sensors.add(key)

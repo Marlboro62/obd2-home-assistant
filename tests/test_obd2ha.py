@@ -430,3 +430,40 @@ async def test_video_settings(hass, entry, post) -> None:
     assert state() == ("on", "on", "drive")
     await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", cam_on="0", backup="0", host="none")
     assert state() == ("off", "off", "none")
+
+
+async def test_walking_away(hass, entry, post) -> None:
+    """Voiture arrêtée, téléphone à pied : elle ne roule pas. Le GPS reprend la main cinq minutes plus tard."""
+    moving = "binary_sensor.obd2ha_mercedes_en_deplacement"
+    names = {"name.kd": "Vitesse du véhicule", "unit.kd": "km/h"}
+    await post(profileName="Mercedes", kd="0", kff1006="49.4", kff1005="2.2", kff1001="5.2", **names)
+    assert hass.states.get(moving).state == "off"
+    await post(profileName="Mercedes", kff1006="49.4", kff1005="2.2", kff1001="6")
+    assert hass.states.get(moving).state == "off"
+    with patch("custom_components.obd2ha.binary_sensor.READING_SECONDS", 0):
+        await post(profileName="Mercedes", kff1006="49.4", kff1005="2.2", kff1001="50")
+    assert hass.states.get(moving).state == "on"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
+    await hass.async_block_till_done()
+    assert hass.states.get(moving).state == "off"
+    # La voiture roule, puis la liaison se coupe : le GPS suffit
+    await post(profileName="Mercedes", kd="50", kff1001="0")
+    assert hass.states.get(moving).state == "on"
+
+
+async def test_unused_o2_trim(hass, entry, post) -> None:
+    """99,2 % d'une sonde qui ne corrige rien : ni reçu, ni gardé d'une ancienne version."""
+    names = {f"{k}.{p}": v for p in ("k14", "k15") for k, v in (("name", f"Correction {p}"), ("unit", "%"))}
+    await post(profileName="Mercedes", k14="-3.90625", k15="99.21875", **names)
+    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k14").state) == -3.90625
+    assert hass.states.get("sensor.obd2ha_mercedes_correction_k15") is None
+    with patch("custom_components.obd2ha.unused_trim", return_value=False):
+        await post(profileName="Mercedes", k15="99.21875")
+    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k15").state) == 99.21875
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.obd2ha_mercedes_correction_k15") is None
+    assert er.async_get(hass).async_get("sensor.obd2ha_mercedes_correction_k15") is None
+    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k14").state) == -3.90625
+    await post(profileName="Mercedes", k15="1.5", **names)
+    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k15").state) == 1.5

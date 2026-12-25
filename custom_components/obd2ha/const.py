@@ -45,6 +45,9 @@ BUILTIN: Final = {KEY_GPS_SPEED: ("Vitesse GPS", "km/h")}
 
 VALID_PHONE: Final = re.compile(r"^[0-9a-f-]{8,40}$")
 MAX_PHONES: Final = 50
+# Octet 255 des sondes O2 : « ne sert pas à la correction », envoyé comme 99,2 % jusqu'à l'application 0.2.24
+O2_TRIMS: Final = frozenset(f"k{n:x}" for n in range(0x14, 0x1C))
+O2_UNUSED: Final = 99.21875
 READING_SECONDS: Final = 300  # la position d'un autre téléphone est ignorée pendant qu'un premier lit la voiture
 
 VALID_KEY: Final = re.compile(r"^k[0-9a-z_]{1,60}$")
