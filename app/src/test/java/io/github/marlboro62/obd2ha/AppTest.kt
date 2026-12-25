@@ -872,6 +872,15 @@ class AppTest {
         assertEquals(listOf(true, true, true, false, false, false), listOf("OBDII", "\u0001BDII", "Vgate iCar", "Imprimante BT", "Casque 6", "Kit main libre").map { io.github.marlboro62.obd2ha.core.obdName(it) })
     }
 
+    /** Renault choisie : l'adaptateur qui manque à Mercedes n'est pas le sujet. */
+    @Test fun messageDeLaVoitureChoisie() {
+        app.store.update { it.copy(url = "https://ha.exemple.fr/api/webhook/essai1234#" + "k".repeat(40), gps = true, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.CLASSIC, "02:00:00:00:00:01"), Vehicle("m", "Mercedes"))) }
+        fun shown(car: String) = ui.onAllNodesWithText("$car n'a pas encore d'adaptateur", substring = true).fetchSemanticsNodes().size
+        ui.waitForIdle(); assertEquals(0, shown("Mercedes")); shot("61_voiture_choisie")
+        app.store.update { it.copy(selected = "m") }; ui.waitForIdle(); assertEquals(1, shown("Mercedes"))
+        app.store.update { it.copy(selected = "") }; ui.waitForIdle(); assertEquals(1, shown("Mercedes"))
+    }
+
     @Test fun adaptateurManquantSignale() {
         app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault"))) }
         ui.onNodeWithText("Régler Renault").performClick()

@@ -120,9 +120,11 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     if (!status.running && ready.size > 1) Text("Quelle voiture prends-tu ?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     if (!status.running) Garage(ready, config.selected) { id -> if (id != null) store.update { it.copy(selected = id) }; start() }
                     if (config.vehicles.count { it.named } > 1 && config.selected.isEmpty()) Hint("En automatique, la position part une fois la voiture reconnue. Choisis une voiture pour l'envoyer tout de suite.")
-                    if (incomplete != null && incomplete.named) {
-                        Hint("${incomplete.name} n'a pas encore d'adaptateur : seule sa position sera envoyée.")
-                        OutlinedButton({ open(incomplete.id) }) { Text("Choisir l'adaptateur") }
+                    // Une voiture choisie : le manque d'une autre ne la concerne pas
+                    val missing = if (config.selected.isEmpty()) incomplete else config.vehicles.find { it.id == config.selected && !it.ready }
+                    if (missing != null && missing.named) {
+                        Hint("${missing.name} n'a pas encore d'adaptateur : seule sa position sera envoyée.")
+                        OutlinedButton({ open(missing.id) }) { Text("Choisir l'adaptateur") }
                     }
                     if (!status.running && config.url.isBlank()) {
                         Hint("Home Assistant n'est pas encore relié : les mesures resteront sur le téléphone.")
