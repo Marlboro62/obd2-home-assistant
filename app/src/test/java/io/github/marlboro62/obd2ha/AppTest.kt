@@ -261,6 +261,11 @@ class AppTest {
         shot("25_pneus")
         app.store.update { it.copy(theme = "sombre") }; ui.onNodeWithText("Direct").performClick(); turn()
         shot("26_sombre")
+        for (l in listOf("nuit", "cadrans")) {
+            app.store.update { it.copy(look = l) }; turn(); shot("37_${l}_laguna")
+            ui.onNodeWithText("Pneus").performClick(); turn(); shot("38_${l}_pneus"); ui.onNodeWithText("Direct").performClick(); turn()
+            ui.onNodeWithText("Codes").performClick(); turn(); shot("39_${l}_codes"); ui.onNodeWithText("Direct").performClick(); turn()
+        }
         ui.mainClock.autoAdvance = true
     }
 
@@ -571,14 +576,16 @@ class AppTest {
         Thread.sleep(4000)
         val seen = mutableListOf(picture("33_couleurs"))
         ui.onNodeWithText("Réglages").performClick(); turn(); ui.onNodeWithText("Thème").performClick(); picture("34_choix")
-        for (l in listOf("Cadrans", "Sport", "Sobre")) {
+        for ((l, id) in listOf("Cockpit de nuit" to "nuit", "Cadrans à aiguilles" to "cadrans", "Sport" to "sport", "Sobre" to "sobre")) {
             if (seen.size > 1) { ui.onNodeWithText("Réglages").performClick(); turn() }
-            choose(l); assertEquals(l.lowercase(), app.store.config.value.look)
+            choose(l); assertEquals(id, app.store.config.value.look)
             ui.onNodeWithText("Enregistrer").assertDoesNotExist()
-            ui.onNodeWithText("Direct").performClick(); val now = picture("35_" + l.lowercase())
+            ui.onNodeWithText("Direct").performClick(); val now = picture("35_$id")
+            if (id == "cadrans") { ui.onNodeWithText("Démo").assertExists(); ui.onNode(hasContentDescription("Vitesse", substring = true) and hasClickAction()).performClick(); turn(); ui.onNodeWithText("Fermer").performClick(); turn() }
+            if (id != "sport") { repeat(2) { ui.onNode(hasScrollAction()).performTouchInput { swipeUp(durationMillis = 300) }; turn() }; picture("35_${id}_bas") }
             assertTrue("$l se voit dans Direct", seen.none { it.sameAs(now) }); seen += now
         }
-        for (l in listOf("Cadrans", "Sport")) { ui.onNodeWithText("Réglages").performClick(); turn(); choose("Orange"); choose("Sombre"); choose(l); ui.onNodeWithText("Direct").performClick(); picture("36_" + l.lowercase()) }
+        ui.onNodeWithText("Réglages").performClick(); turn(); choose("Orange"); choose("Sombre"); choose("Cockpit de nuit"); ui.onNodeWithText("Sombre").assertDoesNotExist(); choose("Sport"); ui.onNodeWithText("Direct").performClick(); picture("36_sport")
         // Les compteurs sont enregistrés pendant la lecture : le thème reste
         app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(profile = it.profile.copy(totalKm = 3.0)) }) }
         val kept = Json.read(Json.write(app.store.config.value)); assertEquals(Triple("sombre", 2, "sport"), Triple(kept.theme, kept.accent, kept.look))

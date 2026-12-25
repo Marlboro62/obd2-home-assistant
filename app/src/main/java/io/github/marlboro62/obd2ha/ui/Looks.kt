@@ -15,29 +15,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marlboro62.obd2ha.core.Kind
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** Habillage de l'écran Direct. */
-enum class Look(val id: String, val label: String, val hint: String) {
-    COLORS("couleurs", "Couleurs", "Une couleur par famille de mesures"),
-    DIALS("cadrans", "Cadrans", "Compteurs ronds à aiguille et jauges"),
+enum class Look(val id: String, val label: String, val hint: String, /** Couleurs propres, toujours sombres. */ val own: Boolean = false) {
+    COLORS("couleurs", "Clair et coloré", "Une couleur par famille de mesures"),
+    NIGHT("nuit", "Cockpit de nuit", "Grand compteur lumineux sur fond sombre", true),
+    DIALS("cadrans", "Cadrans à aiguilles", "Compteurs cerclés de métal, façon tableau de bord", true),
     SPORT("sport", "Sport", "Grands chiffres et barre de régime"),
     PLAIN("sobre", "Sobre", "Sans couleur de fond, facile à lire");
 
@@ -70,12 +63,8 @@ fun Hero(look: Look, accent: Int, speed: Gauge?, rpm: Gauge?) = when (look) {
             rpm?.let { Bar(it, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), alert()) }
         }
     }
-    Look.DIALS -> Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
-        val list = listOfNotNull(speed, rpm)
-        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-            for (g in list) Dial(g, if (list.size > 1) Modifier.weight(1f) else Modifier.widthIn(max = 260.dp).fillMaxWidth())
-        }
-    }
+    Look.NIGHT -> NightHero(speed, rpm)
+    Look.DIALS -> NeedleHero(speed, rpm)
     Look.SPORT -> Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             rpm?.let { Segments(it) }
@@ -121,99 +110,41 @@ private fun Segments(g: Gauge) {
     }
 }
 
-private const val START = 140f
-private const val SWEEP = 260f
-
-/** Compteur rond, gradué, avec aiguille. */
+/** Une mesure, pour les thèmes à tuiles. */
 @Composable
-private fun Dial(g: Gauge, modifier: Modifier) {
-    val ink = MaterialTheme.colorScheme.onSurface; val main = MaterialTheme.colorScheme.primary; val red = alert()
-    val ring = main.copy(alpha = 0.18f); val measurer = rememberTextMeasurer()
-    val rpm = g.shownUnit == "tr/min"
-    val step = if (rpm) 1000.0 else if (g.max > 150) 40.0 else 20.0
-    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.BottomCenter) {
-        Canvas(Modifier.fillMaxSize()) {
-            val pen = 8.dp.toPx(); val r = size.minDimension / 2 - pen / 2; val box = Size(2 * r, 2 * r); val corner = Offset(center.x - r, center.y - r)
-            fun at(share: Float, d: Float): Offset { val a = Math.toRadians((START + SWEEP * share).toDouble()); return Offset(center.x + d * cos(a).toFloat(), center.y + d * sin(a).toFloat()) }
-            drawArc(ring, START, SWEEP, false, corner, box, style = Stroke(pen, cap = StrokeCap.Round))
-            g.red?.let { val from = (it / g.max).toFloat().coerceIn(0f, 1f); drawArc(red, START + SWEEP * from, SWEEP * (1 - from), false, corner, box, style = Stroke(pen)) }
-            if (!g.old && g.share > 0) drawArc(if (g.hot) red else main, START, SWEEP * g.share, false, corner, box, style = Stroke(pen, cap = StrokeCap.Round))
-            val n = (g.max / step).roundToInt()
-            for (i in 0..n * 2) {
-                val share = (i * step / 2 / g.max).toFloat(); if (share > 1.001f) break
-                val big = i % 2 == 0
-                drawLine(ink.copy(alpha = if (big) 0.9f else 0.4f), at(share, r - pen), at(share, r - pen - (if (big) 9 else 5).dp.toPx()), (if (big) 2 else 1).dp.toPx())
-                if (big) {
-                    val t = measurer.measure(if (rpm) "${i / 2}" else "${(i * step / 2).roundToInt()}", TextStyle(color = ink.copy(alpha = 0.8f), fontSize = 11.sp))
-                    val c = at(share, r - pen - 19.dp.toPx()); drawText(t, topLeft = Offset(c.x - t.size.width / 2, c.y - t.size.height / 2))
-                }
-            }
-            if (g.value.isFinite()) drawLine(red.copy(alpha = if (g.old) 0.4f else 1f), at(g.share, -10.dp.toPx()), at(g.share, r - pen - 12.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
-            drawCircle(ink, 6.dp.toPx())
-        }
-        Column(Modifier.alpha(if (g.old) 0.6f else 1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(g.text, fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-            Text(g.shownUnit, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-/** Étendue d'une jauge, quand elle a un sens pour cette mesure. */
-fun span(name: String, unit: String): ClosedFloatingPointRange<Double>? {
-    val n = io.github.marlboro62.obd2ha.core.Board.plain(name)
-    val air = "air" in n || "ambiant" in n || "admission" in n || "exterieur" in n || "pneu" in n
-    return when {
-        unit == "%" && "correction" !in n -> 0.0..100.0
-        unit == "°C" && ("refroidissement" in n || "huile" in n || "eau" in n) -> 40.0..130.0
-        unit == "°C" && air -> -20.0..80.0
-        unit == "V" && ("batterie" in n || "adaptateur" in n || "alternateur" in n) -> 11.0..15.0
-        else -> null
-    }
-}
-
-/** Une mesure. [share] : place dans la jauge, de 0 à 1, ou null sans jauge. */
-@Composable
-fun ValueTile(look: Look, name: String, kind: Kind, value: Double, unit: String, old: Boolean, past: List<Double>, share: Float?, open: () -> Unit) {
-    val main = MaterialTheme.colorScheme.primary; val ink = MaterialTheme.colorScheme.onSurface
-    val (back, front) = if (look == Look.COLORS) kind.colors() else MaterialTheme.colorScheme.surfaceContainer to ink
-    val strong = when (look) { Look.COLORS -> front; Look.DIALS -> ink; else -> main }
-    val trace = if (look == Look.COLORS) front else main
+fun ValueTile(look: Look, name: String, kind: Kind, value: Double, unit: String, old: Boolean, past: List<Double>, scale: Scale?, open: () -> Unit) {
+    if (look == Look.NIGHT) return NightTile(name, kind, value, unit, old, past, scale, open)
+    if (look == Look.DIALS) return if (scale == null) SegmentLine(name, value, unit, old, past, null, open) else NeedleDial(short(name), value, display(value), unit, scale, old, false, Modifier.fillMaxWidth(), open = open)
+    val main = MaterialTheme.colorScheme.primary
+    val (back, front) = if (look == Look.COLORS) kind.colors() else MaterialTheme.colorScheme.surfaceContainer to MaterialTheme.colorScheme.onSurface
+    val strong = if (look == Look.COLORS) front else main
     Card(open, shape = if (look == Look.SPORT) RoundedCornerShape(8.dp) else CARD, colors = CardDefaults.cardColors(back, front)) {
         if (look == Look.SPORT) Box(Modifier.fillMaxWidth().height(4.dp).background(main))
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp).heightIn(min = 104.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val number = @Composable {
-                Row(Modifier.alpha(if (old) 0.55f else 1f), verticalAlignment = Alignment.Bottom) {
-                    Text(display(value), color = strong, style = if (look == Look.SPORT) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium, fontWeight = if (look == Look.SPORT) FontWeight.Black else FontWeight.Bold)
-                    if (unit.isNotEmpty()) Text(" $unit", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium)
-                }
+            Row(Modifier.alpha(if (old) 0.55f else 1f), verticalAlignment = Alignment.Bottom) {
+                Text(display(value), color = strong, style = if (look == Look.SPORT) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium, fontWeight = if (look == Look.SPORT) FontWeight.Black else FontWeight.Bold)
+                if (unit.isNotEmpty()) Text(" $unit", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            if (look == Look.DIALS && share != null) Box(Modifier.fillMaxWidth().height(74.dp), contentAlignment = Alignment.BottomCenter) {
-                val ring = main.copy(alpha = 0.18f)
-                Canvas(Modifier.fillMaxSize()) {
-                    val pen = 8.dp.toPx(); val r = minOf(size.width / 2, size.height) - pen / 2; val corner = Offset(center.x - r, size.height - r)
-                    drawArc(ring, 180f, 180f, false, corner, Size(2 * r, 2 * r), style = Stroke(pen))
-                    if (value.isFinite()) drawArc(if (old) main.copy(alpha = 0.5f) else main, 180f, 180f * share, false, corner, Size(2 * r, 2 * r), style = Stroke(pen))
-                }
-                number()
-            } else { number(); Spark(past, trace, Modifier.fillMaxWidth().height(26.dp)) }
+            Spark(past, strong, Modifier.fillMaxWidth().height(26.dp))
         }
     }
 }
 
 /** Choix du thème : chaque proposition est montrée telle qu'elle sera. */
 @Composable
-fun LookPicker(current: Look, accent: Int, choose: (Look) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-    for (l in Look.entries) {
+fun LookPicker(current: Look, theme: String, accent: Int, choose: (Look) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val edge = MaterialTheme.colorScheme.primary
+    for (l in Look.entries) LookScheme(theme, accent, l) {
         val on = l == current
         Card({ choose(l) }, Modifier.fillMaxWidth().semantics { role = Role.RadioButton; selected = on }, shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
-            border = androidx.compose.foundation.BorderStroke(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            border = androidx.compose.foundation.BorderStroke(if (on) 3.dp else 1.dp, if (on) edge else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))) {
+            Column(Modifier.fillMaxWidth().backdrop(l).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(l.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Hint(l.hint)
-                Hero(l, accent, Gauge("Vitesse", 72.0, "km/h", 220.0), Gauge("Régime", 2400.0, "tr/min", 7000.0))
+                Hero(l, accent, Gauge("Vitesse", 62.0, "km/h", 240.0), Gauge("Régime", 2450.0, "tr/min", 7000.0, red = 6000.0))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f)) { ValueTile(l, "Liquide", Kind.TEMP, 89.0, "°C", false, listOf(70.0, 78.0, 84.0, 88.0, 89.0), 0.54f) { choose(l) } }
-                    Box(Modifier.weight(1f)) { ValueTile(l, "Carburant", Kind.FUEL, 59.0, "%", false, listOf(62.0, 61.0, 60.0, 59.0), 0.59f) { choose(l) } }
+                    Box(Modifier.weight(1f)) { ValueTile(l, "Eau", Kind.TEMP, 84.0, "°C", false, listOf(70.0, 78.0, 84.0, 83.0, 84.0), Scale(40.0, 140.0, 110.0)) { choose(l) } }
+                    Box(Modifier.weight(1f)) { ValueTile(l, "Carburant", Kind.FUEL, 59.0, "%", false, listOf(62.0, 61.0, 60.0, 59.0), Scale(0.0, 100.0)) { choose(l) } }
                 }
             }
         }

@@ -22,7 +22,7 @@ data class Config(
     /** « auto », « clair » ou « sombre ». */
     val theme: String = "auto",
     val accent: Int = 0,
-    /** Habillage de Direct : couleurs, cadrans, sport ou sobre. */
+    /** Habillage de Direct : couleurs, nuit, cadrans, sport ou sobre. */
     val look: String = "couleurs",
     val autoStart: Boolean = true,
     val units: Units = Units(),

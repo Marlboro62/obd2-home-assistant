@@ -95,6 +95,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     pids.find { Readings.id(it) == opened }?.let { p -> Detail(p, board, config, car, tick, { opened = null }) { ids -> store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == car?.id) it.copy(pinned = ids) else it }) } } }
 
+    val look = Look.of(config.look)
     LazyVerticalGrid(
         GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -142,11 +143,33 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                 }
             }
         }
-        items(board.top, key = { Readings.id(it) }) { p -> Tile(p, board, config, tick) { opened = Readings.id(p) } }
-        if (board.wheels.isNotEmpty()) item(key = "pneus") { TyreTile(board, config, tick) { goTo(3) } }
-        for ((kind, list) in board.groups) {
+        fun scaled(p: Pid) = Scale.of(p.name, p.unit) != null
+        val tyre = board.wheels.isNotEmpty()
+        // Mesures montrées dans une rangée à part ou en cadran, pour ne pas les répéter plus bas
+        val apart = when (look) {
+            Look.NIGHT -> board.top.filter { scaled(it) && Kind.of(it) != Kind.FUEL }.take(3)
+            Look.DIALS -> board.top.filter(::scaled).let { d ->
+                // Avec la vitesse, les cadrans vont par deux
+                val odd = (d.size + if (board.rpm != null && board.speed != null) 1 else 0) % 2 == 1
+                if (odd) d + listOfNotNull(board.groups.values.flatten().firstOrNull(::scaled)) else d
+            }
+            else -> emptyList()
+        }
+        val top = board.top - apart.toSet()
+        if (look == Look.NIGHT && apart.isNotEmpty()) item(key = "jauges", span = { GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (p in apart) Tile(p, board, config, tick, Shape.MINI, Modifier.weight(1f)) { opened = Readings.id(p) } }
+        }
+        if (look == Look.DIALS) {
+            if (board.rpm != null) board.speed?.let { p -> item(key = "vitesse") { Tile(p, board, config, tick) { opened = Readings.id(p) } } }
+            items(apart, key = { Readings.id(it) }) { p -> Tile(p, board, config, tick) { opened = Readings.id(p) } }
+        }
+        val full = look == Look.DIALS
+        items(top, key = { Readings.id(it) }, span = { p -> GridItemSpan(if (full || look == Look.NIGHT && !tyre && p === top.last() && top.size % 2 == 1) maxLineSpan else 1) }) { p -> Tile(p, board, config, tick) { opened = Readings.id(p) } }
+        if (tyre) item(key = "pneus", span = { GridItemSpan(if (full || look == Look.NIGHT && top.size % 2 == 0) maxLineSpan else 1) }) { TyreTile(board, config, tick) { goTo(3) } }
+        for ((kind, all) in board.groups) {
+            val list = all - apart.toSet(); if (list.isEmpty()) continue
             item(key = kind.name, span = { GridItemSpan(maxLineSpan) }) { Section(kind.label) }
-            items(list, key = { Readings.id(it) }) { p -> Tile(p, board, config, tick) { opened = Readings.id(p) } }
+            items(list, key = { Readings.id(it) }, span = { GridItemSpan(if (full) maxLineSpan else 1) }) { p -> Tile(p, board, config, tick, if (full) Shape.LINE else Shape.TILE) { opened = Readings.id(p) } }
         }
     }
 }
@@ -160,7 +183,7 @@ private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) {
         return Gauge(label, v, u, config.units.convert(max, p.unit).first, r == null || tick - r.at > 30_000, red)
     }
     val limit = car?.profile?.maxRpm
-    Hero(Look.of(config.look), config.accent, board.speed?.let { gauge(it, "Vitesse", 220.0, null) }, board.rpm?.let { gauge(it, "Régime", limit ?: 7000.0, limit?.times(0.9)) })
+    Hero(Look.of(config.look), config.accent, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", limit?.let { m -> kotlin.math.ceil(m / 1000) * 1000 } ?: 7000.0, limit?.times(0.9)) })
 }
 
 @Composable
@@ -169,16 +192,27 @@ private fun Trip(pids: List<Pid>, config: Config, tick: Long, stop: () -> Unit) 
         val p = pids.find { it.key == TripComputer.TRIP_KM.key }
         val (v, u) = config.units.convert(tick.let { p?.let { Live.readings.get(it) }?.value ?: 0.0 }, "km")
         Column(Modifier.weight(1f)) { Hint("Trajet en cours"); if (p != null) Text("${display(v)} $u", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        Button(stop, Modifier.heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)) { Text("Arrêter") }
+        Button(stop, Modifier.heightIn(min = 52.dp), colors = when (LocalLook.current) {
+            Look.NIGHT -> ButtonDefaults.buttonColors(Color(0xFFD92F3E), Color.White)
+            Look.DIALS -> ButtonDefaults.buttonColors()
+            else -> ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)
+        }) { Text("Arrêter") }
     }
 }
 
+private enum class Shape { TILE, MINI, LINE }
+
 @Composable
-private fun Tile(p: Pid, board: Board, config: Config, tick: Long, open: () -> Unit) {
+private fun Tile(p: Pid, board: Board, config: Config, tick: Long, shape: Shape = Shape.TILE, modifier: Modifier = Modifier, open: () -> Unit) {
     val r = tick.let { Live.readings.get(p) }
     val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    val share = span(p.name, p.unit)?.let { s -> (((r?.value ?: s.start) - s.start) / (s.endInclusive - s.start)).toFloat().coerceIn(0f, 1f) }
-    ValueTile(Look.of(config.look), board.name(p), Kind.of(p), value, unit, r == null || tick - r.at > 30_000, Live.readings.history(p), share, open)
+    val old = r == null || tick - r.at > 30_000; val past = Live.readings.history(p); val name = board.name(p)
+    val scale = (if (p === board.speed) Scale(0.0, 240.0) else Scale.of(p.name, p.unit))?.convert(config.units, p.unit)
+    when {
+        shape == Shape.MINI && scale != null -> NightMini(name, Kind.of(p), value, unit, old, scale, modifier, open)
+        shape == Shape.LINE -> SegmentLine(name, value, unit, old, past, scale, open)
+        else -> ValueTile(Look.of(config.look), if (p === board.speed) "Vitesse" else name, Kind.of(p), value, unit, old, past, scale, open)
+    }
 }
 
 @Composable

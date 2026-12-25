@@ -69,6 +69,15 @@ class CoreTest {
         assertFalse(w.step(60.0, null, 16_000)); assertFalse("route inconnue", w.over)
     }
 
+    @Test fun graduations() {
+        fun s(a: Double, b: Double, parts: Int = 6) = io.github.marlboro62.obd2ha.ui.step(b - a, parts)
+        assertEquals(1.0, s(0.0, 7.0, 8), 1e-9); assertEquals(40.0, s(0.0, 240.0), 1e-9); assertEquals(20.0, s(40.0, 140.0), 1e-9); assertEquals(2.0, s(8.0, 16.0), 1e-9)
+        val eau = io.github.marlboro62.obd2ha.ui.Scale.of("Laguna Temp liquide refroidissement", "°C")!!
+        assertEquals(0.5f, eau.share(90.0), 1e-6f); assertEquals(0f, eau.share(Double.NaN), 0f); assertEquals(1f, eau.share(900.0), 0f)
+        val f = eau.convert(Units(fahrenheit = true), "°C"); assertEquals(104.0, f.min, 1e-9); assertEquals(230.0, f.red!!, 1e-9); assertTrue(s(f.min, f.max) in 20.0..50.0)
+        assertNull(io.github.marlboro62.obd2ha.ui.Scale.of("Correction carburant court terme", "%"))
+    }
+
     @Test fun baremeDesExces() {
         fun p(speed: Int, limit: Int) = Speeding(speed, limit, true).penalty
         assertEquals("Amende de 135 €", p(54, 50)); assertEquals("Amende de 68 €", p(84, 80))

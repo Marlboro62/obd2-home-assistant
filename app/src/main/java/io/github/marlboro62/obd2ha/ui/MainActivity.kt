@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,7 +32,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Le thème choisi se voit avant d'être enregistré
             val config by app.draft.config.collectAsStateWithLifecycle()
-            AppTheme(config.theme, config.accent) { Root(app) }
+            AppTheme(config.theme, config.accent, Look.of(config.look)) { Root(app) }
         }
     }
 }
@@ -87,9 +88,12 @@ private fun Root(app: App) {
         autoDone = true
     }
 
+    val look = LocalLook.current
     Scaffold(
+        Modifier.backdrop(look), containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                 title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: "OBD2HA" else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab], maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
@@ -110,7 +114,7 @@ private fun Root(app: App) {
                     Button({ app.draft.commit() }) { Text("Enregistrer") }
                 }
             }
-            NavigationBar {
+            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); else -> NavigationBarDefaults.containerColor }) {
                 tabs.forEach { i ->
                     NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(TABS[i], maxLines = 1) })
                 }

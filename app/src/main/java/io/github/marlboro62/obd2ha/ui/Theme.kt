@@ -1,14 +1,21 @@
 package io.github.marlboro62.obd2ha.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import io.github.marlboro62.obd2ha.core.Kind
 import io.github.marlboro62.obd2ha.service.Light
@@ -34,9 +41,50 @@ val ACCENTS = listOf(
     Triple("Turquoise", Color(0xFF00696B), Color(0xFF4FD1C5)),
 )
 
+private val Night = darkColorScheme(
+    primary = Color(0xFF3CE7C8), onPrimary = Color(0xFF04231D), primaryContainer = Color(0xFF134A48), onPrimaryContainer = Color(0xFFC9FFF4),
+    secondaryContainer = Color(0xFF16404B), onSecondaryContainer = Color(0xFFBDF5FF), background = Color(0xFF080D14), surface = Color(0xFF080D14),
+    onSurface = Color(0xFFEEF4FA), onSurfaceVariant = Color(0xFF9FB3C6), surfaceContainer = Color(0xFF16212D), surfaceContainerHighest = Color(0xFF16212D), surfaceContainerHigh = Color(0xFF14202C),
+)
+private val Metal = darkColorScheme(
+    primary = Color(0xFFFF9D2E), onPrimary = Color(0xFF2B1600), primaryContainer = Color(0xFF5A3300), onPrimaryContainer = Color(0xFFFFE0BC),
+    secondaryContainer = Color(0xFF45300F), onSecondaryContainer = Color(0xFFFFDDB3), background = Color(0xFF191B1E), surface = Color(0xFF191B1E),
+    onSurface = Color(0xFFF3F0EA), onSurfaceVariant = Color(0xFFB3AEA5), surfaceContainer = Color(0xFF0E0F11), surfaceContainerHighest = Color(0xFF0E0F11), surfaceContainerHigh = Color(0xFF141518),
+)
+
+val LocalLook = staticCompositionLocalOf { Look.COLORS }
+
 @Composable
-fun AppTheme(theme: String, accent: Int, content: @Composable () -> Unit) {
-    val dark = when (theme) { "clair" -> false; "sombre" -> true; else -> isSystemInDarkTheme() }
+private fun isDark(theme: String, look: Look) = look.own || when (theme) { "clair" -> false; "sombre" -> true; else -> isSystemInDarkTheme() }
+
+/** Fond de l'écran : halo bleu ou plaque rayée pour les thèmes qui en ont un. */
+@Composable
+fun Modifier.backdrop(look: Look): Modifier {
+    val plain = MaterialTheme.colorScheme.background
+    return drawBehind {
+        when (look) {
+            Look.NIGHT -> drawRect(Brush.radialGradient(0f to Color(0xFF14304A), 1f to Color(0xFF080D14), center = Offset(size.width / 2, size.height * 0.26f), radius = maxOf(size.width * 0.7f, size.height * 0.46f)))
+            Look.DIALS -> { val d = 7.dp.toPx(); drawRect(Brush.linearGradient(0f to Color(0xFF1F2226), 0.5f to Color(0xFF1F2226), 0.5f to Color(0xFF17191C), 1f to Color(0xFF17191C), start = Offset.Zero, end = Offset(d, d), tileMode = TileMode.Repeated)) }
+            else -> drawRect(plain)
+        }
+    }
+}
+
+@Composable
+fun AppTheme(theme: String, accent: Int, look: Look, content: @Composable () -> Unit) {
+    val dark = isDark(theme, look)
+    // Le thème choisi peut différer de celui du téléphone : les icônes système doivent suivre
+    val window = LocalActivity.current?.window
+    LaunchedEffect(dark) {
+        window?.let { w -> WindowCompat.getInsetsController(w, w.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+    }
+    LookScheme(theme, accent, look, content)
+}
+
+/** Couleurs d'un thème, pour toute l'appli ou pour un seul aperçu. */
+@Composable
+fun LookScheme(theme: String, accent: Int, look: Look, content: @Composable () -> Unit) {
+    val dark = isDark(theme, look)
     val base = if (dark) Dark else Bright
     val (_, light, night) = ACCENTS.getOrElse(accent) { ACCENTS[0] }
     val main = if (dark) night else light
@@ -45,12 +93,8 @@ fun AppTheme(theme: String, accent: Int, content: @Composable () -> Unit) {
         primary = main, onPrimary = if (dark) Color(0xFF1B1B1B) else Color.White,
         primaryContainer = soft, onPrimaryContainer = base.onSurface, secondaryContainer = soft, onSecondaryContainer = base.onSurface,
     )
-    // Le thème choisi peut différer de celui du téléphone : les icônes système doivent suivre
-    val window = LocalActivity.current?.window
-    LaunchedEffect(dark) {
-        window?.let { w -> WindowCompat.getInsetsController(w, w.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
-    }
-    CompositionLocalProvider(LocalDark provides dark) { MaterialTheme(colorScheme = scheme, content = content) }
+    val colors = when (look) { Look.NIGHT -> Night; Look.DIALS -> Metal; else -> scheme }
+    CompositionLocalProvider(LocalDark provides dark, LocalLook provides look) { MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content) } }
 }
 
 /** Fond et texte d'une famille de mesures. */

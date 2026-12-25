@@ -44,7 +44,7 @@ import java.util.UUID
 
 enum class Page(val title: String, val hint: String) {
     GENERAL("Général", "Écran allumé, démarrage automatique"),
-    THEME("Thème", "Cadrans, sport, sobre, clair, sombre, couleur"),
+    THEME("Thème", "Cockpit de nuit, cadrans, sport, clair, sombre, couleur"),
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence, trajets"),
@@ -80,12 +80,16 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
                     val saved = (LocalContext.current.applicationContext as App).store
                     Hint("Le choix s'applique et reste enregistré tout de suite.")
-                    Section("Aspect")
-                    Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> saved.update { it.copy(theme = v) } }
-                    Section("Couleur")
-                    Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
+                    val look = Look.of(config.look)
+                    if (look.own) Hint("« ${look.label} » a son propre fond sombre et ses propres couleurs. Choisis un autre tableau de bord pour régler le clair, le sombre et la couleur.")
+                    else {
+                        Section("Aspect")
+                        Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> saved.update { it.copy(theme = v) } }
+                        Section("Couleur")
+                        Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
+                    }
                     Section("Tableau de bord")
-                    LookPicker(Look.of(config.look), config.accent) { l -> saved.update { it.copy(look = l.id) } }
+                    LookPicker(look, config.theme, config.accent) { l -> saved.update { it.copy(look = l.id) } }
                 }
                 Page.UNITS -> {
                     val u = config.units

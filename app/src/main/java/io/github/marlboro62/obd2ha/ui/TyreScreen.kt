@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +43,7 @@ fun TyreScreen(wheels: List<Wheel>, units: Units, running: Boolean) {
             }
         }
         val low = wheels.mapNotNull { w -> Board.low(w, bars)?.let { w to it } }
-        for ((w, gap) in low) ColorCard(Kind.TEMP.colors()) {
+        for ((w, gap) in low) ColorCard(if (LocalLook.current == Look.NIGHT) Color(0xFF2E2819) to Color(0xFFFFD27A) else Kind.TEMP.colors()) {
             val (v, u) = units.convert(gap, "bar")
             Text("${w.label} : à contrôler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("${display(v)} $u de moins que l'autre roue du même essieu")
@@ -53,6 +54,15 @@ fun TyreScreen(wheels: List<Wheel>, units: Units, running: Boolean) {
             missing > 0 -> ColorCard(Kind.AIR.colors()) { Text(if (missing == 1) "Une roue n'a pas encore répondu." else "$missing roues n'ont pas encore répondu.") }
             low.isEmpty() && bars.size == 4 -> ColorCard(Kind.FUEL.colors()) { Text("Pas d'écart anormal entre les roues d'un même essieu.") }
         }
+        // La roue à surveiller, sinon la première
+        val shown = low.maxByOrNull { it.second }?.first ?: wheels.firstOrNull { it.pressure != null }
+        val past = shown?.pressure?.let { Live.readings.history(it) }.orEmpty()
+        if (shown != null && past.size >= 2) Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("${shown.label}, dernières pressions")
+                Spark(past, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth().height(70.dp))
+            }
+        }
         Hint("Compare toujours avec la pression conseillée par le constructeur, pneus froids.")
     }
 }
@@ -61,7 +71,7 @@ fun TyreScreen(wheels: List<Wheel>, units: Units, running: Boolean) {
 private fun WheelText(w: Wheel?, units: Units, bars: Map<Wheel, Double>, tick: Long, side: Alignment.Horizontal) = Column(horizontalAlignment = side) {
     if (w != null) {
         val r = w.pressure?.let { Live.readings.get(it) }
-        val color = when { r == null || tick - r.at > 120_000 -> MaterialTheme.colorScheme.outline; Board.low(w, bars) != null -> Kind.TEMP.colors().second; else -> Kind.AIR.colors().second }
+        val color = when { r == null || tick - r.at > 120_000 -> MaterialTheme.colorScheme.outline; Board.low(w, bars) != null -> if (LocalLook.current == Look.NIGHT) Color(0xFFFFC14A) else Kind.TEMP.colors().second; LocalLook.current.own -> MaterialTheme.colorScheme.primary; else -> Kind.AIR.colors().second }
         Text(w.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val (v, u) = units.convert(r?.value ?: Double.NaN, w.pressure?.unit.orEmpty())
         Row(verticalAlignment = Alignment.Bottom) {
@@ -75,7 +85,10 @@ private fun WheelText(w: Wheel?, units: Units, bars: Map<Wheel, Double>, tick: L
 /** Voiture vue de dessus. */
 @Composable
 private fun Car(modifier: Modifier) {
-    val (body, line) = Kind.AIR.colors(); val tyre = MaterialTheme.colorScheme.onSurface
+    val (body, line) = when (LocalLook.current) {
+        Look.NIGHT -> Color(0xFF1D3850) to Color(0xFF5B86A8); Look.DIALS -> Color(0xFF2A2D32) to Color(0xFF9A9DA3); else -> Kind.AIR.colors()
+    }
+    val tyre = if (LocalLook.current.own) Color(0xFF020304) else MaterialTheme.colorScheme.onSurface
     Canvas(modifier) {
         val x = size.width / 150; val y = size.height / 300
         for ((l, t) in listOf(8 to 48, 128 to 48, 8 to 206, 128 to 206)) drawRoundRect(tyre, Offset(l * x, t * y), Size(14 * x, 46 * y), CornerRadius(5 * x))
