@@ -232,6 +232,7 @@ fun CloudPage(store: ConfigStore, config: Config) {
         }
         CloudKind.WEBDAV -> {
             Hint("Synology : installe le paquet WebDAV Server sur le NAS, puis indique son adresse et un dossier partagé, par exemple https://mon-nas.synology.me:5006/video. Crée de préférence un utilisateur limité à ce dossier.")
+            Hint("OpenMediaVault : installe le module openmediavault-webdav, puis indique l'adresse du NAS suivie de /webdav, par exemple https://mon-nas.fr/webdav. Dans ses options supplémentaires, ajoute « client_max_body_size 0; », sinon les vidéos sont trop lourdes.")
             field("Adresse", c.url) { v -> set { it.copy(url = v.trim()) } }
             field("Identifiant", c.user) { v -> set { it.copy(user = v) } }
             field("Mot de passe", c.secret, true) { v -> set { it.copy(secret = v) } }
@@ -259,11 +260,18 @@ fun CloudPage(store: ConfigStore, config: Config) {
     SwitchLine("Seulement les séquences protégées", "Chocs, freinages d'urgence et celles que tu protèges.", c.keptOnly) { on -> set { it.copy(keptOnly = on) } }
     SwitchLine("Effacer du téléphone après l'envoi", "Sauf les séquences protégées, qui restent jusqu'à ce que tu les supprimes.", c.delete) { on -> set { it.copy(delete = on) } }
     if (saved.cloud != c) Hint("Appuie sur Enregistrer pour appliquer.") else {
-        val left by produceState(0, state) { value = withContext(Dispatchers.IO) { Uploads.pending(app).size } }
-        val skipped by produceState(0, state) { value = withContext(Dispatchers.IO) { Uploads.skipped(app) } }
+        var again by remember { mutableIntStateOf(0) }; var asking by remember { mutableStateOf(false) }
+        val sent by produceState(0, state, again) { value = withContext(Dispatchers.IO) { app.clips.list().count { it.sent } } }
+        val left by produceState(0, state, again) { value = withContext(Dispatchers.IO) { Uploads.pending(app).size } }
+        val skipped by produceState(0, state, again) { value = withContext(Dispatchers.IO) { Uploads.skipped(app) } }
         if (!state.busy) Hint(if (left == 0) "Aucune vidéo à envoyer." else "$left à envoyer.")
         if (skipped > 0) Text((if (skipped == 1) "1 vidéo non protégée reste" else "$skipped vidéos non protégées restent") + " sur le téléphone, à cause du réglage « Seulement les séquences protégées ».")
         UploadBar()
         Button({ UploadJob.now(app) }, Modifier.fillMaxWidth(), enabled = !state.busy && left > 0) { Text("Envoyer maintenant") }
+        if (sent > 0) {
+            Hint(if (sent == 1) "1 vidéo du téléphone est marquée envoyée." else "$sent vidéos du téléphone sont marquées envoyées.")
+            TextButton({ asking = true }, enabled = !state.busy) { Text("Tout renvoyer") }
+        }
+        if (asking) Confirm("Tout renvoyer ?", "Utile après un changement de service. Les vidéos encore sur le téléphone seront de nouveau à envoyer ; celles déjà reçues peuvent se retrouver en double.", "Renvoyer", { asking = false }) { asking = false; scope.launch { withContext(Dispatchers.IO) { app.clips.forget() }; again++ } }
     }
 }

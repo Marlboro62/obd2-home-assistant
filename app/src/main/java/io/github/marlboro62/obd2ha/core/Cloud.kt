@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-enum class CloudKind(val label: String) { NONE("Aucun"), DRIVE("Google Drive"), WEBDAV("Synology, Nextcloud… (WebDAV)"), S3("Amazon S3 et compatibles") }
+enum class CloudKind(val label: String) { NONE("Aucun"), DRIVE("Google Drive"), WEBDAV("Synology, OpenMediaVault… (WebDAV)"), S3("Amazon S3 et compatibles") }
 
 /** Où partent les vidéos, choisi par l'utilisateur. */
 data class Cloud(
@@ -85,7 +85,8 @@ abstract class Remote(private val stop: () -> Boolean) {
     abstract fun check()
     abstract fun send(file: File, name: String, progress: (Long) -> Unit = {})
 
-    protected val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    // Une redirection suivie transforme l'envoi en simple lecture : la page d'accueil d'un NAS passerait pour une réussite
+    protected val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).connectTimeout(15, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 
     protected fun body(file: File, progress: (Long) -> Unit) = object : RequestBody() {
         override fun contentType() = "video/mp4".toMediaType()
@@ -111,14 +112,16 @@ abstract class Remote(private val stop: () -> Boolean) {
         403 -> Refused("Accès refusé à ce dossier")
         404, 409 -> Refused("Dossier introuvable sur le serveur")
         405 -> Refused("Cette adresse n'accepte pas l'envoi de fichiers")
-        413, 507 -> Refused("Plus de place sur le serveur")
+        in 300..399 -> Refused("Cette adresse renvoie ailleurs et ne reçoit pas de fichiers : vérifie-la jusqu'au bout")
+        413 -> Refused("Vidéo trop lourde pour ce serveur : sa limite de taille est à augmenter")
+        507 -> Refused("Plus de place sur le serveur")
         else -> IOException("Le serveur a répondu $code")
     }
 
     protected companion object { const val PROBE = "obd2ha-essai.txt"; val EMPTY = ByteArray(0).toRequestBody(null) }
 }
 
-/** Synology (paquet WebDAV Server), Nextcloud et beaucoup d'autres. */
+/** Synology (paquet WebDAV Server), OpenMediaVault (module openmediavault-webdav), Nextcloud et beaucoup d'autres. */
 class WebDav(private val c: Cloud, stop: () -> Boolean = { false }) : Remote(stop) {
     private val base = c.url.trim().toHttpUrlOrNull() ?: throw Refused("Adresse incorrecte")
     private val auth = okhttp3.Credentials.basic(c.user, c.secret, Charsets.UTF_8)
@@ -135,13 +138,23 @@ class WebDav(private val c: Cloud, stop: () -> Boolean = { false }) : Remote(sto
     private fun put(name: String, body: RequestBody) {
         val u = at(*c.folders.toTypedArray(), name)
         run(request(u, "PUT", body)) { r -> if (!r.isSuccessful) fail(r.code) }
-        run(request(u, "HEAD")) { r ->
-            val size = r.header("Content-Length")?.toLongOrNull()
-            if (r.code == 200 && size != null && size != body.contentLength()) throw IOException("Fichier incomplet sur le serveur")
-        }
+        // Rien n'est tenu pour envoyé sans l'avoir retrouvé : la vidéo peut ensuite être effacée du téléphone
+        val size = size(u) ?: throw Refused("Le serveur ne confirme pas avoir gardé le fichier : vérifie l'adresse")
+        if (size != body.contentLength()) throw IOException("Fichier incomplet sur le serveur")
     }
 
-    override fun check() { folders(); put(PROBE, "OBD2HA".toByteArray().toRequestBody(null)); run(request(at(*c.folders.toTypedArray(), PROBE), "DELETE")) {} }
+    private fun size(u: HttpUrl): Long? =
+        // Compressée, la réponse n'aurait pas de taille
+        run(Request.Builder().url(u).header("Authorization", auth).header("Accept-Encoding", "identity").head().build()) { r -> if (r.code == 200) r.header("Content-Length")?.toLongOrNull() else null }
+            ?: run(request(u, "PROPFIND").newBuilder().header("Depth", "0").build()) { r -> if (r.code == 207) Regex("getcontentlength[^>]*>\\s*(\\d+)").find(r.peekBody(100_000).string())?.groupValues?.get(1)?.toLongOrNull() else null }
+
+    override fun check() {
+        val u = at(*c.folders.toTypedArray(), PROBE)
+        folders(); put(PROBE, "OBD2HA".toByteArray().toRequestBody(null))
+        val back = run(request(u, "GET")) { r -> if (r.isSuccessful) r.peekBody(100).string() else "" }
+        run(request(u, "DELETE")) {}
+        if (back != "OBD2HA") throw Refused("Le serveur ne rend pas le fichier d'essai : vérifie l'adresse")
+    }
     override fun send(file: File, name: String, progress: (Long) -> Unit) { folders(); put(name, body(file, progress)) }
 }
 
@@ -158,6 +171,9 @@ class S3(private val c: Cloud, stop: () -> Boolean = { false }) : Remote(stop) {
             .header("Authorization", sign(method, u.encodedPath, h, "UNSIGNED-PAYLOAD", c.region.trim(), c.user.trim(), c.secret.trim())).build()
     }
 
+    /** Tous les services S3 donnent l'empreinte du fichier reçu : sans elle, ce n'en est pas un. */
+    private fun stored(r: Response) { answer(r); if (r.header("ETag") == null) throw Refused("Le serveur ne confirme pas avoir gardé le fichier : vérifie l'adresse") }
+
     private fun answer(r: Response) {
         if (r.isSuccessful) return
         val code = Regex("<Code>(\\w+)</Code>").find(r.peekBody(20_000).string())?.groupValues?.get(1).orEmpty()
@@ -171,8 +187,8 @@ class S3(private val c: Cloud, stop: () -> Boolean = { false }) : Remote(stop) {
         fail(r.code)
     }
 
-    override fun check() { run(request("PUT", PROBE, "OBD2HA".toByteArray().toRequestBody(null)), ::answer); run(request("DELETE", PROBE)) {} }
-    override fun send(file: File, name: String, progress: (Long) -> Unit) = run(request("PUT", name, body(file, progress)), ::answer)
+    override fun check() { run(request("PUT", PROBE, "OBD2HA".toByteArray().toRequestBody(null)), ::stored); run(request("DELETE", PROBE)) {} }
+    override fun send(file: File, name: String, progress: (Long) -> Unit) = run(request("PUT", name, body(file, progress)), ::stored)
 
     companion object {
         private fun escape(s: String) = s.toByteArray().joinToString("") { b -> val ch = (b.toInt() and 0xFF).toChar(); if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch in "-._~") "$ch" else "%%%02X".format(b.toInt() and 0xFF) }

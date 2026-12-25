@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.27, première version d'essai.
+> Version 0.2.28, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -128,7 +128,7 @@ Le plus simple est de copier les réglages : **Réglages > Sauvegarde** sur le p
 - **Son** : coupé d'office, avec un interrupteur dans **Direct**. Prévenez vos passagers.
 - **Dans Home Assistant** : chaque voiture indique si le téléphone filme en ce moment (**Dashcam**, avec la résolution ou la raison de l'arrêt dans l'attribut `detail`), si le son est enregistré (**Micro dashcam**), si l'enregistrement et la sauvegarde des vidéos sont activés dans l'application, et chez quel hébergeur. L'adresse et les identifiants de l'hébergeur ne sont jamais transmis.
 - **Fin du trajet** : la caméra s'arrête deux minutes après le moteur, ou avec **Arrêter**.
-- **Envoi** (**Réglages > Envoi des vidéos**) : Google Drive, un serveur WebDAV (Synology avec le paquet WebDAV Server, Nextcloud…) ou Amazon S3 et compatibles. Il part après le trajet, en Wi-Fi sauf réglage contraire. Une barre indique l'avancement de 0 à 100 % dans **Direct**, dans la liste des vidéos, sur la page d'envoi et dans la notification. Amazon Photos n'accepte pas l'envoi par une autre application ; pour les autres services, **Partager** envoie une vidéo à la main.
+- **Envoi** (**Réglages > Envoi des vidéos**) : Google Drive, un serveur WebDAV (Synology avec le paquet WebDAV Server, OpenMediaVault avec le module `openmediavault-webdav`, Nextcloud…) ou Amazon S3 et compatibles. Il part après le trajet, en Wi-Fi sauf réglage contraire. Une vidéo n'est marquée envoyée qu'une fois retrouvée entière sur le serveur ; **Tout renvoyer** remet en attente celles encore sur le téléphone. Sur OpenMediaVault, l'adresse se termine par `/webdav`, et l'option supplémentaire `client_max_body_size 0;` est nécessaire. Une barre indique l'avancement de 0 à 100 % dans **Direct**, dans la liste des vidéos, sur la page d'envoi et dans la notification. Amazon Photos n'accepte pas l'envoi par une autre application ; pour les autres services, **Partager** envoie une vidéo à la main.
 - **Limites** : le téléphone chauffe et doit être branché ; l'enregistrement se met en pause s'il est trop chaud, ou à 15 % de batterie sans chargeur (la vidéo en cours est gardée), et reprend quand le téléphone est branché. Une fraction de seconde peut manquer entre deux séquences. Android limite la durée des envois automatiques : avec une connexion lente, utilisez **Envoyer maintenant**, sans limite depuis Android 14.
 - **Images** : ne publiez pas de vidéo où l'on reconnaît des visages ou des plaques.
 

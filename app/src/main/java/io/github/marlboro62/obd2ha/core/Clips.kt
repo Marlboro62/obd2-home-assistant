@@ -44,6 +44,8 @@ class Clips(val dir: File) {
     fun current(f: File): File? = f.takeIf { it.exists() } ?: listOf(KEPT, ".mp4").map { File(dir, f.name.removeSuffix(KEPT).removeSuffix(".mp4") + it) }.find { it.exists() }
 
     fun sent(f: File) { mark(f).createNewFile() }
+    /** Tout est de nouveau à envoyer. */
+    fun forget() { list().forEach { mark(it.file).delete() } }
     fun delete(f: File) { mark(f).delete(); f.delete() }
 
     /** Restes d'un arrêt brutal : une vidéo non terminée est illisible. */

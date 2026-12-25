@@ -93,14 +93,16 @@ class DashcamTest {
     }
 
     @Test fun webdav() {
-        val store = mutableMapOf<String, ByteArray>(); val folders = mutableSetOf("/video"); var cut = false
+        val store = mutableMapOf<String, ByteArray>(); val folders = mutableSetOf("/video"); var cut = false; var sizes = true; var lost = false
         serve { x, body ->
             val p = x.requestURI.path
             when {
                 x.requestHeaders.getFirst("Authorization") != okhttp3.Credentials.basic("moi", "é") && x.requestHeaders.getFirst("Authorization") != okhttp3.Credentials.basic("moi", "é", Charsets.UTF_8) -> 401 to ""
                 x.requestMethod == "MKCOL" -> if (p.substringBeforeLast('/') !in folders) 409 to "" else if (folders.add(p)) 201 to "" else 405 to ""
                 x.requestMethod == "PUT" -> { store[p] = if (cut) body.copyOf(10) else body; 201 to "" }
-                x.requestMethod == "HEAD" -> { x.responseHeaders.add("Content-Length", "${store[p]?.size}"); 200 to "" }
+                x.requestMethod == "HEAD" -> if (!sizes) 200 to "" else { x.responseHeaders.add("Content-Length", "${store[p]?.size}"); 200 to "" }
+                x.requestMethod == "PROPFIND" -> if (lost) 404 to "" else 207 to "<D:multistatus><D:getcontentlength>${store[p]?.size}</D:getcontentlength></D:multistatus>"
+                x.requestMethod == "GET" -> 200 to String(store[p] ?: ByteArray(0))
                 else -> { store.remove(p); 204 to "" }
             }
         }
@@ -110,9 +112,32 @@ class DashcamTest {
         assertArrayEquals(f.readBytes(), store["/video/OBD2HA/Ma voiture/v.mp4"]); assertEquals(200_000L, steps.last())
         refused<Refused>("mot de passe") { WebDav(c.copy(secret = "non")).check() }
         refused<Refused>("introuvable") { WebDav(c.copy(url = "$base/autre")).check() }
+        sizes = false; WebDav(c).check(); WebDav(c).send(f, "v.mp4")
+        lost = true; refused<Refused>("ne confirme pas") { WebDav(c).send(f, "v.mp4") }; sizes = true; lost = false
         cut = true; refused<IOException>("incomplet") { WebDav(c).send(f, "v.mp4") }
         refused<IOException>("") { WebDav(c) { true }.send(f, "v.mp4") }
         val port = server.address.port; server.stop(0); refused<IOException>("Serveur injoignable") { WebDav(c.copy(url = "http://127.0.0.1:$port/video")).check() }
+    }
+
+    /** Un NAS dont l'adresse s'arrête avant /webdav renvoie tout vers sa page d'accueil. */
+    @Test fun pageAccueil() {
+        var turn = true
+        serve { x, _ -> if (turn && x.requestURI.path != "/") { x.responseHeaders.add("Location", "$base/"); 302 to "" } else 200 to "<html>accueil</html>" }
+        val f = video(); val w = Cloud(CloudKind.WEBDAV, base, "moi", "x", folder = "OBD2HA"); val s = w.copy(kind = CloudKind.S3, bucket = "b", region = "r")
+        for (r in listOf(WebDav(w), WebDav(w.copy(folder = "")), S3(s))) { refused<Refused>("renvoie ailleurs") { r.check() }; refused<Refused>("renvoie ailleurs") { r.send(f, "v.mp4") } }
+        // Une page qui répond oui à tout ne passe pas non plus
+        turn = false
+        for (r in listOf(WebDav(w), S3(s))) { refused<IOException>("") { r.check() }; refused<IOException>("") { r.send(f, "v.mp4") } }
+    }
+
+    @Test fun tropLourd() {
+        serve { x, _ -> if (x.requestMethod == "PUT") 413 to "" else 405 to "" }
+        refused<Refused>("trop lourde") { WebDav(Cloud(CloudKind.WEBDAV, base, "moi", "x")).send(video(), "v.mp4") }
+    }
+
+    @Test fun toutRenvoyer() {
+        val c = Clips(dir); val f = c.finish(c.begin("SLK", 0).apply { writeText("a") }, true)!!
+        c.sent(f); assertTrue(c.list().single().sent); c.forget(); assertFalse(c.list().single().sent); assertTrue(f.exists() && c.list().single().kept)
     }
 
     @Test fun signatureAmazon() {
@@ -123,17 +148,18 @@ class DashcamTest {
     }
 
     @Test fun amazon() {
-        var got = ByteArray(0); var error = ""
+        var got = ByteArray(0); var error = ""; var tag = true
         serve { x, body ->
             // Le serveur refait la signature d'après ce qu'il reçoit vraiment
             val h = java.util.TreeMap(listOf("host", "x-amz-content-sha256", "x-amz-date").associateWith { x.requestHeaders.getFirst(it) })
             val right = S3.sign(x.requestMethod, x.requestURI.rawPath, h, "UNSIGNED-PAYLOAD", "eu-west-3", "CLE", "SECRET")
-            when { error.isNotEmpty() -> 403 to "<Error><Code>$error</Code></Error>"; x.requestHeaders.getFirst("Authorization") != right -> 403 to "<Error><Code>SignatureDoesNotMatch</Code></Error>"; else -> { if (x.requestMethod == "PUT") got = body; 200 to "" } }
+            when { error.isNotEmpty() -> 403 to "<Error><Code>$error</Code></Error>"; x.requestHeaders.getFirst("Authorization") != right -> 403 to "<Error><Code>SignatureDoesNotMatch</Code></Error>"; else -> { if (x.requestMethod == "PUT") { got = body; if (tag) x.responseHeaders.add("ETag", "\"a\"") }; 200 to "" } }
         }
         val c = Cloud(CloudKind.S3, base, "CLE", "SECRET", "videos", "eu-west-3", "Été (1)"); val f = video()
         S3(c).check(); S3(c).send(f, "v é.mp4"); assertArrayEquals(f.readBytes(), got)
         assertEquals("PUT /videos/%C3%89t%C3%A9%20%281%29/v%20%C3%A9.mp4", seen.last())
         refused<Refused>("clé secrète refusée") { S3(c.copy(secret = "x")).check() }
+        tag = false; refused<Refused>("ne confirme pas") { S3(c).send(f, "v.mp4") }; tag = true
         error = "AccessDenied"; refused<Refused>("pas le droit") { S3(c).check() }; error = "NoSuchBucket"; refused<Refused>("Compartiment") { S3(c).check() }
     }
 

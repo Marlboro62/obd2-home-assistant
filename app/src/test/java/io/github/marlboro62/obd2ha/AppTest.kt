@@ -639,11 +639,11 @@ class AppTest {
 
     /** Vidéos, réglages d'envoi et barre de Direct ; la caméra elle-même se teste sur un appareil. */
     @Test fun dashcamEtEnvoi() {
-        val got = CopyOnWriteArrayList<String>()
+        val got = CopyOnWriteArrayList<String>(); val stored = java.util.concurrent.atomic.AtomicInteger()
         val port = serve { c ->
             val s = c.getInputStream(); val head = StringBuilder(); while (!head.endsWith("\r\n\r\n")) head.append(s.read().toChar())
-            val n = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0; var left = n; while (left > 0) left -= s.read(ByteArray(left)).coerceAtLeast(1)
-            got += head.lines().first(); c.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); c.shutdownOutput(); while (s.read() >= 0) Unit
+            val n = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0; if (head.startsWith("PUT")) stored.set(n); var left = n; while (left > 0) left -= s.read(ByteArray(left)).coerceAtLeast(1)
+            got += head.lines().first(); c.getOutputStream().write("HTTP/1.1 ${if (head.startsWith("HEAD")) "200 OK\r\nContent-Length: ${stored.get()}" else "201 Created\r\nContent-Length: 0"}\r\nConnection: close\r\n\r\n".toByteArray()); c.shutdownOutput(); while (s.read() >= 0) Unit
         }
         app.store.update { it.copy(cloud = Cloud(CloudKind.WEBDAV, "http://127.0.0.1:$port/video", "moi", "secret", keptOnly = true)) }
         val steps = CopyOnWriteArrayList<io.github.marlboro62.obd2ha.service.UploadState>()
@@ -674,6 +674,9 @@ class AppTest {
         app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = true)) }; app.draft.discard(); Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState(percent = 100, message = "2 vidéos envoyées"); ui.waitForIdle()
         waitFor("raison affichée") { ui.waitForIdle(); ui.onAllNodesWithText("non protégée", substring = true).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("100 %").performScrollTo().assertIsDisplayed(); shot("53_envoi_fini"); Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState()
+        waitFor("bouton renvoyer") { ui.waitForIdle(); ui.onAllNodesWithText("Tout renvoyer").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Tout renvoyer").performScrollTo(); shot("54_renvoyer"); ui.onNodeWithText("Tout renvoyer").performClick(); ui.onNodeWithText("Renvoyer").performClick()
+        waitFor("tout à renvoyer") { ui.waitForIdle(); app.clips.list().none { it.sent } }
         ui.onNodeWithText("Google Drive").performClick(); ui.waitForIdle(); shot("49_drive"); ui.onNodeWithText("Amazon S3 et compatibles").performClick(); ui.waitForIdle(); shot("50_s3")
         app.draft.discard()
     }
