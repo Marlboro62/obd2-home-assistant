@@ -201,7 +201,9 @@ private fun Trip(pids: List<Pid>, config: Config, tick: Long, headUp: () -> Unit
         val p = pids.find { it.key == TripComputer.TRIP_KM.key }
         val (v, u) = config.units.convert(tick.let { p?.let { Live.readings.get(it) }?.value ?: 0.0 }, "km")
         Column(Modifier.weight(1f)) { Hint("Trajet en cours"); if (p != null) Text("${display(v)} $u", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        if (!Edition.lite) TextButton(headUp) { Text("Tête haute") }
+        var locked by remember { mutableStateOf(false) }
+        if (locked) LockedDialog("Tête haute", "La vitesse en grand et en miroir, à lire dans le reflet du pare-brise, téléphone posé sur la planche de bord.") { locked = false }
+        TextButton({ if (Edition.lite) locked = true else headUp() }) { Text(if (Edition.lite) "🔒 Tête haute" else "Tête haute") }
         Button(stop, Modifier.heightIn(min = 52.dp), colors = when (LocalLook.current) {
             Look.NIGHT -> ButtonDefaults.buttonColors(Color(0xFFD92F3E), Color.White)
             Look.DIALS -> ButtonDefaults.buttonColors()

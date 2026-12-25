@@ -49,7 +49,10 @@ fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) =
         }
     }
     // La Lite s'arrête à une voiture
-    if (Edition.lite && config.vehicles.isNotEmpty()) item { Hint("La version Lite gère une voiture. Pour en changer, renomme celle-ci ou supprime-la.") }
+    if (Edition.lite && config.vehicles.isNotEmpty()) item {
+        Locked("Ajouter une autre voiture", "Autant de voitures que tu veux, chacune avec son adaptateur et ses mesures. L'appli peut aussi trouver seule celle qui répond.")
+        Hint("La version Lite gère une voiture. Pour en changer, renomme celle-ci ou supprime-la.")
+    }
     else item {
         fun add(v: Vehicle) { store.save(v); open(v.id) }
         Button({ add(Vehicle(UUID.randomUUID().toString(), "")) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
@@ -136,7 +139,10 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                         OutlinedButton({ store.commit() }) { Text(if (saved) "Créer dans Home Assistant" else "Enregistrer et créer dans Home Assistant") }
                     }
                 }
-                if (part == Part.ALL && !Edition.lite) ProfileSection(store, v)
+                if (part == Part.ALL && Edition.lite) {
+                    Locked("Logo de la voiture", "Le logo de la marque, ou celui de ton choix, sur la voiture et sur l'écran Direct.")
+                    Locked("Consommation et coûts", "Réservoir, carburant et prix du litre : l'appli calcule la consommation, le carburant restant et le coût de chaque trajet, et reçoit tes pleins depuis Home Assistant.")
+                } else if (part == Part.ALL) ProfileSection(store, v)
                 if (part != Part.PIDS) {
                 Section("Adaptateur OBD2")
                 if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, rien n'est envoyé. Choisis un adaptateur pour en faire une vraie voiture, tes PID sont gardés.")
@@ -152,7 +158,8 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 Section("Mesures standard")
                 Hint("L'appli demande à la voiture ce qu'elle sait donner et lit tout ce qui est coché.")
                 OutlinedButton({ dialog = "standard" }) { Text("Choisir les mesures") }
-                if (!Edition.lite) {
+                if (Edition.lite) Locked("PID constructeur", "Les mesures propres à ta voiture, comme la pression des pneus, le couple ou la température d'huile : import d'un fichier CSV, listes fournies, ou ajout à la main.")
+                else {
                 Section("PID constructeur (${v.pids.size})")
                 Hint("Ils ne concernent que cette voiture. À l'import, tu choisis ceux à garder.")
                 if (v.removed.isNotEmpty()) Hint(app.registrations.collectAsStateWithLifecycle().value[v.id]?.takeIf { it.startsWith("Mets à jour") } ?: "${v.removed.size} capteur(s) à retirer de Home Assistant après « Enregistrer ».")

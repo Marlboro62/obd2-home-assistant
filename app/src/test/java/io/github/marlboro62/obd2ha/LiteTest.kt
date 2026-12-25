@@ -100,6 +100,12 @@ class LiteTest {
     private val pid = TorqueCsv.parse("Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header\nPneu AVG,PAVG,2176,(A*256+B)*0.000375,0,5,bar,745\n").pids
 
     @Test fun limites() {
+        fun locked(title: String, scroll: Boolean = true) {
+            val n = ui.onNodeWithText("🔒 $title"); if (scroll) n.performScrollTo()
+            n.performClick(); ui.waitForIdle()
+            ui.onNodeWithText("Réservé à la version complète.", substring = true).assertExists()
+            ui.onNodeWithText("Fermer").performClick(); ui.waitForIdle()
+        }
         // Comme une sauvegarde de la version complète reprise ici
         app.store.update { it.copy(selected = "m", cam = true, limits = true, logTrips = true, look = "nuit", nightLook = "nuit",
             vpn = true, vpnTunnel = "maison", vpnTunnel2 = "secours", vpnWifi = true,
@@ -112,24 +118,34 @@ class LiteTest {
 
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Ajouter une voiture").assertDoesNotExist(); ui.onNodeWithText("Ajouter une voiture de démonstration").assertDoesNotExist()
-        shot("lite_1_voitures")
+        shot("lite_1_voitures"); locked("Ajouter une autre voiture", false)
         ui.onNodeWithText("Renault").performClick(); ui.waitForIdle()
         for (t in listOf("Options du véhicule", "Choisir le logo", "Importer un CSV", "Listes fournies")) ui.onNodeWithText(t).assertDoesNotExist()
         ui.onNodeWithText("Choisir les mesures").assertExists()
         shot("lite_2_fiche")
+        for (t in listOf("Logo de la voiture", "Consommation et coûts", "PID constructeur")) locked(t)
         ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
         for (t in listOf("Dashcam", "Envoi des vidéos", "Trajets")) ui.onNodeWithText(t).assertDoesNotExist()
         shot("lite_3_reglages")
+        for (t in listOf("Trajets", "Dashcam", "Envoi des vidéos")) {
+            ui.onNodeWithText("🔒 $t").performScrollTo().performClick(); ui.waitForIdle()
+            ui.onNodeWithText("Réservé à la version complète").assertExists(); ui.onAllNodes(isToggleable()).assertCountEquals(0)
+            shot("lite_8_" + t.take(5)); ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
+        }
         ui.onNodeWithText("🔒 VPN").performScrollTo().performClick(); ui.waitForIdle()
         ui.onNodeWithText("Réservé à la version complète").assertExists(); ui.onNodeWithText("Passer par WireGuard").assertDoesNotExist()
         shot("lite_7_vpn")
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Thème").performScrollTo().performClick(); ui.waitForIdle()
-        ui.onNodeWithText("Couleur").assertExists(); ui.onNodeWithText("Tableau de bord").assertDoesNotExist()
+        ui.onNodeWithText("Couleur").assertExists(); ui.onNodeWithText("Tableau de bord").assertDoesNotExist(); shot("lite_9_theme"); locked("Tableaux de bord")
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Vitesse et zones de danger").performScrollTo().performClick(); ui.waitForIdle()
         ui.onNodeWithText("Signaler les zones de danger").assertExists(); ui.onNodeWithText("Limitations de vitesse").assertDoesNotExist()
-        shot("lite_4_zones")
+        shot("lite_4_zones"); locked("Limitations de vitesse")
+        ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Sauvegarde").performScrollTo().performClick(); ui.waitForIdle()
+        locked("Même voiture sur un autre téléphone")
+        ui.onNodeWithText("🔒 Même voiture sur un autre téléphone").performScrollTo().performClick(); ui.waitForIdle(); shot("lite_10_dialogue")
     }
 
     @Test fun lectureEtEnvoi() {
@@ -142,9 +158,10 @@ class LiteTest {
         fun shown(text: String) = waitFor(text) { turn(); ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         shown("Trajet en cours"); ui.onNodeWithText("Tête haute").assertDoesNotExist()
         shot("lite_5_direct")
+        ui.onNodeWithText("🔒 Tête haute").performClick(); shown("reflet du pare-brise"); ui.onNodeWithText("Fermer").performClick(); turn()
         ui.onNodeWithText("Codes").performClick()
         shown("P0420"); ui.onNodeWithText("Effacer les codes").assertDoesNotExist()
-        shot("lite_6_codes")
+        ui.onNodeWithText("🔒 Effacer les codes").assertExists(); shot("lite_6_codes")
         // Même demandé autrement, rien n'est effacé
         Diagnostic.ask(Diagnostic.Ask.CLEAR); assertFalse(Diagnostic.waiting)
         val computed = Live.status.value.groups.flatMap { it.pids }.filter { it in TripComputer.ALL }

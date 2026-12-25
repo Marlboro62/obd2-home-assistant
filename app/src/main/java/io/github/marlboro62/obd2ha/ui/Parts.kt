@@ -2,6 +2,7 @@ package io.github.marlboro62.obd2ha.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -28,6 +29,22 @@ fun Section(text: String) = Text(text, style = MaterialTheme.typography.titleMed
 
 @Composable
 fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Édition Lite : une fonction de la version complète reste visible, avec un cadenas ; l'appui dit ce qu'elle fait. */
+@Composable
+fun Locked(title: String, text: String) {
+    var open by remember { mutableStateOf(false) }
+    if (open) LockedDialog(title, text) { open = false }
+    Column(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 10.dp)) {
+        Text("🔒 $title", style = MaterialTheme.typography.titleMedium); Hint(FULL_ONLY)
+    }
+}
+
+@Composable
+fun LockedDialog(title: String, text: String, dismiss: () -> Unit) =
+    AlertDialog(dismiss, { TextButton(dismiss) { Text("Fermer") } }, title = { Text("🔒 $title") }, text = { Text("$text\n\n$FULL_ONLY.") })
+
+const val FULL_ONLY = "Réservé à la version complète"
 
 @Composable
 fun StateLine(label: String, line: Line) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {

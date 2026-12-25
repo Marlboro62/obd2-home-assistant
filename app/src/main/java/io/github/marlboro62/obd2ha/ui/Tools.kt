@@ -148,7 +148,7 @@ fun BackupPage(running: Boolean) {
     OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !running) { Text("Reprendre une sauvegarde") }
     if (running) Hint("Arrête d'abord la lecture dans Direct pour reprendre une sauvegarde.")
     if (message.isNotEmpty()) Text(message)
-    if (Edition.lite) return
+    if (Edition.lite) { Locked("Même voiture sur un autre téléphone", "Deux téléphones pour une même voiture : mêmes capteurs dans Home Assistant, et des compteurs qui s'additionnent."); return }
     Section("Même voiture sur un autre téléphone")
     Hint("Enregistre une sauvegarde ici, envoie le fichier à l'autre téléphone et reprends-le là-bas, puis scannes-y le QR code de Home Assistant. Une voiture qui porte le même nom garde les mêmes capteurs, et les compteurs s'additionnent.")
 }

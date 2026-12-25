@@ -64,18 +64,26 @@ enum class Page(val title: String, val hint: String) {
     HELP("Aide et à propos", "Journal, version");
 
     companion object {
-        private val FULL = setOf(TRIPS, CAMERA, CLOUD)
-        val shown: List<Page> get() = if (Edition.lite) entries - FULL else entries
+        /** Pages réservées à la version complète, et ce qu'elles y font. */
+        private val FULL = mapOf(
+            VPN to "Elle allume ton tunnel WireGuard pendant la lecture, passe à un tunnel de secours si le premier tombe, puis le coupe à l'arrêt.",
+            TRIPS to "Elle enregistre chaque trajet sur le téléphone, avec le tracé sur la carte, la courbe de chaque mesure et l'export en CSV, et calcule la consommation et le coût du trajet.",
+            CAMERA to "Elle filme la route pendant la lecture, avec ou sans le son, et garde la vidéo en cas de choc.",
+            CLOUD to "Elle envoie les vidéos de la dashcam vers ton NAS, Google Drive, un stockage S3 ou une clé USB, jusqu'à trois à la fois.",
+        )
     }
+
+    /** Ce que fait la page dans la version complète, si l'édition Lite la verrouille. */
+    val locked: String? get() = if (Edition.lite) FULL[this] else null
 }
 
 @Composable
 fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
     when (page) {
         null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            for (p in Page.shown) {
+            for (p in Page.entries) {
                 Column(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(if (Edition.lite && p == Page.VPN) "🔒 ${p.title}" else p.title, style = MaterialTheme.typography.titleMedium); Hint(if (!Edition.lite) p.hint else when (p) { Page.THEME -> "Clair, sombre, couleur"; Page.PIDS -> "Mesures standard"; Page.ZONES -> "Sécurité routière"; Page.VPN -> "Réservé à la version complète"; else -> p.hint })
+                    Text(if (p.locked != null) "🔒 ${p.title}" else p.title, style = MaterialTheme.typography.titleMedium); Hint(if (!Edition.lite) p.hint else if (p.locked != null) FULL_ONLY else when (p) { Page.THEME -> "Clair, sombre, couleur"; Page.PIDS -> "Mesures standard"; Page.ZONES -> "Sécurité routière"; else -> p.hint })
                 }
                 HorizontalDivider()
             }
@@ -85,7 +93,12 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
         Page.PIDS -> ForVehicle(store, config, running, Part.PIDS)
         Page.ALARMS -> Alarms(store, config)
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            when (page) {
+            val locked = page.locked
+            if (locked != null) {
+                Section(FULL_ONLY)
+                Hint(locked)
+                if (page == Page.VPN) Hint("Dans la version Lite, tu peux toujours allumer toi-même ton tunnel dans l'appli WireGuard : les envois y passeront.")
+            } else when (page) {
                 Page.GENERAL -> {
                     SwitchLine("Garder l'écran allumé", "Sur l'écran Direct, pendant la lecture.", config.keepScreenOn) { on -> store.update { it.copy(keepScreenOn = on) } }
                     SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données. Avec plusieurs voitures, l'appli te demande d'abord laquelle.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
@@ -103,7 +116,8 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                         Section("Couleur")
                         Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
                     }
-                    if (!Edition.lite) {
+                    if (Edition.lite) Locked("Tableaux de bord", "Cockpit de nuit, cadrans ou sport : l'écran Direct change d'habillage, avec un autre choix possible pour la nuit.")
+                    else {
                     Section("Tableau de bord")
                     LookPicker(look, config.theme, config.accent) { l -> saved.update { it.copy(look = l.id) } }
                     Section("La nuit")
@@ -120,11 +134,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     Section("Pression"); Choice(listOf("" to "D'origine", "bar" to "bar", "kPa" to "kPa", "psi" to "psi"), u.pressure) { set(u.copy(pressure = it)) }
                 }
                 Page.UPLOAD -> Upload(store, config)
-                Page.VPN -> if (Edition.lite) {
-                    Section("Réservé à la version complète")
-                    Hint("Elle allume ton tunnel WireGuard pendant la lecture, passe à un tunnel de secours si le premier tombe, puis le coupe à l'arrêt.")
-                    Hint("Dans la version Lite, tu peux toujours allumer toi-même ton tunnel dans l'appli WireGuard : les envois y passeront.")
-                } else VpnPage(store, config)
+                Page.VPN -> VpnPage(store, config)
                 Page.TRIPS -> {
                     SwitchLine("Continuer après un court arrêt", "Un plein ou une course de moins de 30 minutes ne remet pas le trajet à zéro.", config.tripPause) { on -> store.update { it.copy(tripPause = on) } }
                     SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }
@@ -145,7 +155,8 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
                 }
                 Page.ZONES -> {
-                    if (!Edition.lite) {
+                    if (Edition.lite) Locked("Limitations de vitesse", "Le panneau de la route suivie s'affiche pendant la conduite, avec une alerte, parlée si tu veux, à partir de 3 km/h de trop.")
+                    else {
                     SwitchLine("Limitations de vitesse", "Le panneau de la route suivie, et une alerte à partir de 3 km/h de trop.", config.limits == true) { on -> store.update { it.copy(limits = on) } }
                     if (config.limits == true) SwitchLine("Dire les excès à voix haute", "« Trop vite. Limite 50. »", config.voiceLimits) { on -> store.update { it.copy(voiceLimits = on) } }
                     Hint(LIMITS_PRIVACY)

@@ -54,6 +54,7 @@ fun FaultScreen(status: Status, units: Units) {
             ColorCard(Kind.ENGINE.colors()) { Text("Effacer ne répare rien : si la panne est encore là, le code reviendra. Coupe le moteur et laisse le contact.", style = MaterialTheme.typography.bodyMedium) }
             Button({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = linked && !s.busy, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text("Effacer les codes") }
         }
+        if (Edition.lite) Locked("Effacer les codes", "Après réparation, elle efface les codes défaut de la voiture et éteint le voyant moteur, après ta confirmation.")
         if (linked) OutlinedButton({ Diagnostic.ask(Diagnostic.Ask.READ) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !s.busy) { Text("Relire") }
         s.identity?.let { i ->
             Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
