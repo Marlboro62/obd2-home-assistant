@@ -1,5 +1,6 @@
 package io.github.marlboro62.obd2ha.ui
 
+import io.github.marlboro62.obd2ha.Edition
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -26,7 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
     /** Une clé USB branchée depuis la dernière fois reçoit ses copies. */
-    override fun onStart() { super.onStart(); (application as App).planUploads() }
+    override fun onStart() { super.onStart(); (application as App).run { planUploads(); vpn.watch() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +102,7 @@ private fun Root(app: App) {
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
-                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: "OBD2HA" else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab], maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
+                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: Edition.name else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab], maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
                     if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }

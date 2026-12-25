@@ -1,5 +1,6 @@
 package io.github.marlboro62.obd2ha.ui
 
+import io.github.marlboro62.obd2ha.Edition
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +50,7 @@ fun FaultScreen(status: Status, units: Units) {
             }
         }
         s.report?.let { Checks(it) }
-        if (s.report?.all.orEmpty().isNotEmpty()) {
+        if (s.report?.all.orEmpty().isNotEmpty() && !Edition.lite) {
             ColorCard(Kind.ENGINE.colors()) { Text("Effacer ne répare rien : si la panne est encore là, le code reviendra. Coupe le moteur et laisse le contact.", style = MaterialTheme.typography.bodyMedium) }
             Button({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = linked && !s.busy, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text("Effacer les codes") }
         }

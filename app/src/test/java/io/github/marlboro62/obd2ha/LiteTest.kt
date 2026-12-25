@@ -1,0 +1,151 @@
+package io.github.marlboro62.obd2ha
+
+import android.Manifest
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.core.app.ApplicationProvider
+import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.data.Json
+import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.service.Diagnostic
+import io.github.marlboro62.obd2ha.service.Light
+import io.github.marlboro62.obd2ha.service.Live
+import io.github.marlboro62.obd2ha.service.ObdService
+import io.github.marlboro62.obd2ha.ui.MainActivity
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** Édition Lite : ses limites tiennent à l'écran, dans les réglages et dans ce qui part vers Home Assistant. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "fr-w400dp-h860dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LiteTest {
+    init { Edition.lite = true }
+
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    private val app get() = ApplicationProvider.getApplicationContext<App>()
+    private val sockets = CopyOnWriteArrayList<AutoCloseable>()
+
+    private val services = mutableListOf<org.robolectric.android.controller.ServiceController<ObdService>>()
+    private fun service() = Robolectric.buildService(ObdService::class.java, Intent()).also { services += it }
+
+    // Un test en échec ne laisse pas son service déranger les suivants
+    @After fun end() { Edition.lite = BuildConfig.LITE; services.forEach { runCatching { it.destroy() } }; sockets.forEach { runCatching { it.close() } }; Live.set { io.github.marlboro62.obd2ha.service.Status() } }
+
+    private fun shot(name: String) {
+        ui.waitForIdle()
+        val v = ui.activity.window.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        ui.runOnUiThread { v.draw(Canvas(b)) }
+        File("build/captures").mkdirs()
+        File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    private fun serve(block: (Socket) -> Unit): Int {
+        val s = ServerSocket(0).also { sockets += it }
+        thread(isDaemon = true) { runCatching { while (true) { val c = s.accept(); sockets += c; thread(isDaemon = true) { runCatching { c.use(block) } } } } }
+        return s.localPort
+    }
+
+    private fun adapter(): Int {
+        return serve { c ->
+            val buf = StringBuilder()
+            while (true) {
+                val b = c.getInputStream().read(); if (b < 0) break
+                if (b == 13) { c.getOutputStream().write((demo.answer(buf.toString()) + ">").toByteArray()); buf.clear() } else buf.append(b.toChar())
+            }
+        }
+    }
+
+    private val received = CopyOnWriteArrayList<String>()
+    @Volatile private var haDown = false
+    private fun homeAssistant(status: String = "existing", fill: String = "") = serve { c ->
+        val r = c.getInputStream().bufferedReader()
+        val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+        val n = head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt()
+        val body = CharArray(n); var got = 0
+        while (got < n) got += r.read(body, got, n - got)
+        if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        else {
+            received += String(body)
+            val asked = String(body).split('&').any { it == "fill=" }
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length + if (asked) fill.length else 0}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault${if (asked) fill else ""}".toByteArray())
+        }
+        c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
+    }
+
+    private fun waitFor(what: String, ms: Long = 15_000, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!ok()) { if (System.currentTimeMillis() > end) fail("$what — ${Live.status.value.copy(groups = emptyList())}\n${Live.journal.value.takeLast(15).joinToString("\n")}"); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50) }
+    }
+
+    private val demo = DemoAdapter()
+
+    private val pid = TorqueCsv.parse("Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header\nPneu AVG,PAVG,2176,(A*256+B)*0.000375,0,5,bar,745\n").pids
+
+    @Test fun limites() {
+        // Comme une sauvegarde de la version complète reprise ici
+        app.store.update { it.copy(selected = "m", cam = true, limits = true, logTrips = true, look = "nuit", nightLook = "nuit",
+            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi", pids = pid), Vehicle("m", "Mercedes"))) }
+        val c = app.store.config.value
+        assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertTrue(c.vehicles[0].pids.isEmpty())
+        assertEquals("", c.selected); assertEquals("couleurs", c.look); assertEquals("", c.nightLook)
+        assertFalse(c.cam); assertFalse(c.logTrips); assertEquals(false, c.limits)
+
+        ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Ajouter une voiture").assertDoesNotExist(); ui.onNodeWithText("Ajouter une voiture de démonstration").assertDoesNotExist()
+        shot("lite_1_voitures")
+        ui.onNodeWithText("Renault").performClick(); ui.waitForIdle()
+        for (t in listOf("Options du véhicule", "Choisir le logo", "Importer un CSV", "Listes fournies")) ui.onNodeWithText(t).assertDoesNotExist()
+        ui.onNodeWithText("Choisir les mesures").assertExists()
+        shot("lite_2_fiche")
+        ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
+        for (t in listOf("Dashcam", "Envoi des vidéos", "Trajets")) ui.onNodeWithText(t).assertDoesNotExist()
+        shot("lite_3_reglages")
+        ui.onNodeWithText("Thème").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Couleur").assertExists(); ui.onNodeWithText("Tableau de bord").assertDoesNotExist()
+        ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Vitesse et zones de danger").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Signaler les zones de danger").assertExists(); ui.onNodeWithText("Limitations de vitesse").assertDoesNotExist()
+        shot("lite_4_zones")
+    }
+
+    @Test fun lectureEtEnvoi() {
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = false,
+            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", profile = Profile(tankL = 60.0, weightKg = 1500.0, fuel = Fuel.SP95)))) }
+        val service = service().create().startCommand(0, 1)
+        waitFor("trois envois") { received.count { "kc=" in it } >= 3 && Live.status.value.ha.light == Light.OK }
+        ui.mainClock.autoAdvance = false
+        fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        fun shown(text: String) = waitFor(text) { turn(); ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shown("Trajet en cours"); ui.onNodeWithText("Tête haute").assertDoesNotExist()
+        shot("lite_5_direct")
+        ui.onNodeWithText("Codes").performClick()
+        shown("P0420"); ui.onNodeWithText("Effacer les codes").assertDoesNotExist()
+        shot("lite_6_codes")
+        // Même demandé autrement, rien n'est effacé
+        Diagnostic.ask(Diagnostic.Ask.CLEAR); assertFalse(Diagnostic.waiting)
+        val computed = Live.status.value.groups.flatMap { it.pids }.filter { it in TripComputer.ALL }
+        assertEquals(listOf(TripComputer.TRIP_KM), computed)
+        service.destroy(); Thread.sleep(500)
+        val names = received.flatMap { r -> r.split('&').map { it.substringBefore('=') } }.toSet()
+        assertTrue("profileName" in names)
+        assertEquals(emptySet<String>(), names intersect setOf("fill", "phone", "own", "cam", "cam_on", "mic", "backup", "host"))
+    }
+}

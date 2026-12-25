@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.github.marlboro62.obd2ha.core.Board
@@ -38,6 +39,7 @@ import io.github.marlboro62.obd2ha.core.LinkType
 import io.github.marlboro62.obd2ha.core.Vehicle
 import io.github.marlboro62.obd2ha.core.Pid
 import io.github.marlboro62.obd2ha.core.Reader
+import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.Store
 import io.github.marlboro62.obd2ha.service.Live
@@ -136,13 +138,15 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                 if (status.running) Trip(pids, config, tick, headUp) { ObdService.stop(context) }
                 if (status.running && config.cam) CamBar(store, config, tick)
                 UploadBar(card = true)
-                val lines = listOf(status.adapter, status.car, status.ha, status.gps)
+                val vpn by (context.applicationContext as io.github.marlboro62.obd2ha.App).vpn.state.collectAsStateWithLifecycle()
+                val lines = listOf(status.adapter, status.car, status.ha, status.gps, vpn)
                 if ((status.running && details) || lines.any { it.light == Light.WAIT || it.light == Light.ERROR }) Card(Modifier.fillMaxWidth(), shape = CARD) {
                     Column(Modifier.padding(16.dp)) {
                         StateLine("Adaptateur", status.adapter)
                         StateLine("Voiture", status.car)
                         StateLine("Home Assistant", status.ha)
                         StateLine("Position", status.gps)
+                        if (vpn.text.isNotEmpty()) StateLine("VPN", vpn)
                         if (status.sent > 0) Hint("Envois réussis : ${status.sent}")
                     }
                 }
@@ -197,7 +201,7 @@ private fun Trip(pids: List<Pid>, config: Config, tick: Long, headUp: () -> Unit
         val p = pids.find { it.key == TripComputer.TRIP_KM.key }
         val (v, u) = config.units.convert(tick.let { p?.let { Live.readings.get(it) }?.value ?: 0.0 }, "km")
         Column(Modifier.weight(1f)) { Hint("Trajet en cours"); if (p != null) Text("${display(v)} $u", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        TextButton(headUp) { Text("Tête haute") }
+        if (!Edition.lite) TextButton(headUp) { Text("Tête haute") }
         Button(stop, Modifier.heightIn(min = 52.dp), colors = when (LocalLook.current) {
             Look.NIGHT -> ButtonDefaults.buttonColors(Color(0xFFD92F3E), Color.White)
             Look.DIALS -> ButtonDefaults.buttonColors()

@@ -2,6 +2,7 @@ package io.github.marlboro62.obd2ha.data
 
 import android.content.Context
 import android.util.AtomicFile
+import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.core.Counters
 import io.github.marlboro62.obd2ha.core.Payload
 import io.github.marlboro62.obd2ha.core.Vehicle
@@ -53,13 +54,13 @@ class Store(context: Context) : ConfigStore {
             runCatching { file.baseFile.copyTo(File(file.baseFile.path + ".illisible"), overwrite = true) }
             Config()
         }
-        return read
+        return Edition.allowed(read)
     }
 
     @Synchronized
     override fun update(change: (Config) -> Config) {
         val old = state.value.vehicles.associateBy { it.id }
-        val next = change(state.value).let { c -> c.copy(vehicles = c.vehicles.map { Counters.follow(old[it.id], it) }) }
+        val next = Edition.allowed(change(state.value)).let { c -> c.copy(vehicles = c.vehicles.map { Counters.follow(old[it.id], it) }) }
         if (next == state.value) return
         val out = file.startWrite()
         try {

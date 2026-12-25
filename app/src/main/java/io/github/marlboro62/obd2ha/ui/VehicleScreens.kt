@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.ConfigStore
 import java.util.UUID
@@ -47,7 +48,9 @@ fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) =
             } }
         }
     }
-    item {
+    // La Lite s'arrête à une voiture
+    if (Edition.lite && config.vehicles.isNotEmpty()) item { Hint("La version Lite gère une voiture. Pour en changer, renomme celle-ci ou supprime-la.") }
+    else item {
         fun add(v: Vehicle) { store.save(v); open(v.id) }
         Button({ add(Vehicle(UUID.randomUUID().toString(), "")) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
         if (config.vehicles.none { it.link == LinkType.DEMO })
@@ -121,7 +124,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 var name by rememberSaveable(v.id) { mutableStateOf(v.name) }
                 if (part == Part.ALL) OutlinedTextField(name, { name = it; if (it.trim() != v.name) save(v.copy(name = it.trim(), haName = "")) }, Modifier.fillMaxWidth(), label = { Text("Nom du véhicule") }, singleLine = true,
                     supportingText = { Text("Il désigne la voiture dans Home Assistant, par exemple Renault") })
-                if (part == Part.ALL) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (part == Part.ALL && !Edition.lite) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     BrandIcon(Brand.of(v), 40.dp); OutlinedButton({ dialog = "brand" }) { Text("Choisir le logo") }
                 }
                 if (part == Part.ALL && v.named) {
@@ -133,7 +136,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                         OutlinedButton({ store.commit() }) { Text(if (saved) "Créer dans Home Assistant" else "Enregistrer et créer dans Home Assistant") }
                     }
                 }
-                if (part == Part.ALL) ProfileSection(store, v)
+                if (part == Part.ALL && !Edition.lite) ProfileSection(store, v)
                 if (part != Part.PIDS) {
                 Section("Adaptateur OBD2")
                 if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, rien n'est envoyé. Choisis un adaptateur pour en faire une vraie voiture, tes PID sont gardés.")
@@ -149,6 +152,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 Section("Mesures standard")
                 Hint("L'appli demande à la voiture ce qu'elle sait donner et lit tout ce qui est coché.")
                 OutlinedButton({ dialog = "standard" }) { Text("Choisir les mesures") }
+                if (!Edition.lite) {
                 Section("PID constructeur (${v.pids.size})")
                 Hint("Ils ne concernent que cette voiture. À l'import, tu choisis ceux à garder.")
                 if (v.removed.isNotEmpty()) Hint(app.registrations.collectAsStateWithLifecycle().value[v.id]?.takeIf { it.startsWith("Mets à jour") } ?: "${v.removed.size} capteur(s) à retirer de Home Assistant après « Enregistrer ».")
@@ -161,6 +165,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                     TextButton({ pidIndex = -1; dialog = "pid" }) { Text("Ajouter un PID") }
                     if (v.pids.isNotEmpty()) TextButton({ export.launch("PID ${v.name}.csv") }) { Text("Exporter") }
                     if (v.pids.isNotEmpty()) TextButton({ dialog = "clear" }) { Text("Tout retirer") }
+                }
                 }
                 }
             }

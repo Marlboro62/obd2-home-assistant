@@ -1,5 +1,6 @@
 package io.github.marlboro62.obd2ha.service
 
+import io.github.marlboro62.obd2ha.Edition
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -77,6 +78,7 @@ class ObdService : Service(), LocationListener {
         scope.cancel()
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
         speech?.shutdown()
+        (application as App).vpn.release("lecture")
         wake?.takeIf { it.isHeld }?.release()
         Live.set { Status() }
         super.onDestroy()
@@ -100,6 +102,7 @@ class ObdService : Service(), LocationListener {
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OBD2HA:trajet").apply { acquire() }
         Live.set { Status(running = true, adapter = Line(Light.WAIT, "Recherche…")) }
         startGps()
+        (application as App).vpn.hold("lecture")
         (application as App).register(all = true)
         launch { presence() }
         launch { zones() }
@@ -234,7 +237,7 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + camera(v.name) + Fill.ask(v) + Counters.ask(c.phone, v))
+            val r = ha.send(payload!!.second.position(f) + camera(v.name) + shared(v))
             (application as App).receive(v.id, ha)
             currentCoroutineContext().ensureActive()
             when (r) {
@@ -347,6 +350,9 @@ class ObdService : Service(), LocationListener {
         if (config.voiceLimits) say("Trop vite. Limite ${s.limit}.")
     }
 
+    /** Pleins et compteurs communs à plusieurs téléphones : version complète seulement. */
+    private fun shared(v: Vehicle): List<Pair<String, String>> = if (Edition.lite) emptyList() else listOf(Fill.ask(v)) + Counters.ask(config.phone, v)
+
     private val trips = mutableMapOf<String, TripComputer>()
 
     /** Consommation, autonomie, puissance… et compteurs de la voiture, gardés toutes les 30 s et à la coupure. */
@@ -448,7 +454,7 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + codes() + camera(v.name) + Fill.ask(current ?: v) + Counters.ask(config.phone, current ?: v))
+                result = ha.send(values + codes() + camera(v.name) + shared(current ?: v))
                 (application as App).receive(v.id, ha)
                 if (ha.namesWanted) named = false
             }
@@ -468,7 +474,7 @@ class ObdService : Service(), LocationListener {
 
     /** Voiture dont Home Assistant a reçu l'état de la dashcam. */
     @Volatile private var told: String? = null
-    private fun camera(car: String): List<Pair<String, String>> { told = car; val c = config; return Live.cam.value.report(c.cam, c.clouds).filterNot { c.camSilent && (it.first == "cam_on" || it.first == "backup" || it.first.startsWith("host")) } }
+    private fun camera(car: String): List<Pair<String, String>> { if (Edition.lite) return emptyList(); told = car; val c = config; return Live.cam.value.report(c.cam, c.clouds).filterNot { c.camSilent && (it.first == "cam_on" || it.first == "backup" || it.first.startsWith("host")) } }
 
     private fun error(text: String) {
         if (Live.status.value.ha.text != text) Live.log("Home Assistant : $text")

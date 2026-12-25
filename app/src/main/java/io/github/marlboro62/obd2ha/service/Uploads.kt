@@ -137,8 +137,10 @@ class UploadJob : JobService() {
         // Pendant un trajet, la caméra et la batterie passent d'abord
         if (Live.cam.value.filming && !now) return false
         CoroutineScope(Dispatchers.IO).launch {
+            // Un NAS peut n'être joignable que par le tunnel
+            if (Uploads.pending(app).any { it.slot in slots && (it.cloud.kind == CloudKind.WEBDAV || it.cloud.kind == CloudKind.S3) }) { app.vpn.hold("vidéos"); app.vpn.await() }
             var shown = 0L
-            val end = Uploads.run(app, { stopped }, slots, !now) { s -> if (System.currentTimeMillis() - shown > 1_000) { shown = System.currentTimeMillis(); note(s) } }
+            val end = try { Uploads.run(app, { stopped }, slots, !now) { s -> if (System.currentTimeMillis() - shown > 1_000) { shown = System.currentTimeMillis(); note(s) } } } finally { app.vpn.release("vidéos") }
             shade.cancel(8)
             if (end == Uploads.End.REFUSED) shade.notify(9, notification(this@UploadJob, "Vidéos non envoyées", Live.uploads.value.message))
             if (!stopped) jobFinished(p, end == Uploads.End.RETRY)

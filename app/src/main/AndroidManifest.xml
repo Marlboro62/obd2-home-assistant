@@ -34,7 +34,11 @@
     <!-- Exigée par le type connectedDevice pour un adaptateur Wi-Fi -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
+    <!-- Allumer et couper un tunnel de l'appli WireGuard, si l'option VPN est choisie -->
+    <uses-permission android:name="com.wireguard.android.permission.CONTROL_TUNNELS" />
+
     <queries>
+        <package android:name="com.wireguard.android" />
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 

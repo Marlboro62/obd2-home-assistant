@@ -32,6 +32,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.BuildConfig
 import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.ConfigStore
 import io.github.marlboro62.obd2ha.service.Light
@@ -48,6 +49,7 @@ enum class Page(val title: String, val hint: String) {
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence"),
+    VPN("VPN", "Passer par ton tunnel WireGuard"),
     TRIPS("Trajets", "Enregistrement, carte, courbes"),
     CAMERA("Dashcam", "Filmer la route, son, vidéos"),
     CLOUD("Envoi des vidéos", "NAS, Google Drive, S3, clé USB : jusqu'à trois"),
@@ -59,19 +61,25 @@ enum class Page(val title: String, val hint: String) {
     GPS("Position GPS", "Envoi de la position"),
     CHRONO("Chronos", "0 à 100, reprises, freinage, sur circuit"),
     BACKUP("Sauvegarde", "Tout garder ou changer de téléphone"),
-    HELP("Aide et à propos", "Journal, version"),
+    HELP("Aide et à propos", "Journal, version");
+
+    companion object {
+        private val FULL = setOf(TRIPS, CAMERA, CLOUD)
+        val shown: List<Page> get() = if (Edition.lite) entries - FULL else entries
+    }
 }
 
 @Composable
 fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
     when (page) {
         null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            for (p in Page.entries) {
+            for (p in Page.shown) {
                 Column(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(p.title, style = MaterialTheme.typography.titleMedium); Hint(p.hint)
+                    Text(p.title, style = MaterialTheme.typography.titleMedium); Hint(if (!Edition.lite) p.hint else when (p) { Page.THEME -> "Clair, sombre, couleur"; Page.PIDS -> "Mesures standard"; Page.ZONES -> "Sécurité routière"; else -> p.hint })
                 }
                 HorizontalDivider()
             }
+            if (Edition.lite) Box(Modifier.padding(16.dp)) { Hint(Edition.MORE) }
         }
         Page.ADAPTER -> ForVehicle(store, config, running, Part.ADAPTER)
         Page.PIDS -> ForVehicle(store, config, running, Part.PIDS)
@@ -95,11 +103,13 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                         Section("Couleur")
                         Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
                     }
+                    if (!Edition.lite) {
                     Section("Tableau de bord")
                     LookPicker(look, config.theme, config.accent) { l -> saved.update { it.copy(look = l.id) } }
                     Section("La nuit")
                     Hint("Entre le coucher et le lever du soleil, en version sombre.")
                     Choice(listOf("" to "Comme le jour") + Look.entries.map { it.id to it.label }, config.nightLook) { v -> saved.update { it.copy(nightLook = v) } }
+                    }
                 }
                 Page.UNITS -> {
                     val u = config.units
@@ -110,6 +120,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     Section("Pression"); Choice(listOf("" to "D'origine", "bar" to "bar", "kPa" to "kPa", "psi" to "psi"), u.pressure) { set(u.copy(pressure = it)) }
                 }
                 Page.UPLOAD -> Upload(store, config)
+                Page.VPN -> VpnPage(store, config)
                 Page.TRIPS -> {
                     SwitchLine("Continuer après un court arrêt", "Un plein ou une course de moins de 30 minutes ne remet pas le trajet à zéro.", config.tripPause) { on -> store.update { it.copy(tripPause = on) } }
                     SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }
@@ -130,11 +141,13 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
                 }
                 Page.ZONES -> {
+                    if (!Edition.lite) {
                     SwitchLine("Limitations de vitesse", "Le panneau de la route suivie, et une alerte à partir de 3 km/h de trop.", config.limits == true) { on -> store.update { it.copy(limits = on) } }
                     if (config.limits == true) SwitchLine("Dire les excès à voix haute", "« Trop vite. Limite 50. »", config.voiceLimits) { on -> store.update { it.copy(voiceLimits = on) } }
                     Hint(LIMITS_PRIVACY)
                     Hint("La carte peut se tromper ou dater, et ne connaît ni les travaux, ni la pluie, ni le permis probatoire : le panneau au bord de la route compte seul. « Probable » : aucun panneau connu, l'appli applique la règle générale.")
                     Hint("Limitations : © contributeurs OpenStreetMap (ODbL), IGN BD TOPO. Sanctions : service-public.gouv.fr, décembre 2025.")
+                    }
                     SwitchLine("Signaler les zones de danger", "Pendant le trajet, un bandeau et une notification à l'entrée de chaque zone.", config.zones) { on -> store.update { it.copy(zones = on) } }
                     if (config.zones) SwitchLine("Les dire à voix haute", "« Zone de danger. Prudence. »", config.voiceZones) { on -> store.update { it.copy(voiceZones = on) } }
                     if (config.zones && !config.gps) Hint("Active aussi Position GPS dans les réglages : sans elle, aucune zone ne peut être signalée.")
@@ -197,7 +210,7 @@ private fun Upload(store: ConfigStore, config: Config) {
         testing = true; result = null
         val tested = url
         scope.launch {
-            val r = withContext(Dispatchers.IO) { HaSender(tested).sendPatiently(emptyList()) }
+            val r = withContext(Dispatchers.IO) { app.vpn.hold("test"); try { app.vpn.await(); HaSender(tested).sendPatiently(emptyList()) } finally { app.vpn.release("test") } }
             result = when (r) {
                 HaSender.Result.Ok -> true to "Home Assistant répond et accepte cette application."
                 HaSender.Result.UnknownWebhook -> false to HaSender.UNKNOWN + ". Si tu viens de scanner le QR code, valide d'abord la fenêtre dans Home Assistant."
@@ -294,7 +307,7 @@ private fun AlarmDialog(config: Config, a: Alarm?, dismiss: () -> Unit, save: (A
     var above by rememberSaveable { mutableStateOf(a?.above ?: true) }
     var level by rememberSaveable { mutableStateOf(a?.threshold?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "110") }
     var list by remember { mutableStateOf(false) }
-    val pids = remember(vehicle) { config.vehicles.find { it.id == vehicle }?.pids.orEmpty() + StandardPids.ALL + Reader.VOLTAGE + TripComputer.ALL }
+    val pids = remember(vehicle) { config.vehicles.find { it.id == vehicle }?.pids.orEmpty() + StandardPids.ALL + Reader.VOLTAGE + if (Edition.lite) listOf(TripComputer.TRIP_KM) else TripComputer.ALL }
     val pid = pids.find { Readings.id(it) == pidId }
     val value = level.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     AlertDialog(dismiss, {
@@ -327,7 +340,7 @@ private fun Help() {
     }
     if (journal) Text(if (lines.isEmpty()) "Journal vide" else lines.takeLast(120).joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
     Section("À propos")
-    Hint("OBD2HA ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'y modifie rien, sauf l'effacement des codes défaut quand tu le confirmes. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
+    Hint("${Edition.name} ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'y modifie rien, sauf l'effacement des codes défaut quand tu le confirmes. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
     Hint("Ne manipule pas le téléphone en conduisant.")
 }
 

@@ -1,5 +1,7 @@
 package io.github.marlboro62.obd2ha.core
 
+import io.github.marlboro62.obd2ha.Edition
+
 /** Consommation, coût, autonomie, turbo et puissance, calculés à partir des mesures lues et des caractéristiques de la voiture. */
 class TripComputer(private val readings: Readings, saved: String = "") {
     private var last = 0L
@@ -148,6 +150,7 @@ class TripComputer(private val readings: Readings, saved: String = "") {
 
         /** Calculs possibles avec ce que la voiture donne et ce qui est renseigné, pour ne pas afficher de cases vides. */
         fun available(v: Vehicle, read: Set<String>): List<Pid> {
+            if (Edition.lite) return if ("kd" in read) listOf(TRIP_KM) else emptyList()
             val p = v.profile
             val petrol = p.fuel != Fuel.UNKNOWN && p.fuel != Fuel.DIESEL
             val flow = "k5e" in read || "kc" in read && (

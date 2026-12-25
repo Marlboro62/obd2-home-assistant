@@ -10,12 +10,16 @@ val cle = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// Édition Lite : ./gradlew :app:assembleRelease -Plite (elle s'installe à côté de la complète)
+val lite = hasProperty("lite")
+
 android {
     namespace = "io.github.marlboro62.obd2ha"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.marlboro62.obd2ha"
+        applicationId = "io.github.marlboro62.obd2ha" + if (lite) ".lite" else ""
+        buildConfigField("boolean", "LITE", "$lite")
         minSdk = 26
         targetSdk = 36
         versionCode = (property("obd2haCode") as String).toInt()
@@ -36,6 +40,14 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "regles.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    // Ni listes de PID, ni logos, ni autorisations de la dashcam dans l'édition Lite
+    if (lite) {
+        sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
+        for (type in listOf("debug", "release")) sourceSets.getByName(type) {
+            manifest.srcFile("src/lite/AndroidManifest.xml"); res.srcDir("src/lite/res")
         }
     }
 

@@ -1,5 +1,6 @@
 package io.github.marlboro62.obd2ha.service
 
+import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.core.ElmClient
 import io.github.marlboro62.obd2ha.core.FaultReport
 import io.github.marlboro62.obd2ha.core.FreezeFrame
@@ -19,7 +20,7 @@ object Diagnostic {
     val waiting: Boolean get() = asked != null
 
     fun ask(a: Ask) {
-        if (state.value.busy) return
+        if (state.value.busy || a == Ask.CLEAR && Edition.lite) return
         state.update { it.copy(busy = true, message = "", report = it.report.takeIf { _ -> a != Ask.READ }, freeze = it.freeze.takeIf { _ -> a != Ask.READ }) }
         asked = a
     }

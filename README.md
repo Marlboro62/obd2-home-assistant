@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.32, première version d'essai.
+> Version 0.2.33, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -120,6 +120,10 @@ Chaque conducteur installe l'application et scanne le même QR code. Une voiture
 
 Le plus simple est de copier les réglages : **Réglages > Sauvegarde** sur le premier téléphone, puis **Reprendre une sauvegarde** sur le second. Les PID, donc les capteurs, sont ainsi identiques. La distance cumulée, le carburant restant et l'autonomie s'additionnent entre les téléphones (application et intégration 0.2.21 au moins). Pendant qu'un téléphone lit la voiture, la position envoyée par un autre est ignorée. Supprimer un PID sur un téléphone retire son capteur pour tous.
 
+## VPN WireGuard
+
+Si Home Assistant ou le NAS ne sont joignables que depuis la maison, Réglages > VPN fait allumer un tunnel de l'appli WireGuard officielle pendant la lecture et l'envoi des vidéos vers un NAS, puis le fait couper. Les clés restent dans WireGuard. À préparer une fois : activer « Autoriser les applications de contrôle à distance » dans ses paramètres avancés, autoriser OBD2HA, et indiquer le nom exact du tunnel. En Wi-Fi, le tunnel n'est pas utilisé, sauf si l'option est cochée. Un tunnel allumé à la main n'est jamais coupé.
+
 ## Dashcam
 
 **Réglages > Dashcam** active une caméra du téléphone pendant la lecture, écran éteint compris. L'enregistrement se fait en séquences de 3 minutes ; les plus anciennes sont effacées quand la place choisie est pleine. Un choc, un freinage d'urgence ou le bouton **Protéger** met une séquence à l'abri. La date, la vitesse, le régime, la voiture et, en haut, le **conducteur** peuvent être écrits sur l'image. Le conducteur se règle sur chaque téléphone ; il figure aussi dans le nom des vidéos.
@@ -136,4 +140,4 @@ Google Drive demande que l'application soit déclarée auprès de Google par cel
 
 ## Compiler
 
-Android Studio, ou `./gradlew :app:assembleDebug`. Tests : `./gradlew :app:testDebugUnitTest`, puis `pytest` pour l'intégration (avec `pytest-homeassistant`, dans la version de Home Assistant visée). Signature : [docs/PUBLICATION.md](docs/PUBLICATION.md). Confidentialité : [docs/CONFIDENTIALITE.md](docs/CONFIDENTIALITE.md). Code tiers : [LICENCES-TIERCES.md](LICENCES-TIERCES.md).
+Android Studio, ou `./gradlew :app:assembleDebug`. Édition Lite, réduite à une voiture et aux mesures standard, installable à côté de la complète : ajouter `-Plite`. Tests : `./gradlew :app:testDebugUnitTest`, puis `pytest` pour l'intégration (avec `pytest-homeassistant`, dans la version de Home Assistant visée). Signature : [docs/PUBLICATION.md](docs/PUBLICATION.md). Confidentialité : [docs/CONFIDENTIALITE.md](docs/CONFIDENTIALITE.md). Code tiers : [LICENCES-TIERCES.md](LICENCES-TIERCES.md).

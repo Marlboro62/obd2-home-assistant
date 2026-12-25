@@ -78,6 +78,10 @@ data class Config(
     val cloud: Cloud = Cloud(),
     val cloud2: Cloud = Cloud(),
     val cloud3: Cloud = Cloud(),
+    /** Passer par un tunnel de l'appli WireGuard, par son nom ; en Wi-Fi seulement si demandé. */
+    val vpn: Boolean = false,
+    val vpnTunnel: String = "",
+    val vpnWifi: Boolean = false,
     /** Numéro tiré au hasard : distingue les téléphones d'une même voiture. */
     val phone: String = "",
 ) {
@@ -103,6 +107,7 @@ object Json {
         .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
         .put("watchFaults", c.watchFaults).put("warmUp", c.warmUp).put("voiceEngine", c.voiceEngine).put("tripPause", c.tripPause)
         .put("remind", c.remind).put("nightLook", c.nightLook).put("map", c.map)
+        .put("vpn", c.vpn).put("vpnTunnel", c.vpnTunnel).put("vpnWifi", c.vpnWifi)
         .put("cam", c.cam).put("camSound", c.camSound).put("camFront", c.camFront).put("camBackLens", lens(c.camBackLens)).put("camFrontLens", lens(c.camFrontLens)).put("camSport", c.camSport).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText).put("driver", c.driver).put("camTold", c.camTold)
         .put("cloud", cloud(c.cloud)).put("cloud2", cloud(c.cloud2)).put("cloud3", cloud(c.cloud3)).put("phone", c.phone)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
@@ -124,6 +129,7 @@ object Json {
             limits = if (o.has("limits")) o.optBoolean("limits") else null, voiceLimits = o.optBoolean("voiceLimits", true),
             watchFaults = o.optBoolean("watchFaults", true), warmUp = o.optBoolean("warmUp", true), voiceEngine = o.optBoolean("voiceEngine", true), tripPause = o.optBoolean("tripPause", true),
             remind = o.optBoolean("remind", true), nightLook = o.optString("nightLook"), map = o.optBoolean("map"),
+            vpn = o.optBoolean("vpn"), vpnTunnel = o.optString("vpnTunnel"), vpnWifi = o.optBoolean("vpnWifi"),
             cam = o.optBoolean("cam"), camSound = o.optBoolean("camSound"), // « camHd » : 1080p dans la 0.2.21
             camFront = o.optBoolean("camFront"), camBackLens = lens(o.optJSONObject("camBackLens"), if (o.optBoolean("camHd")) Lens(Definition.FHD) else Lens()), camFrontLens = lens(o.optJSONObject("camFrontLens"), Lens()), camSport = o.optBoolean("camSport"),
             camGb = o.optInt("camGb", 5).coerceIn(1, 500),

@@ -45,6 +45,7 @@ class App : Application() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    val vpn by lazy { io.github.marlboro62.obd2ha.service.Vpn(this, scope) { store.config.value } }
 
     /** Dernière réponse de Home Assistant, par voiture. */
     val registrations = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -75,14 +76,16 @@ class App : Application() {
             lock.withLock {
                 val c = store.config.value
                 if (HaSender.problem(c.url) != null) return@withLock
-                for (v in c.vehicles.filter { it.named && (all || it.haName.isEmpty() || it.removed.isNotEmpty() || it.synced != Payload.signature(it)) }) {
+                val cars = c.vehicles.filter { it.named && (all || it.haName.isEmpty() || it.removed.isNotEmpty() || it.synced != Payload.signature(it)) }
+                if (cars.isNotEmpty()) { vpn.hold("fiche"); vpn.await() }
+                try { for (v in cars) {
                     val r = HaSender(c.url).register(v)
                     registrations.update { it + (v.id to r.message) }
                     Live.log("${v.name} : ${r.message}")
                     // Le nom a pu changer pendant l'échange
                     if (r.name != null) store.update { now -> now.copy(vehicles = now.vehicles.map { if (it.id == v.id && it.name == v.name && now.url == c.url) it.copy(haName = r.name, synced = Payload.signature(v), removed = if (r.removed) it.removed - v.removed else it.removed) else it }) }
-                }
-                if (!fills) return@withLock
+                } } finally { vpn.release("fiche") }
+                if (!fills || Edition.lite) return@withLock
                 for (v in store.config.value.vehicles.filter { it.named && it.haName.isNotEmpty() }) {
                     val ha = HaSender(c.url)
                     if (ha.send(listOf("profileName" to v.name, Fill.ask(v)) + Counters.ask(c.phone, v)) == HaSender.Result.Ok) receive(v.id, ha)

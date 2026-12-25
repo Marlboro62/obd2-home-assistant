@@ -30,6 +30,7 @@ import io.github.marlboro62.obd2ha.core.Kind
 import io.github.marlboro62.obd2ha.core.Sprint
 import io.github.marlboro62.obd2ha.core.Sun
 import io.github.marlboro62.obd2ha.data.Backup
+import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.Status
@@ -147,6 +148,7 @@ fun BackupPage(running: Boolean) {
     OutlinedButton({ load.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !running) { Text("Reprendre une sauvegarde") }
     if (running) Hint("Arrête d'abord la lecture dans Direct pour reprendre une sauvegarde.")
     if (message.isNotEmpty()) Text(message)
+    if (Edition.lite) return
     Section("Même voiture sur un autre téléphone")
     Hint("Enregistre une sauvegarde ici, envoie le fichier à l'autre téléphone et reprends-le là-bas, puis scannes-y le QR code de Home Assistant. Une voiture qui porte le même nom garde les mêmes capteurs, et les compteurs s'additionnent.")
 }
