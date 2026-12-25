@@ -70,11 +70,22 @@ data class Config(
     val camShock: Double = 2.0,
     /** Date, vitesse et régime écrits sur l'image. */
     val camText: Boolean = true,
+    /** Qui conduit avec ce téléphone : en haut des vidéos et dans leur nom. */
+    val driver: String = "",
+    /** Derniers réglages des vidéos annoncés à Home Assistant hors lecture. */
+    val camTold: String = "",
+    /** Destinations des vidéos : chacune reçoit sa copie. « Effacer après l'envoi » se lit sur la première et vaut pour toutes. */
     val cloud: Cloud = Cloud(),
+    val cloud2: Cloud = Cloud(),
+    val cloud3: Cloud = Cloud(),
     /** Numéro tiré au hasard : distingue les téléphones d'une même voiture. */
     val phone: String = "",
 ) {
     val camLens: Lens get() = if (camFront) camFrontLens else camBackLens
+    val clouds: List<Cloud> get() = listOf(cloud, cloud2, cloud3)
+    fun with(slot: Int, c: Cloud) = when (slot) { 0 -> copy(cloud = c); 1 -> copy(cloud2 = c); else -> copy(cloud3 = c) }
+    /** « Mercedes Camille » */
+    fun crew(car: String): String = listOf(car.trim(), driver.trim()).filter { it.isNotEmpty() }.joinToString(" ")
     val pauseMs: Long get() = if (tripPause) 30 * 60_000L else 2 * 60_000L
 }
 
@@ -88,8 +99,8 @@ object Json {
         .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
         .put("watchFaults", c.watchFaults).put("warmUp", c.warmUp).put("voiceEngine", c.voiceEngine).put("tripPause", c.tripPause)
         .put("remind", c.remind).put("nightLook", c.nightLook).put("map", c.map)
-        .put("cam", c.cam).put("camSound", c.camSound).put("camFront", c.camFront).put("camBackLens", lens(c.camBackLens)).put("camFrontLens", lens(c.camFrontLens)).put("camSport", c.camSport).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText)
-        .put("cloud", cloud(c.cloud)).put("phone", c.phone)
+        .put("cam", c.cam).put("camSound", c.camSound).put("camFront", c.camFront).put("camBackLens", lens(c.camBackLens)).put("camFrontLens", lens(c.camFrontLens)).put("camSport", c.camSport).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText).put("driver", c.driver).put("camTold", c.camTold)
+        .put("cloud", cloud(c.cloud)).put("cloud2", cloud(c.cloud2)).put("cloud3", cloud(c.cloud3)).put("phone", c.phone)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
 
@@ -112,7 +123,7 @@ object Json {
             cam = o.optBoolean("cam"), camSound = o.optBoolean("camSound"), // « camHd » : 1080p dans la 0.2.21
             camFront = o.optBoolean("camFront"), camBackLens = lens(o.optJSONObject("camBackLens"), if (o.optBoolean("camHd")) Lens(Definition.FHD) else Lens()), camFrontLens = lens(o.optJSONObject("camFrontLens"), Lens()), camSport = o.optBoolean("camSport"),
             camGb = o.optInt("camGb", 5).coerceIn(1, 500),
-            camShock = o.optDouble("camShock", 2.0).coerceIn(0.5, 10.0), camText = o.optBoolean("camText", true), cloud = o.optJSONObject("cloud")?.let(::cloud) ?: Cloud(), phone = o.optString("phone"),
+            camShock = o.optDouble("camShock", 2.0).coerceIn(0.5, 10.0), camText = o.optBoolean("camText", true), driver = o.optString("driver"), camTold = o.optString("camTold"), cloud = o.optJSONObject("cloud")?.let(::cloud) ?: Cloud(), cloud2 = o.optJSONObject("cloud2")?.let(::cloud) ?: Cloud(), cloud3 = o.optJSONObject("cloud3")?.let(::cloud) ?: Cloud(), phone = o.optString("phone"),
         )
     }
 
@@ -196,7 +207,7 @@ object Json {
 object Backup {
     /** Sans [address], ni l'adresse privée de Home Assistant ni le mot de passe du serveur de vidéos n'y figurent : le QR code la redonne. */
     fun write(c: Config, address: Boolean): String = JSONObject().put("app", "obd2ha").put("backup", 1)
-        .put("config", JSONObject(Json.write(if (address) c else c.copy(url = "", cloud = c.cloud.open())))).toString(1)
+        .put("config", JSONObject(Json.write(if (address) c else c.copy(url = "", cloud = c.cloud.open(), cloud2 = c.cloud2.open(), cloud3 = c.cloud3.open())))).toString(1)
 
     /** Réglages du fichier, ou null si ce n'est pas une sauvegarde d'OBD2HA. */
     fun read(text: String): Config? = try {
@@ -204,6 +215,9 @@ object Backup {
         if (o.optString("app") != "obd2ha" || o.optInt("backup") != 1) null else Json.read(o.getJSONObject("config").toString()).takeIf { c -> c.vehicles.map { it.id }.distinct().size == c.vehicles.size }
     } catch (e: org.json.JSONException) { null }
 
-    /** Remplace tout. L'adresse actuelle reste si la sauvegarde n'en contient pas, et les voitures sont annoncées à nouveau. */
-    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, cloud = if (saved.cloud == now.cloud.open()) now.cloud else saved.cloud, phone = Counters.newPhone(), vehicles = saved.vehicles.map { Counters.handOver(it).copy(haName = "", synced = "") })
+    /** Le mot de passe actuel ne sert que si la destination est la même. */
+    private fun own(now: Cloud, saved: Cloud) = if (saved == now.open()) now else saved
+
+    /** Remplace tout, sauf le conducteur : la sauvegarde peut venir du téléphone d'un autre. L'adresse actuelle reste si la sauvegarde n'en contient pas, et les voitures sont annoncées à nouveau. */
+    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, cloud = own(now.cloud, saved.cloud), cloud2 = own(now.cloud2, saved.cloud2), cloud3 = own(now.cloud3, saved.cloud3), phone = Counters.newPhone(), driver = now.driver, camTold = "", vehicles = saved.vehicles.map { Counters.handOver(it).copy(haName = "", synced = "") })
 }

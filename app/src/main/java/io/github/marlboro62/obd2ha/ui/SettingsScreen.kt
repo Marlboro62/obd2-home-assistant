@@ -50,7 +50,7 @@ enum class Page(val title: String, val hint: String) {
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence"),
     TRIPS("Trajets", "Enregistrement, carte, courbes"),
     CAMERA("Dashcam", "Filmer la route, son, vidéos"),
-    CLOUD("Envoi des vidéos", "Drive, Synology, Amazon S3…"),
+    CLOUD("Envoi des vidéos", "NAS, Google Drive, S3, clé USB : jusqu'à trois"),
     ENGINE("Surveillance du moteur", "Codes défaut, moteur froid"),
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),

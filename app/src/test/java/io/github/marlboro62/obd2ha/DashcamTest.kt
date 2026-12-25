@@ -199,14 +199,17 @@ class DashcamTest {
     }
 
     @Test fun etatPourHomeAssistant() {
-        fun r(s: CamState, on: Boolean = true) = s.report(on, Cloud()).map { it.second }.takeLast(3)
-        assertEquals(listOf("cam_on", "backup", "host", "cam", "mic", "cam_info"), CamState().report(true, Cloud()).map { it.first })
-        fun sent(c: Cloud, on: Boolean = true) = CamState().report(on, c).take(3).map { it.second }
+        fun r(s: CamState, on: Boolean = true) = s.report(on, listOf(Cloud())).map { it.second }.takeLast(3)
+        assertEquals(listOf("cam_on", "backup", "host", "host2", "host3", "cam", "mic", "cam_info"), CamState().report(true, listOf(Cloud())).map { it.first })
+        fun sent(c: Cloud, on: Boolean = true) = CamState().report(on, listOf(c)).take(3).map { it.second }
         assertEquals(listOf("0", "0", "none"), sent(Cloud(), false)); assertEquals(listOf("1", "1", "drive"), sent(Cloud(CloudKind.DRIVE))); assertEquals(listOf("1", "0", "drive"), sent(Cloud(CloudKind.DRIVE, auto = false)))
         val w = Cloud(CloudKind.WEBDAV, "https://nas.exemple.fr:5006/v", "moi", "SECRET", "b", "r")
         assertEquals(listOf("synology", "synology", "webdav", "none"), listOf(w, w.copy(url = "https://moi.synology.me/v"), w.copy(url = "https://nuage.fr/dav"), w.copy(secret = "")).map { it.host })
         assertEquals(listOf("amazon_s3", "s3"), listOf("https://s3.eu-west-3.amazonaws.com", "https://s3.fr-par.scw.cloud").map { w.copy(kind = CloudKind.S3, url = it).host })
-        assertTrue(CamState().report(true, w).none { "exemple" in it.second || "moi" in it.second || "SECRET" in it.second })
+        val usb = Cloud(CloudKind.USB, "content://fournisseur/tree/ABCD-1234%3AVideos")
+        assertEquals(listOf("1", "synology", "usb", "none"), CamState().report(true, listOf(w.copy(auto = false), Cloud(), usb)).map { it.second }.subList(1, 5))
+        assertTrue(CamState().report(true, listOf(usb)).none { "ABCD" in it.second })
+        assertTrue(CamState().report(true, listOf(w)).none { "exemple" in it.second || "moi" in it.second || "SECRET" in it.second })
         assertEquals(listOf("0", "0", "Désactivée dans l'appli"), r(CamState(), false))
         assertEquals(listOf("1", "1", "720p"), r(CamState("720p", true, 5, sound = true))); assertEquals(listOf("1", "0", "720p"), r(CamState("720p", true, 5)))
         assertEquals(listOf("0", "0", "Moteur éteint"), r(CamState(sound = true, problem = "Moteur éteint")))
@@ -217,6 +220,15 @@ class DashcamTest {
         assertFalse(b.step(null, false)); assertFalse(b.step(16, false)); assertTrue(b.step(15, false))
         assertTrue("pas de va-et-vient", b.step(17, false)); assertFalse("branché", b.step(15, true)); assertTrue("débranché", b.step(15, false)); assertFalse(b.step(20, false))
         assertFalse(b.step(6, true)); assertTrue("branché mais presque vide", b.step(5, true)); assertTrue(b.step(7, true)); assertFalse(b.step(8, true))
-        assertEquals("Batterie du téléphone faible", CamState(problem = "Batterie du téléphone faible").report(true, Cloud()).last().second)
+        assertEquals("Batterie du téléphone faible", CamState(problem = "Batterie du téléphone faible").report(true, listOf(Cloud())).last().second)
+    }
+
+    @Test fun conducteur() {
+        val c = Config(driver = " Camille "); assertEquals("Mercedes Camille", c.crew("Mercedes")); assertEquals("Mercedes", Config().crew("Mercedes")); assertEquals("Camille", c.crew(""))
+        assertEquals("Camille", Json.read(Json.write(Config(driver = "Camille"))).driver); assertEquals("", Json.read("{}").driver)
+        assertTrue(Clips(dir).begin(c.crew("Mercedes"), 0).name.endsWith("_Mercedes-Camille.part"))
+        // La sauvegarde d'un téléphone ne donne pas son conducteur à l'autre
+        val saved = Backup.read(Backup.write(Config(driver = "Camille"), false))!!
+        assertEquals("Louise", Backup.restore(Config(driver = "Louise"), saved).driver); assertEquals("", Backup.restore(Config(), saved).driver)
     }
 }

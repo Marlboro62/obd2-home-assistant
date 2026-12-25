@@ -8,20 +8,22 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /** Une séquence filmée. L'état tient dans les noms : rien à tenir à jour à côté. */
-data class Clip(val file: File, val kept: Boolean, val sent: Boolean) {
+data class Clip(val file: File, val kept: Boolean, /** Destinations qui l'ont reçue. */ val sentTo: Set<Int> = emptySet()) {
+    val sent: Boolean get() = sentTo.isNotEmpty()
     val bytes: Long get() = file.length()
 }
 
 /** Séquences de la dashcam, dans un dossier de l'appli. */
 class Clips(val dir: File) {
-    private fun mark(f: File) = File(dir, f.name + SENT)
+    private fun mark(f: File, slot: Int) = File(dir, f.name + SENT + if (slot == 0) "" else "${slot + 1}")
+    private fun marks(f: File) = SLOTS.filter { mark(f, it).exists() }.toSet()
 
-    fun list(): List<Clip> = dir.listFiles().orEmpty().filter { it.name.endsWith(".mp4") }.sortedBy { it.name }.map { Clip(it, it.name.endsWith(KEPT), mark(it).exists()) }
+    fun list(): List<Clip> = dir.listFiles().orEmpty().filter { it.name.endsWith(".mp4") }.sortedBy { it.name }.map { Clip(it, it.name.endsWith(KEPT), marks(it)) }
 
     /** Fichier en cours d'écriture, invisible jusqu'à [finish]. */
     fun begin(vehicle: String, now: Long): File {
         dir.mkdirs()
-        val car = vehicle.replace(Regex("[^\\p{L}\\p{N}-]"), "-").take(30).ifEmpty { "trajet" }
+        val car = vehicle.replace(Regex("[^\\p{L}\\p{N}-]"), "-").take(50).ifEmpty { "trajet" }
         return File(dir, "${SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(now))}_$car$PART")
     }
 
@@ -34,30 +36,30 @@ class Clips(val dir: File) {
     fun keep(f: File, on: Boolean): File {
         val base = f.name.removeSuffix(KEPT).removeSuffix(".mp4"); val to = File(dir, base + if (on) KEPT else ".mp4")
         if (to == f || !f.exists()) return f
-        val sent = mark(f).exists()
+        val sent = marks(f)
         if (!f.renameTo(to)) return f
-        if (sent) { mark(f).delete(); sent(to) }
+        for (s in sent) { mark(f, s).delete(); sent(to, s) }
         return to
     }
 
     /** La séquence a pu être protégée pendant l'envoi : elle est retrouvée sous son nouveau nom. */
     fun current(f: File): File? = f.takeIf { it.exists() } ?: listOf(KEPT, ".mp4").map { File(dir, f.name.removeSuffix(KEPT).removeSuffix(".mp4") + it) }.find { it.exists() }
 
-    fun sent(f: File) { mark(f).createNewFile() }
+    fun sent(f: File, slot: Int = 0) { mark(f, slot).createNewFile() }
     /** Tout est de nouveau à envoyer. */
-    fun forget() { list().forEach { mark(it.file).delete() } }
-    fun delete(f: File) { mark(f).delete(); f.delete() }
+    fun forget(slot: Int? = null) { list().forEach { c -> for (s in SLOTS) if (slot == null || s == slot) mark(c.file, s).delete() } }
+    fun delete(f: File) { SLOTS.forEach { mark(f, it).delete() }; f.delete() }
 
     /** Restes d'un arrêt brutal : une vidéo non terminée est illisible. */
-    fun clean() { dir.listFiles().orEmpty().filter { it.name.endsWith(PART) || it.name.endsWith(SENT) && !File(dir, it.name.removeSuffix(SENT)).exists() }.forEach { it.delete() } }
+    fun clean() { dir.listFiles().orEmpty().filter { it.name.endsWith(PART) || SENT in it.name && !File(dir, it.name.substringBefore(SENT)).exists() }.forEach { it.delete() } }
 
     /** Fait de la place : d'abord ce qui est déjà envoyé, puis le plus ancien. Jamais les séquences protégées. */
-    fun trim(max: Long) {
+    fun trim(max: Long, safe: (Clip) -> Boolean = { it.sent }) {
         val all = list(); var used = all.sumOf { it.bytes }
-        for (c in all.filter { !it.kept }.sortedBy { !it.sent }) { if (used <= max) return; used -= c.bytes; delete(c.file) }
+        for (c in all.filter { !it.kept }.sortedBy { !safe(it) }) { if (used <= max) return; used -= c.bytes; delete(c.file) }
     }
 
-    private companion object { const val KEPT = "_gardee.mp4"; const val PART = ".part"; const val SENT = ".envoyee" }
+    private companion object { val SLOTS = 0..2; const val KEPT = "_gardee.mp4"; const val PART = ".part"; const val SENT = ".envoyee" }
 }
 
 /** Moments à garder : la séquence en cours, et sa voisine si le choc tombe près d'une coupure. */

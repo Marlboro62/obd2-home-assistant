@@ -7,6 +7,7 @@ import io.github.marlboro62.obd2ha.core.Payload
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import io.github.marlboro62.obd2ha.core.CloudKind
 import io.github.marlboro62.obd2ha.core.Fill
 import io.github.marlboro62.obd2ha.core.LimitSource
 import io.github.marlboro62.obd2ha.core.Stations
@@ -14,8 +15,10 @@ import io.github.marlboro62.obd2ha.core.Vehicle
 import io.github.marlboro62.obd2ha.core.ZoneSource
 import io.github.marlboro62.obd2ha.data.Draft
 import io.github.marlboro62.obd2ha.data.Store
+import io.github.marlboro62.obd2ha.service.CamState
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.UploadJob
+import io.github.marlboro62.obd2ha.service.report
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,12 +53,21 @@ class App : Application() {
         super.onCreate()
         store = Store(this)
         zones = ZoneSource(filesDir, { resources.openRawResource(R.raw.zones) })
-        draft = Draft(store).apply { onCommit = { register(); planUploads() } }
+        kinds = store.config.value.clouds.map { it.kind }
+        draft = Draft(store).apply { onCommit = { register(); tellCamera(); renewed(); planUploads() } }
         planUploads()
     }
 
     /** Ce qui n'a pas pu partir, par exemple après un redémarrage du téléphone. */
-    private fun planUploads() { scope.launch { if (!Live.cam.value.filming) UploadJob.plan(this@App) } }
+    fun planUploads() { scope.launch { if (!Live.cam.value.filming && !Live.uploads.value.busy) UploadJob.plan(this@App) } }
+
+    @Volatile private var kinds = emptyList<CloudKind>()
+
+    /** Un autre service n'a encore rien reçu : les vidéos encore sur le téléphone sont à lui envoyer. */
+    private fun renewed() {
+        val now = store.config.value.clouds.map { it.kind }; val old = kinds; kinds = now
+        now.forEachIndexed { i, k -> if (k != old.getOrNull(i) && k != CloudKind.NONE) clips.forget(i) }
+    }
 
     /** Crée dans Home Assistant les voitures qui n'y sont pas, et y reporte les PID renommés ou supprimés. Avec [fills], demande aussi les nouveaux pleins ; avec [all], renvoie tout, même déjà transmis. */
     fun register(fills: Boolean = false, all: Boolean = false) {
@@ -75,6 +87,19 @@ class App : Application() {
                     val ha = HaSender(c.url)
                     if (ha.send(listOf("profileName" to v.name, Fill.ask(v)) + Counters.ask(c.phone, v)) == HaSender.Result.Ok) receive(v.id, ha)
                 }
+            }
+        }
+    }
+
+    /** Hébergeur ou dashcam changés : Home Assistant l'apprend dès l'enregistrement, sans attendre le prochain trajet. Pendant une lecture, chaque envoi le dit déjà. */
+    private fun tellCamera() {
+        scope.launch {
+            lock.withLock {
+                val c = store.config.value; val cars = c.vehicles.filter { it.named && it.haName.isNotEmpty() }
+                val now = listOf(c.cam, c.clouds.any { it.auto && it.host != "none" }, c.clouds.map { it.host }.filter { it != "none" }.joinToString(",")).joinToString("|")
+                if (HaSender.problem(c.url) != null || Live.status.value.running || cars.isEmpty() || now == c.camTold) return@withLock
+                val said = CamState(problem = "Lecture arrêtée").report(c.cam, c.clouds)
+                if (cars.all { HaSender(c.url).sendPatiently(listOf("profileName" to it.name, "phone" to c.phone) + said) == HaSender.Result.Ok }) store.update { it.copy(camTold = now) }
             }
         }
     }

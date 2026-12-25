@@ -670,6 +670,7 @@ class AppTest {
         ui.onNodeWithText("Ne plus protéger").performScrollTo().performClick(); waitFor("protection levée") { app.clips.list().none { it.kept } }
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
         ui.onNodeWithText("Filmer la route").performScrollTo().performClick(); ui.waitForIdle(); shot("47_dashcam")
+        ui.onNodeWithText("Conducteur (facultatif)").performScrollTo().performTextInput("Camille"); ui.waitForIdle(); ui.onNodeWithText("« Mercedes Camille »", substring = true).performScrollTo(); shot("55_conducteur")
         ui.onNodeWithText("Retour").performClick(); ui.onNodeWithText("Envoi des vidéos").performScrollTo().performClick(); shot("48_envoi")
         app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = true)) }; app.draft.discard(); Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState(percent = 100, message = "2 vidéos envoyées"); ui.waitForIdle()
         waitFor("raison affichée") { ui.waitForIdle(); ui.onAllNodesWithText("non protégée", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -678,7 +679,45 @@ class AppTest {
         ui.onNodeWithText("Tout renvoyer").performScrollTo(); shot("54_renvoyer"); ui.onNodeWithText("Tout renvoyer").performClick(); ui.onNodeWithText("Renvoyer").performClick()
         waitFor("tout à renvoyer") { ui.waitForIdle(); app.clips.list().none { it.sent } }
         ui.onNodeWithText("Google Drive").performClick(); ui.waitForIdle(); shot("49_drive"); ui.onNodeWithText("Amazon S3 et compatibles").performClick(); ui.waitForIdle(); shot("50_s3")
+        ui.onNodeWithText("2 · Aucune").performScrollTo().performClick(); ui.waitForIdle(); ui.onNodeWithText("Clé USB du téléphone").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("2 · USB").performScrollTo().assertIsDisplayed(); shot("57_destinations"); ui.onNodeWithText("Choisir le dossier").performScrollTo(); shot("58_usb"); ui.onNodeWithText("Pour toutes les destinations").performScrollTo(); shot("59_toutes")
         app.draft.discard()
+    }
+
+    /** Changer d'hébergeur sans voiture en marche se voit tout de suite dans Home Assistant. */
+    @Test fun hebergeurAnnonce() {
+        val got = CopyOnWriteArrayList<Map<String, String>>(); var code = 200
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            val form = String(x.requestBody.readBytes()).split('&').filter { '=' in it }.associate { p -> p.split('=', limit = 2).map { java.net.URLDecoder.decode(it, "UTF-8") }.let { it[0] to it[1] } }
+            if ("cam" in form) got += form
+            val b = "OBD2HA existing:${form["profileName"]}".toByteArray(); x.sendResponseHeaders(code, b.size.toLong()); x.responseBody.use { it.write(b) }
+        }
+        server.start()
+        try {
+            val v = Vehicle("m", "Mercedes", LinkType.WIFI, "127.0.0.1:1", haName = "Mercedes")
+            app.store.update { it.copy(url = "http://127.0.0.1:${server.address.port}/api/webhook/essai1234#${"k".repeat(40)}", cam = true, camTold = "", vehicles = listOf(v.copy(synced = io.github.marlboro62.obd2ha.core.Payload.signature(v)), Vehicle("x", "Jamais vue", LinkType.WIFI, "127.0.0.1:1")), cloud = Cloud(CloudKind.DRIVE)) }
+            fun save(change: (io.github.marlboro62.obd2ha.data.Config) -> io.github.marlboro62.obd2ha.data.Config) { app.draft.update(change); app.draft.commit() }
+            save { it.copy(cloud = Cloud(CloudKind.WEBDAV, "https://nas.exemple.fr/webdav", "moi", "SECRET")) }
+            waitFor("annonce") { app.store.config.value.camTold.endsWith("webdav") }
+            val said = got.filter { it["profileName"] == "Mercedes" }.also { assertEquals(1, it.size) }.single()
+            assertEquals(listOf("webdav", "1", "1", "0", "Lecture arrêtée"), listOf("host", "backup", "cam_on", "cam", "cam_info").map { said[it] })
+            assertTrue(got.none { m -> m.values.any { "exemple" in it || "SECRET" in it } })
+            // Rien de nouveau : rien ne part. Un échec sera retenté au prochain enregistrement.
+            save { it.copy(driver = "Camille") }; Thread.sleep(1_500); assertEquals(1, got.count { it["profileName"] == "Mercedes" })
+            code = 500; save { it.copy(cam = false) }; waitFor("essai raté") { got.count { it["profileName"] == "Mercedes" } == 2 }; Thread.sleep(300); assertTrue(app.store.config.value.camTold.startsWith("true"))
+            code = 200; save { it.copy(driver = "Louise") }; waitFor("rattrapage") { app.store.config.value.camTold.startsWith("false") }
+        } finally { server.stop(0) }
+    }
+
+    @Test fun conducteurEnHaut() {
+        for ((w, h) in listOf(960 to 540, 540 to 960)) for (name in listOf("Camille", "")) {
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF4A7A9C.toInt())
+            io.github.marlboro62.obd2ha.service.Label().draw(c, w.toFloat(), h.toFloat(), name, "25/12/2026 17:01:49   0 km/h   744 tr/min   Mercedes")
+            fun white(y: IntRange) = y.sumOf { j -> (0 until w).count { b.getPixel(it, j) == -1 } }
+            assertEquals(name.isNotEmpty(), white(0 until h / 10) > 0); assertTrue(white(h * 9 / 10 until h) > 0); assertEquals("bords libres", 0, (0 until h).count { b.getPixel(w - 1, it) == -1 })
+            if (name.isNotEmpty()) File("build/captures/56_image_$w.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
     }
 
     @Test fun batterieDuTelephone() {

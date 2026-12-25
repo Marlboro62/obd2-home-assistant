@@ -430,6 +430,14 @@ async def test_video_settings(hass, entry, post) -> None:
     assert state() == ("on", "on", "drive")
     await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", cam_on="0", backup="0", host="none")
     assert state() == ("off", "off", "none")
+    # Trois copies : maison, extérieur, clé USB
+    more = lambda: [hass.states.get(f"sensor.obd2ha_mercedes_{n}hebergeur_videos").state for n in ("", "deuxieme_", "troisieme_")]
+    assert more() == ["none", "none", "none"]
+    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", backup="1", host="webdav", host2="drive", host3="usb")
+    assert more() == ["webdav", "drive", "usb"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert more() == ["webdav", "drive", "usb"]
 
 
 async def test_walking_away(hass, entry, post) -> None:

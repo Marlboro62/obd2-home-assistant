@@ -25,6 +25,9 @@ import io.github.marlboro62.obd2ha.service.ObdService
 import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
+    /** Une clé USB branchée depuis la dernière fois reçoit ses copies. */
+    override fun onStart() { super.onStart(); (application as App).planUploads() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

@@ -123,10 +123,12 @@ fun DashcamPage(store: ConfigStore, config: Config, running: Boolean, cloud: () 
     Section("Protéger en cas de choc")
     Choice(listOf(1.3 to "Sensible", 2.0 to "Normal", 3.0 to "Choc fort"), config.camShock) { v -> store.update { it.copy(camShock = v) } }
     Hint("Un freinage d'urgence protège aussi la séquence. Une séquence protégée n'est jamais effacée toute seule.")
-    SwitchLine("Écrire sur l'image", "Date, vitesse, régime et nom de la voiture.", config.camText) { on -> store.update { it.copy(camText = on) } }
-    OutlinedButton(cloud, Modifier.fillMaxWidth()) { Text(if (config.cloud.kind == CloudKind.NONE) "Envoyer les vidéos ailleurs" else "Envoi : ${config.cloud.kind.label}") }
+    SwitchLine("Écrire sur l'image", "Date, vitesse, régime, voiture et conducteur.", config.camText) { on -> store.update { it.copy(camText = on) } }
+    OutlinedTextField(config.driver, { v -> store.update { it.copy(driver = v.take(20)) } }, Modifier.fillMaxWidth(), label = { Text("Conducteur (facultatif)") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words))
+    Hint("Le prénom de qui conduit avec ce téléphone. Il s'écrit en haut de l'image, et le nom des vidéos devient « ${config.copy(driver = config.driver.ifBlank { "Camille" }).crew("Mercedes")} ». Mets un prénom différent sur chaque téléphone.")
+    OutlinedButton(cloud, Modifier.fillMaxWidth()) { Text(config.clouds.filter { it.kind != CloudKind.NONE }.let { l -> if (l.isEmpty()) "Envoyer les vidéos ailleurs" else "Envoi : " + l.joinToString(", ") { it.short } }) }
     Section("Vidéos")
-    Videos(config.cloud.delete)
+    Videos(config)
     Section("À savoir")
     Hint("Fixe le téléphone sans gêner la vue et branche-le : filmer chauffe et vide la batterie. L'enregistrement se met en pause s'il est trop chaud, ou à 15 % de batterie s'il n'est pas branché. Il s'arrête deux minutes après le moteur. Ne publie pas d'images où l'on reconnaît des visages ou des plaques.")
 }
@@ -140,7 +142,7 @@ fun UploadBar(card: Boolean = false) {
     if (!s.busy && (s.message.isEmpty() || old)) return
     @Composable fun body() = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row {
-            Text(if (s.busy) "Envoi de la vidéo ${s.rank} sur ${s.total}" else s.message.replaceFirstChar(Char::uppercase), Modifier.weight(1f))
+            Text(if (s.busy) "Envoi de la vidéo ${s.rank} sur ${s.total}" + (if (s.to.isEmpty()) "" else " vers ${s.to}") else s.message.replaceFirstChar(Char::uppercase), Modifier.weight(1f))
             if (s.busy || s.percent == 100) Text("${s.percent} %", fontWeight = FontWeight.SemiBold)
         }
         if (s.busy || s.percent == 100) LinearProgressIndicator({ s.percent / 100f }, Modifier.fillMaxWidth().height(8.dp))
@@ -175,7 +177,8 @@ private fun Context.video(c: Clip, share: Boolean) {
 }
 
 @Composable
-private fun Videos(erased: Boolean) {
+private fun Videos(config: Config) {
+    val targets = Uploads.targets(config); val erased = config.cloud.delete && targets.isNotEmpty()
     val context = LocalContext.current; val app = context.applicationContext as App; val scope = rememberCoroutineScope()
     var clips by remember { mutableStateOf<List<Clip>>(emptyList()) }
     var limit by rememberSaveable { mutableIntStateOf(20) }
@@ -193,7 +196,7 @@ private fun Videos(erased: Boolean) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             val (day, time, car) = c.file.name.removeSuffix(".mp4").removeSuffix("_gardee").split('_', limit = 3).let { Triple(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }) }
             Text(day.split('-').reversed().joinToString("/") + " à " + time.chunked(2).take(2).joinToString(" h ") + " · " + car.replace('-', ' '), fontWeight = FontWeight.SemiBold)
-            Hint(listOfNotNull(size(c.bytes), "protégée".takeIf { c.kept }, "envoyée".takeIf { c.sent }, "envoi en cours".takeIf { upload.busy && upload.name == c.file.name }).joinToString(" · "))
+            Hint(listOfNotNull(size(c.bytes), "protégée".takeIf { c.kept }, if (targets.size > 1) targets.filter { it.index in c.sentTo }.joinToString(", ") { it.value.short }.ifEmpty { null }?.let { "envoyée : $it" } else "envoyée".takeIf { c.sent }, "envoi en cours".takeIf { upload.busy && upload.name == c.file.name }).joinToString(" · "))
             FlowRow {
                 TextButton({ context.video(c, false) }) { Text("Lire") }
                 TextButton({ context.video(c, true) }) { Text("Partager") }
@@ -205,17 +208,22 @@ private fun Videos(erased: Boolean) {
     if (clips.size > limit) TextButton({ limit += 20 }) { Text("Voir plus") }
 }
 
-/** Choix du service, essai et envoi. */
+/** Choix des destinations, essai et envoi. */
 @Composable
 fun CloudPage(store: ConfigStore, config: Config) {
-    val app = LocalContext.current.applicationContext as App; val activity = LocalActivity.current; val scope = rememberCoroutineScope()
-    val c = config.cloud; val state by Live.uploads.collectAsStateWithLifecycle()
+    val context = LocalContext.current; val app = context.applicationContext as App; val activity = LocalActivity.current; val scope = rememberCoroutineScope()
+    var slot by rememberSaveable { mutableIntStateOf(0) }
+    val c = config.clouds[slot]; val state by Live.uploads.collectAsStateWithLifecycle()
     val saved by app.store.config.collectAsStateWithLifecycle()
-    fun set(change: (Cloud) -> Cloud) = store.update { it.copy(cloud = change(it.cloud)) }
-    var message by remember(c.kind) { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
+    fun set(change: (Cloud) -> Cloud) = store.update { it.with(slot, change(it.clouds[slot])) }
+    var message by remember(slot, c.kind) { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     Hint("Les vidéos partent une fois le trajet fini et le moteur éteint, dès que le réseau choisi est là et que la batterie du téléphone n'est pas faible. Elles vont directement chez toi ou chez le service choisi.")
+    Section("Destinations")
+    Hint("Jusqu'à trois copies de chaque vidéo : par exemple une à la maison, une à l'extérieur et une de secours sur une clé USB. Si l'une ne répond pas, les autres reçoivent quand même la leur.")
+    Choice(config.clouds.mapIndexed { i, d -> i to "${i + 1} · ${d.short}" }, slot) { slot = it }
+    Section("Destination ${slot + 1}")
     Choice(CloudKind.entries.map { it to it.label }, c.kind) { k -> set { it.to(k) } }
-    if (c.kind == CloudKind.NONE) return
+    if (c.kind != CloudKind.NONE) key(slot) {
     @Composable fun field(label: String, value: String, hidden: Boolean = false, change: (String) -> Unit) = OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
         visualTransformation = if (hidden) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = if (hidden) KeyboardType.Password else KeyboardType.Uri))
     when (c.kind) {
@@ -237,6 +245,18 @@ fun CloudPage(store: ConfigStore, config: Config) {
             field("Identifiant", c.user) { v -> set { it.copy(user = v) } }
             field("Mot de passe", c.secret, true) { v -> set { it.copy(secret = v) } }
         }
+        CloudKind.USB -> {
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                if (uri != null) message = try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    set { it.copy(url = uri.toString()) }; "Dossier choisi. Essaie-le, puis appuie sur Enregistrer."
+                } catch (e: SecurityException) { "Android refuse ce dossier : choisis-en un autre." }
+            }
+            Hint("Branche la clé avec un adaptateur USB-C, puis choisis un dossier dessus. Si Android refuse, crées-y d'abord un dossier. L'appli n'a accès qu'à lui.")
+            Hint("La clé peut rester débranchée : rebranche-la, ouvre l'appli moteur éteint, et les copies en attente se font. Attends la fin avant de la retirer. Préfère une clé en exFAT : FAT32 refuse les fichiers de plus de 4 Go.")
+            if (c.url.isNotEmpty()) Text("Dossier : " + (android.net.Uri.parse(c.url).lastPathSegment.orEmpty().substringAfter(':').ifEmpty { "racine de la clé" }))
+            Button({ try { pick.launch(null) } catch (e: ActivityNotFoundException) { message = "Ce téléphone ne sait pas choisir un dossier." } }, Modifier.fillMaxWidth()) { Text(if (c.url.isEmpty()) "Choisir le dossier" else "Changer de dossier") }
+        }
         else -> {
             Hint("Amazon S3, Backblaze, Scaleway, MinIO… Amazon Photos ne permet pas l'envoi par une autre appli. Crée une clé limitée à ce compartiment.")
             field("Adresse", c.url) { v -> set { it.copy(url = v.trim()) } }
@@ -247,31 +267,34 @@ fun CloudPage(store: ConfigStore, config: Config) {
             field("Clé secrète", c.secret, true) { v -> set { it.copy(secret = v.trim()) } }
         }
     }
-    field("Dossier", c.folder) { v -> set { it.copy(folder = v) } }
+    field(if (c.kind == CloudKind.USB) "Sous-dossier" else "Dossier", c.folder) { v -> set { it.copy(folder = v) } }
     OutlinedButton({
         val p = c.problem()
         if (p != null) message = p else { busy = true; message = "Essai en cours…"; scope.launch {
             message = withContext(Dispatchers.IO) { try { Uploads.remote(app, c) { false }.check(); "Ça marche : les vidéos pourront être envoyées." } catch (e: IOException) { e.message.orEmpty() } }; busy = false
         } }
-    }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Essayer la connexion") }
+    }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (c.kind == CloudKind.USB) "Essayer la clé" else "Essayer la connexion") }
     if (message.isNotEmpty()) Text(message)
     SwitchLine("Envoyer après chaque trajet", "Sinon, seulement avec le bouton du bas.", c.auto) { on -> set { it.copy(auto = on) } }
-    SwitchLine("Aussi avec les données mobiles", "Une heure de vidéo fait environ ${"%.0f".format(Locale.FRANCE, saved.camLens.run { definition.gbPerHour(fps) })} Go avec ta résolution. Sinon, l'envoi attend le Wi-Fi.", c.mobile) { on -> set { it.copy(mobile = on) } }
+    if (c.kind != CloudKind.USB) SwitchLine("Aussi avec les données mobiles", "Une heure de vidéo fait environ ${"%.0f".format(Locale.FRANCE, saved.camLens.run { definition.gbPerHour(fps) })} Go avec ta résolution. Sinon, l'envoi attend le Wi-Fi.", c.mobile) { on -> set { it.copy(mobile = on) } }
     SwitchLine("Seulement les séquences protégées", "Chocs, freinages d'urgence et celles que tu protèges.", c.keptOnly) { on -> set { it.copy(keptOnly = on) } }
-    SwitchLine("Effacer du téléphone après l'envoi", "Sauf les séquences protégées, qui restent jusqu'à ce que tu les supprimes.", c.delete) { on -> set { it.copy(delete = on) } }
-    if (saved.cloud != c) Hint("Appuie sur Enregistrer pour appliquer.") else {
+    }
+    if (config.clouds.all { it.kind == CloudKind.NONE }) return
+    Section("Pour toutes les destinations")
+    SwitchLine("Effacer du téléphone après l'envoi", "Quand chaque destination a reçu sa copie. Sauf les séquences protégées, qui restent jusqu'à ce que tu les supprimes.", config.cloud.delete) { on -> store.update { it.copy(cloud = it.cloud.copy(delete = on)) } }
+    if (saved.clouds != config.clouds) Hint("Appuie sur Enregistrer pour appliquer.") else {
         var again by remember { mutableIntStateOf(0) }; var asking by remember { mutableStateOf(false) }
-        val sent by produceState(0, state, again) { value = withContext(Dispatchers.IO) { app.clips.list().count { it.sent } } }
-        val left by produceState(0, state, again) { value = withContext(Dispatchers.IO) { Uploads.pending(app).size } }
-        val skipped by produceState(0, state, again) { value = withContext(Dispatchers.IO) { Uploads.skipped(app) } }
-        if (!state.busy) Hint(if (left == 0) "Aucune vidéo à envoyer." else "$left à envoyer.")
+        val sent by produceState(0, state, again, slot) { value = withContext(Dispatchers.IO) { app.clips.list().count { slot in it.sentTo } } }
+        val left by produceState("", state, again) { value = withContext(Dispatchers.IO) { val all = Uploads.pending(app); if (Uploads.targets(app.store.config.value).size < 2) (if (all.isEmpty()) "" else "${all.size} à envoyer.") else all.groupBy { it.slot }.values.joinToString(", ") { "${it.size} vers ${it[0].cloud.short}" }.let { if (it.isEmpty()) "" else "À envoyer : $it." } } }
+        val skipped by produceState(0, state, again, slot) { value = withContext(Dispatchers.IO) { Uploads.skipped(app, slot) } }
+        if (!state.busy) Hint(left.ifEmpty { "Aucune vidéo à envoyer." })
         if (skipped > 0) Text((if (skipped == 1) "1 vidéo non protégée reste" else "$skipped vidéos non protégées restent") + " sur le téléphone, à cause du réglage « Seulement les séquences protégées ».")
         UploadBar()
-        Button({ UploadJob.now(app) }, Modifier.fillMaxWidth(), enabled = !state.busy && left > 0) { Text("Envoyer maintenant") }
+        Button({ UploadJob.now(app) }, Modifier.fillMaxWidth(), enabled = !state.busy && left.isNotEmpty()) { Text("Envoyer maintenant") }
         if (sent > 0) {
-            Hint(if (sent == 1) "1 vidéo du téléphone est marquée envoyée." else "$sent vidéos du téléphone sont marquées envoyées.")
+            Hint((if (sent == 1) "1 vidéo du téléphone est marquée envoyée" else "$sent vidéos du téléphone sont marquées envoyées") + " à la destination ${slot + 1}.")
             TextButton({ asking = true }, enabled = !state.busy) { Text("Tout renvoyer") }
         }
-        if (asking) Confirm("Tout renvoyer ?", "Utile après un changement de service. Les vidéos encore sur le téléphone seront de nouveau à envoyer ; celles déjà reçues peuvent se retrouver en double.", "Renvoyer", { asking = false }) { asking = false; scope.launch { withContext(Dispatchers.IO) { app.clips.forget() }; again++ } }
+        if (asking) Confirm("Tout renvoyer ?", "Utile après un changement d'adresse ou de dossier. Les vidéos encore sur le téléphone seront de nouveau à envoyer à la destination ${slot + 1} ; celles déjà reçues peuvent se retrouver en double.", "Renvoyer", { asking = false }) { asking = false; scope.launch { withContext(Dispatchers.IO) { app.clips.forget(slot) }; again++ } }
     }
 }

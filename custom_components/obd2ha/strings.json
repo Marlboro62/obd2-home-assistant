@@ -69,7 +69,8 @@
           "synology": "Synology",
           "webdav": "WebDAV",
           "amazon_s3": "Amazon S3",
-          "s3": "S3 compatible"
+          "s3": "S3 compatible",
+          "usb": "USB drive"
         }
       }
     }

@@ -24,6 +24,7 @@ import com.google.android.gms.tasks.Tasks
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.R
 import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,46 +56,68 @@ object GoogleDrive {
 }
 
 /** [percent] : avancement de tout l'envoi, vidéo [rank] sur [total] ; 100 une fois fini. */
-data class UploadState(val busy: Boolean = false, val name: String = "", val percent: Int = 0, val rank: Int = 0, val total: Int = 0, val message: String = "")
+data class UploadState(val busy: Boolean = false, val name: String = "", val percent: Int = 0, val rank: Int = 0, val total: Int = 0, val message: String = "", /** Destination, quand il y en a plusieurs. */ val to: String = "")
 
-/** Envoi des vidéos, une à la fois. */
+/** Une copie à faire : [clip] vers la destination [slot]. */
+data class Todo(val slot: Int, val cloud: Cloud, val clip: Clip)
+
+/** Envoi des vidéos, une à la fois, vers chaque destination. */
 object Uploads {
     enum class End { DONE, RETRY, REFUSED }
 
-    /** Vidéos laissées de côté par le réglage « Seulement les séquences protégées ». */
-    fun skipped(app: App): Int = if (app.store.config.value.cloud.keptOnly) app.clips.list().count { !it.sent && !it.kept } else 0
+    fun targets(c: Config): List<IndexedValue<Cloud>> = c.clouds.withIndex().filter { it.value.problem() == null }
+    private fun Cloud.wants(clip: Clip) = clip.kept || !keptOnly
 
-    fun pending(app: App): List<Clip> = app.store.config.value.cloud.let { c -> if (c.problem() != null) emptyList() else app.clips.list().filter { !it.sent && (it.kept || !c.keptOnly) } }
+    /** Reçue partout où elle devait l'être : elle peut quitter le téléphone. */
+    fun done(c: Config, clip: Clip) = clip.sent && targets(c).all { (i, t) -> i in clip.sentTo || !t.wants(clip) }
+
+    /** Vidéos laissées de côté par le réglage « Seulement les séquences protégées » de cette destination. */
+    fun skipped(app: App, slot: Int = 0): Int = if (app.store.config.value.clouds[slot].keptOnly) app.clips.list().count { slot !in it.sentTo && !it.kept } else 0
+
+    /** Toutes les copies de la première destination passent avant celles de la suivante. */
+    fun pending(app: App): List<Todo> { val clips = app.clips.list(); return targets(app.store.config.value).flatMap { (i, t) -> clips.filter { i !in it.sentTo && t.wants(it) }.map { Todo(i, t, it) } } }
 
     fun remote(app: App, c: Cloud, stop: () -> Boolean): Remote = when (c.kind) {
         CloudKind.WEBDAV -> WebDav(c, stop)
         CloudKind.S3 -> S3(c, stop)
+        CloudKind.USB -> UsbRemote(app.contentResolver, c, stop)
         CloudKind.DRIVE -> { var got: Pair<Long, String>? = null
             // Un accès dure une heure : il est redemandé avant
             DriveRemote(c, { val now = System.currentTimeMillis(); got?.takeIf { now - it.first < 1_800_000 }?.second ?: GoogleDrive.token(app).also { t -> got = now to t } }, stop) }
         CloudKind.NONE -> throw Refused("Choisis où envoyer les vidéos.")
     }
 
+    /** Une destination en panne n'empêche pas les autres de recevoir leur copie. */
     @Synchronized
-    fun run(app: App, stop: () -> Boolean, progress: (UploadState) -> Unit = {}): End {
-        var count = 0; var gone = 0L
+    fun run(app: App, stop: () -> Boolean, slots: Set<Int> = setOf(0, 1, 2), quiet: Boolean = false, progress: (UploadState) -> Unit = {}): End {
+        // Un autre envoi a pu occuper la place pendant l'attente
+        if (stop()) return End.RETRY
+        val before = Live.uploads.value.message; var count = 0; var gone = 0L; val failed = linkedMapOf<Int, Pair<String, IOException>>()
+        val several = targets(app.store.config.value).size > 1
         fun tell(s: UploadState) { Live.uploads.value = s; progress(s) }
-        fun end(text: String, e: End) = e.also { Live.log("Vidéos : $text"); tell(UploadState(message = text)) }
-        try {
-            while (true) {
-                if (stop()) return end("envoi interrompu, reprise plus tard", End.RETRY)
-                val list = pending(app); val c = app.store.config.value.cloud
-                val clip = list.firstOrNull() ?: return if (count == 0) End.DONE.also { tell(UploadState(message = Live.uploads.value.message)) } else (if (count == 1) "1 vidéo envoyée" else "$count vidéos envoyées").let { Live.log("Vidéos : $it"); tell(UploadState(percent = 100, message = it)); End.DONE }
-                val size = clip.bytes; val all = (gone + list.sumOf { it.bytes }).coerceAtLeast(1); var shown = -1
-                // 100 % seulement quand le service a confirmé la dernière vidéo
-                fun step(done: Long) { val p = ((gone + done.coerceAtMost(size)) * 100 / all).toInt().coerceAtMost(99); if (p != shown) { shown = p; tell(UploadState(true, clip.file.name, p, count + 1, count + list.size)) } }
-                step(0)
-                remote(app, c, stop).send(clip.file, clip.file.name) { done -> step(done) }
-                count++; gone += size
-                app.clips.current(clip.file)?.let { f -> if (c.delete && !f.name.endsWith("_gardee.mp4")) app.clips.delete(f) else app.clips.sent(f) }
+        while (true) {
+            if (stop()) { val text = "envoi interrompu, reprise plus tard"; Live.log("Vidéos : $text"); tell(UploadState(message = text)); return End.RETRY }
+            val list = pending(app).filter { it.slot in slots && it.slot !in failed }; val (slot, c, clip) = list.firstOrNull() ?: break
+            val size = clip.bytes; val all = (gone + list.sumOf { it.clip.bytes }).coerceAtLeast(1); var shown = -1
+            // 100 % seulement quand le service a confirmé la dernière vidéo
+            fun step(done: Long) { val p = ((gone + done.coerceAtMost(size)) * 100 / all).toInt().coerceAtMost(99); if (p != shown) { shown = p; tell(UploadState(true, clip.file.name, p, count + 1, count + list.size, to = if (several) c.short else "")) } }
+            step(0)
+            try { remote(app, c, stop).send(clip.file, clip.file.name) { done -> step(done) } }
+            catch (e: IOException) { if (!stop()) failed[slot] = c.short to e; continue }
+            count++; gone += size
+            app.clips.current(clip.file)?.let { f ->
+                app.clips.sent(f, slot); val now = app.store.config.value
+                app.clips.list().find { it.file == f }?.let { if (now.cloud.delete && !it.kept && done(now, it)) app.clips.delete(f) }
             }
-        } catch (e: Refused) { return end(e.message.orEmpty(), End.REFUSED) }
-        catch (e: IOException) { return end("${e.message}. Nouvel essai plus tard", End.RETRY) }
+        }
+        // Une clé absente ne se signale que si l'envoi a été demandé
+        if (count == 0 && (quiet || failed.isEmpty()) && failed.values.all { it.second is Absent }) { tell(UploadState(message = before)); return End.DONE }
+        val what = when { count == 0 -> null; several -> if (count == 1) "1 copie envoyée" else "$count copies envoyées"; count == 1 -> "1 vidéo envoyée"; else -> "$count vidéos envoyées" }
+        val why = failed.values.map { (name, e) -> (if (several) "$name : " else "") + e.message.orEmpty().removeSuffix(".") + if (e is Refused || e is Absent) "" else ". Nouvel essai plus tard" }
+        val text = (listOfNotNull(what) + why).joinToString(". "); Live.log("Vidéos : $text")
+        tell(UploadState(percent = if (failed.isEmpty()) 100 else 0, message = text))
+        // Une clé débranchée n'est ni une panne, ni à réessayer sans cesse
+        return if (failed.values.any { it.second !is Refused && it.second !is Absent }) End.RETRY else if (failed.values.any { it.second is Refused }) End.REFUSED else End.DONE
     }
 }
 
@@ -103,18 +126,19 @@ class UploadJob : JobService() {
     @Volatile private var stopped = false
 
     override fun onStartJob(p: JobParameters): Boolean {
-        val app = application as App; val now = p.jobId == NOW
+        val app = application as App; val now = p.jobId == NOW || p.jobId == NOW_USB
+        val slots = AUTO.indexOf(p.jobId).let { i -> if (i >= 0) setOf(i) else app.store.config.value.clouds.indices.filter { (app.store.config.value.clouds[it].kind == CloudKind.USB) == (p.jobId == NOW_USB) }.toSet() }
         val shade = getSystemService(NotificationManager::class.java)
         fun note(s: UploadState) {
-            val n = notification(this, "Envoi des vidéos", if (s.busy) "${s.percent} %, vidéo ${s.rank} sur ${s.total}" else "Préparation…") { setProgress(100, s.percent, !s.busy).setOngoing(true) }
-            if (now && Build.VERSION.SDK_INT >= 34) setNotification(p, 8, n, JOB_END_NOTIFICATION_POLICY_REMOVE) else if (s.busy) shade.notify(8, n)
+            val n = notification(this, "Envoi des vidéos", if (s.busy) "${s.percent} %, vidéo ${s.rank} sur ${s.total}" + (if (s.to.isEmpty()) "" else ", vers ${s.to}") else "Préparation…") { setProgress(100, s.percent, !s.busy).setOngoing(true) }
+            if (p.jobId == NOW && Build.VERSION.SDK_INT >= 34) setNotification(p, 8, n, JOB_END_NOTIFICATION_POLICY_REMOVE) else if (s.busy) shade.notify(8, n)
         }
         note(UploadState())
         // Pendant un trajet, la caméra et la batterie passent d'abord
         if (Live.cam.value.filming && !now) return false
         CoroutineScope(Dispatchers.IO).launch {
             var shown = 0L
-            val end = Uploads.run(app, { stopped }) { s -> if (System.currentTimeMillis() - shown > 1_000) { shown = System.currentTimeMillis(); note(s) } }
+            val end = Uploads.run(app, { stopped }, slots, !now) { s -> if (System.currentTimeMillis() - shown > 1_000) { shown = System.currentTimeMillis(); note(s) } }
             shade.cancel(8)
             if (end == Uploads.End.REFUSED) shade.notify(9, notification(this@UploadJob, "Vidéos non envoyées", Live.uploads.value.message))
             if (!stopped) jobFinished(p, end == Uploads.End.RETRY)
@@ -125,11 +149,15 @@ class UploadJob : JobService() {
     override fun onStopJob(p: JobParameters): Boolean { stopped = true; return true }
 
     companion object {
-        private const val AUTO = 20
+        /** Un travail par destination : chacune a ses conditions de réseau. */
+        private val AUTO = listOf(20, 22, 23)
         private const val NOW = 21
+        private const val NOW_USB = 24
 
         private fun notification(c: Context, title: String, text: String, more: NotificationCompat.Builder.() -> Unit = {}) = NotificationCompat.Builder(c, ObdService.channel(c)).setSmallIcon(R.drawable.ic_notif).setContentTitle(title).setContentText(text)
             .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).apply(more).build()
+
+        private fun offline(c: Context, id: Int) = JobInfo.Builder(id, ComponentName(c, UploadJob::class.java))
 
         private fun info(c: Context, id: Int, mobile: Boolean) = JobInfo.Builder(id, ComponentName(c, UploadJob::class.java)).apply {
             if (Build.VERSION.SDK_INT >= 28) setRequiredNetwork(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -140,16 +168,22 @@ class UploadJob : JobService() {
 
         /** Trajet fini : l'envoi partira au retour du réseau choisi. */
         fun plan(app: App) {
-            val c = app.store.config.value.cloud; val s = app.getSystemService(JobScheduler::class.java)
-            if (!c.auto || Uploads.pending(app).isEmpty()) { s.cancel(AUTO); return }
-            s.schedule(info(app, AUTO, c.mobile).setRequiresBatteryNotLow(true).setBackoffCriteria(120_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
+            val s = app.getSystemService(JobScheduler::class.java); val waiting = Uploads.pending(app).map { it.slot }.toSet()
+            app.store.config.value.clouds.forEachIndexed { i, c ->
+                if (!c.auto || i !in waiting) s.cancel(AUTO[i])
+                else s.schedule((if (c.kind == CloudKind.USB) offline(app, AUTO[i]) else info(app, AUTO[i], c.mobile)).setRequiresBatteryNotLow(true).setBackoffCriteria(120_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
+            }
         }
 
         /** Demandé à l'écran. Depuis Android 14, un tel envoi n'est pas limité à quelques minutes. */
         fun now(app: App) {
+            val s = app.getSystemService(JobScheduler::class.java); val (usb, net) = Uploads.pending(app).partition { it.cloud.kind == CloudKind.USB }
+            // La clé n'attend pas le réseau
+            if (usb.isNotEmpty()) s.schedule(offline(app, NOW_USB).setOverrideDeadline(0).build())
+            if (net.isEmpty()) return
             val b = info(app, NOW, true)
-            if (Build.VERSION.SDK_INT >= 34) b.setUserInitiated(true).setEstimatedNetworkBytes(0, Uploads.pending(app).sumOf { it.bytes })
-            app.getSystemService(JobScheduler::class.java).schedule(b.build())
+            if (Build.VERSION.SDK_INT >= 34) b.setUserInitiated(true).setEstimatedNetworkBytes(0, net.sumOf { it.clip.bytes })
+            s.schedule(b.build())
         }
     }
 }

@@ -22,11 +22,12 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-enum class CloudKind(val label: String) { NONE("Aucun"), DRIVE("Google Drive"), WEBDAV("Synology, OpenMediaVault… (WebDAV)"), S3("Amazon S3 et compatibles") }
+enum class CloudKind(val label: String) { NONE("Aucun"), DRIVE("Google Drive"), WEBDAV("Synology, OpenMediaVault… (WebDAV)"), S3("Amazon S3 et compatibles"), USB("Clé USB du téléphone") }
 
 /** Où partent les vidéos, choisi par l'utilisateur. */
 data class Cloud(
     val kind: CloudKind = CloudKind.NONE,
+    /** Adresse du serveur, ou dossier choisi sur la clé USB. */
     val url: String = "",
     /** Identifiant, ou clé d'accès S3. */
     val user: String = "",
@@ -49,6 +50,7 @@ data class Cloud(
     fun problem(): String? {
         if (kind == CloudKind.NONE) return "Choisis où envoyer les vidéos."
         if (kind == CloudKind.DRIVE) return null
+        if (kind == CloudKind.USB) return if (url.isBlank()) "Choisis le dossier de la clé USB." else null
         val u = url.trim().toHttpUrlOrNull() ?: return "L'adresse doit commencer par https://"
         if (!u.isHttps && !local(u.host)) return "Hors de chez toi, l'adresse doit commencer par https://"
         if (user.isBlank() || secret.isEmpty()) return if (kind == CloudKind.S3) "Il manque la clé d'accès ou la clé secrète." else "Il manque l'identifiant ou le mot de passe."
@@ -60,11 +62,15 @@ data class Cloud(
     val host: String get() {
         if (kind == CloudKind.NONE || problem() != null) return "none"
         if (kind == CloudKind.DRIVE) return "drive"
+        if (kind == CloudKind.USB) return "usb"
         val u = url.trim().toHttpUrlOrNull(); val name = u?.host.orEmpty()
         return if (kind == CloudKind.S3) if (name.endsWith(".amazonaws.com")) "amazon_s3" else "s3"
         // Ports par défaut du paquet WebDAV Server
         else if (name.endsWith(".synology.me") || u?.port == 5005 || u?.port == 5006) "synology" else "webdav"
     }
+
+    /** Nom court, pour distinguer les destinations. */
+    val short: String get() = when (kind) { CloudKind.NONE -> "Aucune"; CloudKind.DRIVE -> "Google Drive"; CloudKind.WEBDAV -> "NAS (WebDAV)"; CloudKind.S3 -> "S3"; CloudKind.USB -> "USB" }
 
     /** Autre service : l'adresse et le mot de passe du précédent ne le suivent pas. */
     fun to(k: CloudKind) = if (k == kind) this else copy(kind = k, url = "", user = "", secret = "", bucket = "", region = "")
@@ -79,8 +85,11 @@ data class Cloud(
 /** Refus qui ne passera pas tout seul : inutile de réessayer sans l'utilisateur. */
 class Refused(message: String) : IOException(message)
 
+/** Clé USB débranchée : rien d'anormal, la copie se fera quand elle reviendra. */
+class Absent(message: String) : IOException(message)
+
 /** Un service qui reçoit des fichiers. [stop] interrompt un envoi en cours. */
-abstract class Remote(private val stop: () -> Boolean) {
+abstract class Remote(protected val stop: () -> Boolean) {
     /** Écrit puis efface un petit fichier. */
     abstract fun check()
     abstract fun send(file: File, name: String, progress: (Long) -> Unit = {})
@@ -118,7 +127,7 @@ abstract class Remote(private val stop: () -> Boolean) {
         else -> IOException("Le serveur a répondu $code")
     }
 
-    protected companion object { const val PROBE = "obd2ha-essai.txt"; val EMPTY = ByteArray(0).toRequestBody(null) }
+    companion object { const val PROBE = "obd2ha-essai.txt"; val EMPTY = ByteArray(0).toRequestBody(null) }
 }
 
 /** Synology (paquet WebDAV Server), OpenMediaVault (module openmediavault-webdav), Nextcloud et beaucoup d'autres. */

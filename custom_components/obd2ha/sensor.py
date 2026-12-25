@@ -62,7 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             async_add_entities([_kind(k)(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
 
         vehicle.add_sensors = add
-        async_add_entities([StatusSensor(vehicle), VideoHostSensor(vehicle)])
+        async_add_entities([StatusSensor(vehicle), *(VideoHostSensor(vehicle, rank) for rank in (1, 2, 3))])
 
     for vehicle in entry.runtime_data.vehicles.values():
         prefix = f"{DOMAIN}_{vehicle.slug}_k"
@@ -129,22 +129,25 @@ class StatusSensor(SensorEntity):
 
 
 class VideoHostSensor(RestoreEntity, SensorEntity):
-    """Hébergeur choisi dans l'application pour les vidéos de la dashcam."""
+    """Hébergeur choisi dans l'application pour les vidéos de la dashcam ; jusqu'à trois copies."""
 
     _attr_should_poll = False
     _attr_has_entity_name = True
-    _attr_name = "Hébergeur vidéos"
     _attr_translation_key = "video_host"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = VIDEO_HOSTS
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:cloud-outline"
 
-    def __init__(self, vehicle: Vehicle) -> None:
+    def __init__(self, vehicle: Vehicle, rank: int) -> None:
+        name = ("Hébergeur vidéos", "Deuxième hébergeur vidéos", "Troisième hébergeur vidéos")[rank - 1]
         self._slug = vehicle.slug
-        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_host"
+        self._key = "host" if rank == 1 else f"host{rank}"
+        self._attr_name = name
+        self._attr_native_value = None if rank == 1 else "none"
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_{self._key}"
         self._attr_device_info = vehicle.device_info
-        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_hebergeur_videos"
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_{slugify(name)}"
 
     async def async_added_to_hass(self) -> None:
         if (last := await self.async_get_last_state()) is not None and last.state in VIDEO_HOSTS:
@@ -153,7 +156,7 @@ class VideoHostSensor(RestoreEntity, SensorEntity):
 
     @callback
     def _camera(self, data: dict[str, str]) -> None:
-        if (host := data.get("host")) in VIDEO_HOSTS and host != self._attr_native_value:
+        if (host := data.get(self._key)) in VIDEO_HOSTS and host != self._attr_native_value:
             self._attr_native_value = host
             self.async_write_ha_state()
 

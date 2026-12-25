@@ -468,7 +468,7 @@ class ObdService : Service(), LocationListener {
 
     /** Voiture dont Home Assistant a reçu l'état de la dashcam. */
     @Volatile private var told: String? = null
-    private fun camera(car: String): List<Pair<String, String>> { told = car; return Live.cam.value.report(config.cam, config.cloud) }
+    private fun camera(car: String): List<Pair<String, String>> { told = car; return Live.cam.value.report(config.cam, config.clouds) }
 
     private fun error(text: String) {
         if (Live.status.value.ha.text != text) Live.log("Home Assistant : $text")

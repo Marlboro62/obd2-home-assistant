@@ -59,11 +59,24 @@ import java.util.Locale
 data class CamState(/** Ce qui est vraiment filmé. */ val format: String = "", val filming: Boolean = false, val since: Long = 0, val sound: Boolean = false, val kept: Boolean = false, val problem: String = "")
 
 /** État joint aux envois : filme-t-elle, le micro est-il ouvert, pourquoi, et où partent les vidéos. */
-fun CamState.report(enabled: Boolean, cloud: Cloud): List<Pair<String, String>> = listOf(
-    "cam_on" to if (enabled) "1" else "0", "backup" to if (cloud.auto && cloud.host != "none") "1" else "0", "host" to cloud.host,
+fun CamState.report(enabled: Boolean, clouds: List<Cloud>): List<Pair<String, String>> { val hosts = clouds.filter { it.host != "none" }; return listOf(
+    "cam_on" to if (enabled) "1" else "0", "backup" to if (hosts.any { it.auto }) "1" else "0", "host" to (hosts.getOrNull(0)?.host ?: "none"), "host2" to (hosts.getOrNull(1)?.host ?: "none"), "host3" to (hosts.getOrNull(2)?.host ?: "none"),
     "cam" to if (filming) "1" else "0", "mic" to if (filming && sound) "1" else "0",
     "cam_info" to if (!enabled) "Désactivée dans l'appli" else if (filming) format else problem.ifEmpty { "Démarrage" },
-)
+) }
+
+/** Texte écrit sur l'image : le conducteur en haut à gauche, le reste sur une ligne en bas. */
+class Label {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val shade = Paint().apply { color = 0x88000000.toInt() }
+
+    fun draw(canvas: android.graphics.Canvas, width: Float, height: Float, top: String, bottom: String) {
+        // Jamais plus large que l'image
+        fun fit(text: String): Float { ink.textSize = 100f; ink.textSize = minOf(height / 28, 100f * width * 0.94f / ink.measureText(text)); return ink.textSize * 1.5f }
+        if (bottom.isNotEmpty()) { val line = fit(bottom); canvas.drawRect(0f, height - line, width, height, shade); canvas.drawText(bottom, width * 0.03f, height - line * 0.32f, ink) }
+        if (top.isNotEmpty()) { val line = fit(top); canvas.drawRect(0f, 0f, width * 0.06f + ink.measureText(top), line, shade); canvas.drawText(top, width * 0.03f, line * 0.68f, ink) }
+    }
+}
 
 /** Charge du téléphone en pour cent, ou null, et s'il est branché. */
 fun battery(c: Context): Pair<Int?, Boolean> {
@@ -102,7 +115,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
     private var previous: Triple<File, Long, Long>? = null
     private var hot = false
     private var rotation = Surface.ROTATION_0
-    @Volatile private var caption = ""
+    @Volatile private var caption = "" to ""
 
     private val turn = object : OrientationEventListener(service) {
         override fun onOrientationChanged(o: Int) {
@@ -139,7 +152,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
             on = alive
             if (c.cam && now >= roomAt) {
                 roomAt = now + 20_000
-                room = withContext(Dispatchers.IO) { clips.trim(c.camGb * 1_000_000_000L); clips.dir.mkdirs(); clips.dir.usableSpace > 500_000_000L + 2 * c.camLens.run { definition.bitRate(fps) } / 8L * LENGTH / 1000 }
+                room = withContext(Dispatchers.IO) { clips.trim(c.camGb * 1_000_000_000L) { Uploads.done(c, it) }; clips.dir.mkdirs(); clips.dir.usableSpace > 500_000_000L + 2 * c.camLens.run { definition.bitRate(fps) } / 8L * LENGTH / 1000 }
             }
             if (hot && !wasHot && c.cam) warn("Dashcam en pause", "Le téléphone est trop chaud.")
             wasHot = hot
@@ -163,7 +176,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
                 r != null && (!wanted || sound != heard(c.camSound) || asked != setup()) -> r.stop()
             }
             if (r != null) speed?.let { if (brake.add(it.at, it.value)) keep("Freinage d'urgence") }
-            caption = if (!c.camText) "" else listOfNotNull(clock.format(Date(now)), (speed?.value ?: gps?.second)?.let { "%.0f km/h".format(it) }, rpm?.let { "%.0f tr/min".format(it.value) }, vehicle().ifEmpty { null }).joinToString("   ")
+            caption = if (!c.camText) "" to "" else c.driver.trim() to listOfNotNull(clock.format(Date(now)), (speed?.value ?: gps?.second)?.let { "%.0f km/h".format(it) }, rpm?.let { "%.0f tr/min".format(it.value) }, vehicle().ifEmpty { null }).joinToString("   ")
             delay(500)
         }
     }
@@ -245,22 +258,17 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
         Live.log("Dashcam : caméra ${if (want.front) "avant" else "arrière"}, $format")
     }
 
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val shade = Paint().apply { color = 0x88000000.toInt() }
+    private val label = Label()
 
     private fun draw(f: Frame): Boolean {
         val canvas = f.overlayCanvas; val seen = f.cropRect; val w = seen.width().toFloat(); val h = seen.height().toFloat()
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        val text = caption; if (text.isEmpty()) return true
+        val (top, bottom) = caption; if (top.isEmpty() && bottom.isEmpty()) return true
         canvas.save(); canvas.translate(seen.left.toFloat(), seen.top.toFloat())
         // L'image arrive couchée : le texte est tourné dans l'autre sens pour se lire droit
         when (f.rotationDegrees) { 90 -> { canvas.translate(0f, h); canvas.rotate(-90f) }; 180 -> { canvas.translate(w, h); canvas.rotate(180f) }; 270 -> { canvas.translate(w, 0f); canvas.rotate(90f) } }
         val flat = f.rotationDegrees % 180 == 0; val width = if (flat) w else h; val height = if (flat) h else w
-        ink.textSize = 100f
-        ink.textSize = minOf(height / 28, 100f * width * 0.94f / ink.measureText(text))
-        val line = ink.textSize * 1.5f
-        canvas.drawRect(0f, height - line, width, height, shade)
-        canvas.drawText(text, width * 0.03f, height - line * 0.32f, ink)
+        label.draw(canvas, width, height, top, bottom)
         canvas.restore()
         return true
     }
@@ -268,7 +276,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
     @SuppressLint("MissingPermission") // vérifiée par heard
     private fun record(withSound: Boolean) {
         val v = video ?: return
-        val begun = System.currentTimeMillis(); val part = clips.begin(vehicle(), begun)
+        val begun = System.currentTimeMillis(); val part = clips.begin(config.crew(vehicle()), begun)
         v.targetRotation = rotation; sound = withSound
         var pending = v.output.prepareRecording(service, FileOutputOptions.Builder(part).setDurationLimitMillis(LENGTH).build())
         if (withSound) pending = pending.withAudioEnabled()
