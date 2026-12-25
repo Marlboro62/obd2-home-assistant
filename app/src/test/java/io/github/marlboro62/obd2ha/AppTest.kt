@@ -483,6 +483,15 @@ class AppTest {
         app.store.update { c -> c.copy(vehicles = c.vehicles.take(1)) }; ui.waitForIdle()
         ui.onNodeWithText("Automatique").assertDoesNotExist(); ui.onNodeWithText("Mercedes").performClick(); ui.waitForIdle()
         assertEquals(1, started()); assertEquals("", app.store.config.value.selected)
+        // Quitter puis rouvrir : avec plusieurs voitures le choix est redemandé, avec une seule la lecture part
+        val one = app.store.config.value.vehicles
+        fun reopen(): Int { androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { ui.waitForIdle(); shadowOf(android.os.Looper.getMainLooper()).idle(); ui.waitForIdle() }; return started() }
+        app.store.update { it.copy(autoStart = true, selected = "r", vehicles = one + Vehicle("r", "Renault", address = "00:11:22:33:44:56")) }; ui.waitForIdle()
+        ui.onNodeWithText("Quelle voiture prends-tu ?").assertIsDisplayed(); shot("32_choix")
+        assertEquals("pas de départ sur la voiture précédente", 0, reopen())
+        app.store.update { it.copy(selected = "") }; assertEquals(0, reopen())
+        app.store.update { it.copy(vehicles = one) }; assertEquals("une seule voiture démarre", 1, reopen())
+        app.store.update { it.copy(autoStart = false) }; assertEquals(0, reopen())
         // Sans l'autorisation de position, l'explication passe d'abord
         app.store.update { it.copy(gps = true) }; ui.waitForIdle()
         ui.onNodeWithText("Mercedes").performClick(); ui.waitForIdle()

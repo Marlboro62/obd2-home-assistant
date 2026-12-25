@@ -51,8 +51,8 @@ fun bluetoothPermissions() = if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.pe
 /** De quoi démarrer : un adaptateur, ou au moins une position à envoyer. */
 fun usable(v: Vehicle, config: Config) = v.ready || (v.named && config.gps && HaSender.problem(config.url) == null)
 
-/** Démarrage sans question possible : une voiture prête et les autorisations déjà données. */
-fun canStart(c: Context, config: Config) = config.vehicles.any { it.link != LinkType.DEMO && usable(it, config) } &&
+/** Démarrage sans question possible : une seule voiture prête et les autorisations déjà données. Avec plusieurs, c'est au conducteur de choisir. */
+fun canStart(c: Context, config: Config) = config.vehicles.filter { usable(it, config) }.singleOrNull()?.let { it.link != LinkType.DEMO && (config.selected.isEmpty() || it.id == config.selected) } == true &&
     (!config.gps || c.granted(Manifest.permission.ACCESS_FINE_LOCATION)) &&
     (config.vehicles.none { it.link == LinkType.CLASSIC || it.link == LinkType.BLE } || bluetoothPermissions().all(c::granted))
 
@@ -117,6 +117,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Hint("Ajoute une voiture et son adaptateur OBD2 pour commencer.")
                     Button({ goTo(1) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
                 } else {
+                    if (!status.running && ready.size > 1) Text("Quelle voiture prends-tu ?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     if (!status.running) Garage(ready, config.selected) { id -> if (id != null) store.update { it.copy(selected = id) }; start() }
                     if (config.vehicles.count { it.named } > 1 && config.selected.isEmpty()) Hint("En automatique, la position part une fois la voiture reconnue. Choisis une voiture pour l'envoyer tout de suite.")
                     if (incomplete != null && incomplete.named) {

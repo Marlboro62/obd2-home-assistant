@@ -74,7 +74,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
             when (page) {
                 Page.GENERAL -> {
                     SwitchLine("Garder l'écran allumé", "Sur l'écran Direct, pendant la lecture.", config.keepScreenOn) { on -> store.update { it.copy(keepScreenOn = on) } }
-                    SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
+                    SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données. Avec plusieurs voitures, l'appli te demande d'abord laquelle.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
                 }
                 Page.THEME -> {
                     // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
