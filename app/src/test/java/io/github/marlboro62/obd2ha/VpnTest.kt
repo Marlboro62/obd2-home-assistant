@@ -34,10 +34,11 @@ class VpnTest {
     private var now = 1_000_000L
     private var config = io.github.marlboro62.obd2ha.data.Config(vpn = true, vpnTunnel = "maison")
     private var ready = true
+    private var answers: Boolean? = true
 
     // Portée déjà terminée : seul le test fait avancer le temps
     private fun vpn() = Vpn(app, CoroutineScope(Job().apply { cancel() })) { config }.also {
-        it.net = { net }; it.ready = { ready }; it.clock = { now }; it.order = { up, t -> orders += (if (up) "+" else "-") + t }
+        it.net = { net }; it.ready = { ready }; it.clock = { now }; it.probe = { answers }; it.order = { up, t -> orders += (if (up) "+" else "-") + t }
     }
 
     @Test fun trajetEn4G() {
@@ -81,7 +82,58 @@ class VpnTest {
         assertEquals(emptyList<String>(), orders)
         net = net.copy(online = true); v.step(); now += 31_000; v.step()
         assertEquals(2, orders.size); assertEquals("ne démarre pas" in v.state.value.text, true)
-        val c = config.copy(vpnWifi = true); assertEquals(c, Json.read(Json.write(c)))
+        val c = config.copy(vpnWifi = true, vpnTunnel2 = "autre"); assertEquals(c, Json.read(Json.write(c)))
+    }
+
+    private fun pass(v: Vpn, ms: Long) { v.step(); v.check(); now += ms; v.step() }
+
+    @Test fun secoursQuandLePremierNeDemarrePas() {
+        config = config.copy(vpnTunnel2 = "Exterieur")
+        val v = vpn(); v.hold("lecture"); v.step(); now += 11_000; v.step(); v.step()
+        assertEquals(listOf("+maison", "+Exterieur"), orders)
+        net = net.copy(vpn = true); now += 4_000; v.step(); v.check()
+        assertTrue("secours" in v.state.value.text); assertEquals("VPN Exterieur", v.via())
+        v.release("lecture"); now += 6_000; v.step(); assertEquals("-Exterieur", orders.last())
+        // Le trajet suivant repart du premier
+        net = net.copy(vpn = false); v.step(); v.hold("lecture"); v.step(); assertEquals("+maison", orders.last())
+    }
+
+    @Test fun secoursQuandLeServeurTombe() {
+        config = config.copy(vpnTunnel2 = "Exterieur")
+        val v = vpn(); v.hold("lecture"); v.step(); net = net.copy(vpn = true); now += 4_000
+        repeat(5) { pass(v, 31_000) }; assertEquals(listOf("+maison"), orders); assertEquals("VPN maison", v.via())
+        answers = false; repeat(4) { pass(v, 4_000) }
+        // Le deuxième remplace le premier dans WireGuard, avec ou sans coupure visible
+        assertEquals(listOf("+maison", "+Exterieur"), orders)
+        net = net.copy(vpn = false); v.step(); net = net.copy(vpn = true); answers = true; now += 4_000; pass(v, 1_000)
+        assertEquals("VPN Exterieur", v.via()); assertEquals(Light.OK, v.state.value.light)
+        v.release("lecture"); now += 6_000; v.step(); assertEquals("-Exterieur", orders.last())
+    }
+
+    @Test fun directSiRienNeMarche() {
+        config = config.copy(vpnTunnel2 = "Exterieur", url = "https://maison.example/api/webhook/x#y")
+        val v = vpn(); v.hold("lecture"); repeat(30) { v.step(); now += 1_000 }
+        assertEquals(listOf("+maison", "+Exterieur", "-Exterieur"), orders)
+        assertEquals("HTTPS", v.via()); assertTrue("directe" in v.state.value.text)
+        now += 300_000; v.step(); v.step(); assertEquals("nouvel essai", "+maison", orders.last())
+        // En http, jamais sans tunnel
+        orders.clear(); config = config.copy(url = "http://192.0.2.1:8123/api/webhook/x#y")
+        val w = vpn(); w.hold("lecture"); repeat(120) { w.step(); now += 1_000 }
+        assertFalse(orders.any { it.startsWith("-") }); assertEquals("HTTP", w.via())
+    }
+
+    @Test fun homeAssistantArrete() {
+        // Un tour des tunnels, puis on attend au lieu de basculer sans cesse
+        config = config.copy(vpnTunnel2 = "Exterieur"); answers = false
+        val v = vpn(); v.hold("lecture"); v.step(); net = net.copy(vpn = true); now += 4_000
+        repeat(60) { pass(v, 4_000) }
+        assertEquals(listOf("+maison", "+Exterieur", "+maison"), orders); assertEquals(Light.ERROR, v.state.value.light)
+    }
+
+    @Test fun essaiDUnSeulTunnel() {
+        config = config.copy(vpnTunnel2 = "Exterieur"); net = net.copy(wifi = true)
+        val v = vpn(); v.hold("essai", force = true, only = "Exterieur"); repeat(20) { v.step(); now += 1_000 }
+        assertEquals(listOf("+Exterieur"), orders)
     }
 
     /** L'ordre part bien vers WireGuard, sous la forme qu'il attend. */
@@ -104,8 +156,11 @@ class VpnTest {
         ui.onNodeWithText("15 caractères au plus, sans espace ni accent").assertExists()
         ui.onNodeWithText("mon tunnel").performTextReplacement("maison"); ui.waitForIdle()
         ui.onNodeWithText("Enregistrer").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Tunnel de secours").performScrollTo().performTextInput("Exterieur"); ui.waitForIdle()
+        ui.onNodeWithText("Enregistrer").performClick(); ui.waitForIdle()
+        assertEquals("Exterieur", app.store.config.value.vpnTunnel2)
         assertTrue(app.store.config.value.vpn); assertEquals("maison", app.store.config.value.vpnTunnel)
-        ui.onNodeWithText("1. Dans l'appli WireGuard").performScrollTo(); ui.waitForIdle()
+        ui.onNodeWithText("Essayer les tunnels").performScrollTo(); ui.waitForIdle()
         val d = ui.activity.window.decorView; val b = Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888)
         ui.runOnUiThread { d.draw(Canvas(b)) }; File("build/captures").mkdirs()
         File("build/captures/vpn.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }

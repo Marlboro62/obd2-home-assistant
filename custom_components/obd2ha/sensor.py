@@ -22,9 +22,11 @@ from .const import (
     POSITION_KEYS,
     SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
+    SIGNAL_LINK,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
     TIMEOUT_SECONDS,
+    VALID_LINK,
     VIDEO_HOSTS,
 )
 
@@ -62,7 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             async_add_entities([_kind(k)(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
 
         vehicle.add_sensors = add
-        async_add_entities([StatusSensor(vehicle), *(VideoHostSensor(vehicle, rank) for rank in (1, 2, 3))])
+        async_add_entities([StatusSensor(vehicle), LinkSensor(vehicle), *(VideoHostSensor(vehicle, rank) for rank in (1, 2, 3))])
 
     for vehicle in entry.runtime_data.vehicles.values():
         prefix = f"{DOMAIN}_{vehicle.slug}_k"
@@ -90,6 +92,7 @@ class StatusSensor(SensorEntity):
     _attr_options = ["waiting", "receiving"]
     _attr_native_value = "waiting"
     _attr_icon = "mdi:car-connected"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, vehicle: Vehicle) -> None:
         self._slug = vehicle.slug
@@ -158,6 +161,37 @@ class VideoHostSensor(RestoreEntity, SensorEntity):
     def _camera(self, data: dict[str, str]) -> None:
         if (host := data.get(self._key)) in VIDEO_HOSTS and host != self._attr_native_value:
             self._attr_native_value = host
+            self.async_write_ha_state()
+
+
+class LinkSensor(RestoreEntity, SensorEntity):
+    """Chemin du dernier envoi : par un VPN, avec le nom du tunnel si l'application l'a allumé, ou directement."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Connexion"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._slug = vehicle.slug
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_link"
+        self._attr_device_info = vehicle.device_info
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_connexion"
+
+    @property
+    def icon(self) -> str:
+        value = str(self._attr_native_value or "")
+        return "mdi:vpn" if value.startswith("VPN") else "mdi:lock-open-alert" if value == "HTTP" else "mdi:lock"
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None and VALID_LINK.match(last.state):
+            self._attr_native_value = last.state
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_LINK.format(self._slug), self._link))
+
+    @callback
+    def _link(self, value: str) -> None:
+        if value != self._attr_native_value:
+            self._attr_native_value = value
             self.async_write_ha_state()
 
 

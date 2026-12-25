@@ -475,3 +475,21 @@ async def test_unused_o2_trim(hass, entry, post) -> None:
     assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k14").state) == -3.90625
     await post(profileName="Mercedes", k15="1.5", **names)
     assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k15").state) == 1.5
+
+
+async def test_link_and_diagnostics(hass, entry, post) -> None:
+    """Le chemin des envois, et le rangement des capteurs dans « Diagnostic »."""
+    link = "sensor.obd2ha_mercedes_connexion"
+    await post(profileName="Mercedes", phone="11111111-aaaa", via="VPN maison")
+    assert hass.states.get(link).state == "VPN maison"
+    assert hass.states.get(link).attributes["icon"] == "mdi:vpn"
+    await post(profileName="Mercedes", phone="11111111-aaaa", via="n'importe quoi")
+    assert hass.states.get(link).state == "VPN maison"
+    await post(profileName="Mercedes", phone="11111111-aaaa", via="HTTPS")
+    assert hass.states.get(link).state == "HTTPS"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(link).state == "HTTPS"
+    registry = er.async_get(hass)
+    for entity in (link, "sensor.obd2ha_mercedes_etat", "binary_sensor.obd2ha_mercedes_dashcam", "binary_sensor.obd2ha_mercedes_micro_dashcam"):
+        assert registry.async_get(entity).entity_category == "diagnostic"

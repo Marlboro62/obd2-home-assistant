@@ -118,6 +118,7 @@ class Dashcam(_Timed):
 
     _kind = "dashcam"
     _attr_name = "Dashcam"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_extra_state_attributes: dict[str, str] | None = None
 
     @property

@@ -47,9 +47,11 @@ from .const import (
     READING_SECONDS,
     SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
+    SIGNAL_LINK,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
     VALID_KEY,
+    VALID_LINK,
 )
 from .counters import Counters
 from .fills import pending
@@ -226,6 +228,8 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(slug), values)
     if "cam" in data and (vehicle.reader is None or vehicle.reader[0] == phone or not other):
         async_dispatcher_send(hass, SIGNAL_CAMERA.format(slug), {k: data[k][:100] for k in CAMERA_KEYS if k in data})
+    if VALID_LINK.match(link := data.get("via", "")) and (vehicle.reader is None or vehicle.reader[0] == phone or not other):
+        async_dispatcher_send(hass, SIGNAL_LINK.format(slug), link)
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
     status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing, *["elsewhere"] * elsewhere]
     answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"

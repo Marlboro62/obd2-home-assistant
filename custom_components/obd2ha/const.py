@@ -12,6 +12,9 @@ SIGNAL_UPDATE: Final = DOMAIN + "_update_{}"
 CAMERA_KEYS: Final = ("cam", "mic", "cam_info", "cam_on", "backup", "host", "host2", "host3")
 VIDEO_HOSTS: Final = ["none", "drive", "synology", "webdav", "amazon_s3", "s3", "usb"]
 SIGNAL_CAMERA: Final = DOMAIN + "_camera_{}"
+SIGNAL_LINK: Final = DOMAIN + "_link_{}"
+# Chemin suivi par les envois : « VPN maison », « HTTPS » ou « HTTP »
+VALID_LINK: Final = re.compile(r"^(HTTPS?|VPN( [a-zA-Z0-9_=+.-]{1,15})?)$")
 SIGNAL_DESCRIBE: Final = DOMAIN + "_describe_{}"
 
 # Signature des envois : HMAC-SHA256 de « heure\nnuméro\ncorps » avec la clé d'association

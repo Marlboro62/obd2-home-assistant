@@ -237,7 +237,7 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + camera(v.name) + shared(v))
+            val r = ha.send(payload!!.second.position(f) + ("via" to (application as App).vpn.via()) + camera(v.name) + shared(v))
             (application as App).receive(v.id, ha)
             currentCoroutineContext().ensureActive()
             when (r) {
@@ -454,7 +454,7 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + codes() + camera(v.name) + shared(current ?: v))
+                result = ha.send(values + codes() + ("via" to (application as App).vpn.via()) + camera(v.name) + shared(current ?: v))
                 (application as App).receive(v.id, ha)
                 if (ha.namesWanted) named = false
             }

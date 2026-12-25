@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.33, première version d'essai.
+> Version 0.2.34, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -122,7 +122,7 @@ Le plus simple est de copier les réglages : **Réglages > Sauvegarde** sur le p
 
 ## VPN WireGuard
 
-Si Home Assistant ou le NAS ne sont joignables que depuis la maison, Réglages > VPN fait allumer un tunnel de l'appli WireGuard officielle pendant la lecture et l'envoi des vidéos vers un NAS, puis le fait couper. Les clés restent dans WireGuard. À préparer une fois : activer « Autoriser les applications de contrôle à distance » dans ses paramètres avancés, autoriser OBD2HA, et indiquer le nom exact du tunnel. En Wi-Fi, le tunnel n'est pas utilisé, sauf si l'option est cochée. Un tunnel allumé à la main n'est jamais coupé.
+Si Home Assistant ou le NAS ne sont joignables que depuis la maison, Réglages > VPN fait allumer un tunnel de l'appli WireGuard officielle pendant la lecture et l'envoi des vidéos vers un NAS, puis le fait couper. Les clés restent dans WireGuard. Un tunnel de secours peut prendre le relais si le premier ne démarre pas ou ne mène plus à Home Assistant ; si aucun ne marche et que l'adresse est en `https://`, l'application se connecte directement. Le capteur de diagnostic « Connexion » dit par où passent les envois : `VPN` et le nom du tunnel, `HTTPS` ou `HTTP`. À préparer une fois : activer « Autoriser les applications de contrôle à distance » dans ses paramètres, autoriser OBD2HA, et indiquer le nom exact du tunnel. En Wi-Fi, le tunnel n'est pas utilisé, sauf si l'option est cochée. Un tunnel allumé à la main n'est jamais coupé.
 
 ## Dashcam
 
