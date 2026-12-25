@@ -139,7 +139,10 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, rien n'est envoyé. Choisis un adaptateur pour en faire une vraie voiture, tes PID sont gardés.")
                 if (v.address.isNotBlank()) Text(listOf(v.adapterName, v.address).filter { it.isNotBlank() }.distinct().joinToString(" · "))
                 if (v.address.isBlank()) Button({ dialog = "adapter" }, Modifier.fillMaxWidth()) { Text("Rechercher l'adaptateur") }
-                else OutlinedButton({ dialog = "adapter" }) { Text("Changer d'adaptateur") }
+                else {
+                    OutlinedButton({ dialog = "adapter" }) { Text("Changer d'adaptateur") }
+                    TextButton({ save(v.unplugged()) }) { Text("Retirer l'adaptateur") }
+                }
                 Protocol(v, ::save)
                 }
                 if (part != Part.ADAPTER) {
@@ -228,9 +231,11 @@ private fun AdapterDialog(v: Vehicle, dismiss: () -> Unit, choose: (Vehicle) -> 
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!allowed) { Hint("Android doit autoriser l'accès au Bluetooth."); Button({ ask.launch(needed.toTypedArray()) }) { Text("Autoriser") } }
             if (!on) Hint("Le Bluetooth est coupé.")
-            Section("Déjà associés au téléphone")
+            val (likely, others) = known.partition { obdName(it.name) }
+            if (likely.isNotEmpty()) { Section("Adaptateur OBD2 probable"); likely.forEach { DeviceRow(it) { take(it) } } }
+            Section(if (likely.isEmpty()) "Déjà associés au téléphone" else "Autres appareils associés")
             if (known.isEmpty()) Hint("Aucun. Associe d'abord l'adaptateur dans les réglages Bluetooth d'Android (code 1234 ou 0000).")
-            known.forEach { DeviceRow(it) { take(it) } }
+            others.forEach { DeviceRow(it) { take(it) } }
             if (allowed) {
                 Section("Bluetooth basse consommation")
                 OutlinedButton({ scanning = !scanning }) { Text(if (scanning) "Arrêter la recherche" else "Rechercher") }

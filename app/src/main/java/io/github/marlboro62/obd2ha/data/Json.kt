@@ -84,6 +84,10 @@ data class Config(
     val camLens: Lens get() = if (camFront) camFrontLens else camBackLens
     val clouds: List<Cloud> get() = listOf(cloud, cloud2, cloud3)
     fun with(slot: Int, c: Cloud) = when (slot) { 0 -> copy(cloud = c); 1 -> copy(cloud2 = c); else -> copy(cloud3 = c) }
+    /** Réglages des vidéos en une ligne, pour savoir s'ils ont changé. */
+    val camState: String get() = listOf(cam, clouds.any { it.auto && it.host != "none" }, clouds.map { it.host }.filter { it != "none" }.joinToString(",")).joinToString("|")
+    /** Un téléphone qui n'a jamais servi à filmer n'efface pas ce que l'autre a annoncé pour la même voiture. */
+    val camSilent: Boolean get() = camState == CAM_OFF && (camTold.isEmpty() || camTold == CAM_OFF)
     /** « Mercedes Camille » */
     fun crew(car: String): String = listOf(car.trim(), driver.trim()).filter { it.isNotEmpty() }.joinToString(" ")
     val pauseMs: Long get() = if (tripPause) 30 * 60_000L else 2 * 60_000L
@@ -221,3 +225,5 @@ object Backup {
     /** Remplace tout, sauf le conducteur : la sauvegarde peut venir du téléphone d'un autre. L'adresse actuelle reste si la sauvegarde n'en contient pas, et les voitures sont annoncées à nouveau. */
     fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, cloud = own(now.cloud, saved.cloud), cloud2 = own(now.cloud2, saved.cloud2), cloud3 = own(now.cloud3, saved.cloud3), phone = Counters.newPhone(), driver = now.driver, camTold = "", vehicles = saved.vehicles.map { Counters.handOver(it).copy(haName = "", synced = "") })
 }
+
+private const val CAM_OFF = "false|false|"

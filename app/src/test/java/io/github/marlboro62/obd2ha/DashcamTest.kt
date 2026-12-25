@@ -215,6 +215,14 @@ class DashcamTest {
         assertEquals(listOf("0", "0", "Moteur éteint"), r(CamState(sound = true, problem = "Moteur éteint")))
     }
 
+    @Test fun telephoneSansDashcam() {
+        val drive = listOf(Cloud(CloudKind.DRIVE))
+        assertTrue(Config().camSilent); assertTrue(Config(camTold = Config().camState).camSilent)
+        assertFalse(Config(cam = true).camSilent); assertFalse(Config(cloud = drive[0]).camSilent)
+        // Tout vient d'être coupé : il faut le dire une fois
+        assertFalse(Config(camTold = Config(cam = true, cloud = drive[0]).camState).camSilent)
+    }
+
     @Test fun batterieFaible() {
         val b = BatteryWatch()
         assertFalse(b.step(null, false)); assertFalse(b.step(16, false)); assertTrue(b.step(15, false))

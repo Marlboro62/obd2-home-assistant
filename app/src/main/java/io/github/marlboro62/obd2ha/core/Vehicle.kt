@@ -44,5 +44,10 @@ data class Vehicle(
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO
+    /** Mauvais adaptateur : la voiture garde tout le reste. */
+    fun unplugged() = copy(link = LinkType.CLASSIC, address = "", adapterName = "", lastProtocol = "")
     val ready: Boolean get() = name.isNotBlank() && (link == LinkType.DEMO || address.isNotBlank())
 }
+
+/** Nom courant d'un adaptateur OBD2 : il est proposé avant le casque, la montre ou l'imprimante. */
+fun obdName(name: String) = Regex("obd|bdii|elm.?327|v-?link|vgate|icar|carista|konnwei|veepeak|kiwi", RegexOption.IGNORE_CASE).containsMatchIn(name)

@@ -96,8 +96,8 @@ class App : Application() {
         scope.launch {
             lock.withLock {
                 val c = store.config.value; val cars = c.vehicles.filter { it.named && it.haName.isNotEmpty() }
-                val now = listOf(c.cam, c.clouds.any { it.auto && it.host != "none" }, c.clouds.map { it.host }.filter { it != "none" }.joinToString(",")).joinToString("|")
-                if (HaSender.problem(c.url) != null || Live.status.value.running || cars.isEmpty() || now == c.camTold) return@withLock
+                val now = c.camState
+                if (HaSender.problem(c.url) != null || Live.status.value.running || cars.isEmpty() || now == c.camTold || c.camSilent) return@withLock
                 val said = CamState(problem = "Lecture arrêtée").report(c.cam, c.clouds)
                 if (cars.all { HaSender(c.url).sendPatiently(listOf("profileName" to it.name, "phone" to c.phone) + said) == HaSender.Result.Ok }) store.update { it.copy(camTold = now) }
             }

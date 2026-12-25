@@ -698,7 +698,9 @@ class AppTest {
             val v = Vehicle("m", "Mercedes", LinkType.WIFI, "127.0.0.1:1", haName = "Mercedes")
             app.store.update { it.copy(url = "http://127.0.0.1:${server.address.port}/api/webhook/essai1234#${"k".repeat(40)}", cam = true, camTold = "", vehicles = listOf(v.copy(synced = io.github.marlboro62.obd2ha.core.Payload.signature(v)), Vehicle("x", "Jamais vue", LinkType.WIFI, "127.0.0.1:1")), cloud = Cloud(CloudKind.DRIVE)) }
             fun save(change: (io.github.marlboro62.obd2ha.data.Config) -> io.github.marlboro62.obd2ha.data.Config) { app.draft.update(change); app.draft.commit() }
-            save { it.copy(cloud = Cloud(CloudKind.WEBDAV, "https://nas.exemple.fr/webdav", "moi", "SECRET")) }
+            // Rien de réglé sur ce téléphone : il n'efface pas ce que l'autre a annoncé
+            save { it.copy(cam = false, cloud = Cloud()) }; Thread.sleep(1_500); assertEquals(0, got.size)
+            save { it.copy(cam = true, cloud = Cloud(CloudKind.WEBDAV, "https://nas.exemple.fr/webdav", "moi", "SECRET")) }
             waitFor("annonce") { app.store.config.value.camTold.endsWith("webdav") }
             val said = got.filter { it["profileName"] == "Mercedes" }.also { assertEquals(1, it.size) }.single()
             assertEquals(listOf("webdav", "1", "1", "0", "Lecture arrêtée"), listOf("host", "backup", "cam_on", "cam", "cam_info").map { said[it] })
@@ -854,6 +856,20 @@ class AppTest {
         ui.onNodeWithText("Rechercher l'adaptateur").assertIsDisplayed()
         ui.onNodeWithText("Protocole : Automatique, recherche approfondie").assertIsDisplayed()
         shot("10_demo")
+    }
+
+    /** Mauvais appareil choisi : il se retire, et la voiture garde ses PID et ses réglages. */
+    @Test fun adaptateurRetire() {
+        val v = Vehicle("r", "Renault", LinkType.BLE, "02:00:00:00:00:01", adapterName = "Imprimante", lastProtocol = "6", pids = listOf(io.github.marlboro62.obd2ha.core.Pid("k2101", "Huile", "Huile", "2101", "A")))
+        app.store.update { it.copy(vehicles = listOf(v)) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        ui.onNodeWithText("Retirer l'adaptateur").performScrollTo(); shot("60_retirer_adaptateur"); ui.onNodeWithText("Retirer l'adaptateur").performClick()
+        ui.onNodeWithText("Rechercher l'adaptateur").performScrollTo().assertIsDisplayed()
+        assertEquals("Imprimante", app.store.config.value.vehicles.single().adapterName) // rien avant Enregistrer
+        ui.onNodeWithText("Enregistrer").performClick(); waitFor("adaptateur retiré") { !app.store.config.value.vehicles.single().ready }
+        assertEquals(v.copy(link = LinkType.CLASSIC, address = "", adapterName = "", lastProtocol = "").pids, app.store.config.value.vehicles.single().pids)
+        // L'adaptateur OBD2 passe devant les autres appareils, même avec un premier caractère illisible
+        assertEquals(listOf(true, true, true, false, false, false), listOf("OBDII", "\u0001BDII", "Vgate iCar", "Imprimante BT", "Casque 6", "Kit main libre").map { io.github.marlboro62.obd2ha.core.obdName(it) })
     }
 
     @Test fun adaptateurManquantSignale() {
