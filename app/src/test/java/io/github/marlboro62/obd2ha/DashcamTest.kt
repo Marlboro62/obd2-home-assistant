@@ -185,4 +185,12 @@ class DashcamTest {
         assertEquals(listOf("1", "1", "720p"), r(CamState("720p", true, 5, sound = true))); assertEquals(listOf("1", "0", "720p"), r(CamState("720p", true, 5)))
         assertEquals(listOf("0", "0", "Moteur éteint"), r(CamState(sound = true, problem = "Moteur éteint")))
     }
+
+    @Test fun batterieFaible() {
+        val b = BatteryWatch()
+        assertFalse(b.step(null, false)); assertFalse(b.step(16, false)); assertTrue(b.step(15, false))
+        assertTrue("pas de va-et-vient", b.step(17, false)); assertFalse("branché", b.step(15, true)); assertTrue("débranché", b.step(15, false)); assertFalse(b.step(20, false))
+        assertFalse(b.step(6, true)); assertTrue("branché mais presque vide", b.step(5, true)); assertTrue(b.step(7, true)); assertFalse(b.step(8, true))
+        assertEquals("Batterie du téléphone faible", CamState(problem = "Batterie du téléphone faible").report(true, Cloud()).last().second)
+    }
 }

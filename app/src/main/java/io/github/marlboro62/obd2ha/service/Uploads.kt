@@ -142,7 +142,7 @@ class UploadJob : JobService() {
         fun plan(app: App) {
             val c = app.store.config.value.cloud; val s = app.getSystemService(JobScheduler::class.java)
             if (!c.auto || Uploads.pending(app).isEmpty()) { s.cancel(AUTO); return }
-            s.schedule(info(app, AUTO, c.mobile).setBackoffCriteria(120_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
+            s.schedule(info(app, AUTO, c.mobile).setRequiresBatteryNotLow(true).setBackoffCriteria(120_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
         }
 
         /** Demandé à l'écran. Depuis Android 14, un tel envoi n'est pas limité à quelques minutes. */

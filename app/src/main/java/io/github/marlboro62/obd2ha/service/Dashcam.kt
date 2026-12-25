@@ -3,7 +3,6 @@ package io.github.marlboro62.obd2ha.service
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Service
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Paint
@@ -41,6 +40,10 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import android.hardware.camera2.CaptureRequest
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.util.Range
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.*
@@ -61,6 +64,13 @@ fun CamState.report(enabled: Boolean, cloud: Cloud): List<Pair<String, String>> 
     "cam" to if (filming) "1" else "0", "mic" to if (filming && sound) "1" else "0",
     "cam_info" to if (!enabled) "Désactivée dans l'appli" else if (filming) format else problem.ifEmpty { "Démarrage" },
 )
+
+/** Charge du téléphone en pour cent, ou null, et s'il est branché. */
+fun battery(c: Context): Pair<Int?, Boolean> {
+    val i = ContextCompat.registerReceiver(c, null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    val level = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1; val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    return (if (level >= 0 && scale > 0) level * 100 / scale else null) to ((i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
+}
 
 /** Filme la route en séquences de 3 minutes tant que le trajet dure. Tout se passe sur le fil principal. */
 class Dashcam(private val service: Service, private val vehicle: () -> String, private val allow: (sound: Boolean) -> Boolean, private val warn: (String, String) -> Unit) : LifecycleOwner, SensorEventListener {
@@ -116,6 +126,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
     /** Toutes les demi-secondes : faut-il filmer, y a-t-il eu un freinage, reste-t-il de la place. */
     private suspend fun follow() {
         val engine = EngineWatch(); val brake = BrakeWatch(); var roomAt = 0L; var room = true; var wasHot = false; var on = false
+        val battery = BatteryWatch(); var batteryAt = 0L; var weak = false; var wasWeak = false
         val clock = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.FRANCE)
         withContext(Dispatchers.IO) { clips.clean() }
         while (true) {
@@ -132,10 +143,14 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
             }
             if (hot && !wasHot && c.cam) warn("Dashcam en pause", "Le téléphone est trop chaud.")
             wasHot = hot
+            if (now >= batteryAt) { batteryAt = now + 5_000; weak = battery(service).let { (percent, plugged) -> battery.step(percent, plugged) } }
+            if (weak != wasWeak && c.cam) if (weak) warn("Dashcam arrêtée", "Batterie du téléphone faible : branche-le pour filmer. La vidéo en cours est gardée.") else Live.log("Batterie remontée ou téléphone branché : la dashcam peut reprendre")
+            wasWeak = weak
             val problem = when {
                 !c.cam -> ""
                 ContextCompat.checkSelfPermission(service, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED -> "Autorise la caméra dans Réglages > Dashcam"
                 hot -> "En pause : téléphone trop chaud"
+                weak -> "Batterie du téléphone faible"
                 !room -> "Plus assez de place sur le téléphone"
                 !alive -> "Moteur éteint"
                 else -> null

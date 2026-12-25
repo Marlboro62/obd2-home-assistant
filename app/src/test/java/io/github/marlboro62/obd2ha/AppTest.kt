@@ -659,7 +659,7 @@ class AppTest {
         app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = false, delete = true)) }
         io.github.marlboro62.obd2ha.service.UploadJob.plan(app)
         val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
-        assertEquals(1, jobs.allPendingJobs.size)
+        assertEquals(1, jobs.allPendingJobs.size); assertTrue(jobs.allPendingJobs.single().isRequireBatteryNotLow)
         app.store.update { it.copy(cloud = it.cloud.copy(auto = false)) }; io.github.marlboro62.obd2ha.service.UploadJob.plan(app); assertEquals(0, jobs.allPendingJobs.size)
 
         ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Dashcam").performScrollTo().performClick()
@@ -676,6 +676,12 @@ class AppTest {
         ui.onNodeWithText("100 %").performScrollTo().assertIsDisplayed(); shot("53_envoi_fini"); Live.uploads.value = io.github.marlboro62.obd2ha.service.UploadState()
         ui.onNodeWithText("Google Drive").performClick(); ui.waitForIdle(); shot("49_drive"); ui.onNodeWithText("Amazon S3 et compatibles").performClick(); ui.waitForIdle(); shot("50_s3")
         app.draft.discard()
+    }
+
+    @Test fun batterieDuTelephone() {
+        fun set(level: Int, plugged: Int) { @Suppress("DEPRECATION") app.sendStickyBroadcast(android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED).putExtra("level", level).putExtra("scale", 200).putExtra("plugged", plugged)) }
+        set(30, 0); assertEquals(15 to false, io.github.marlboro62.obd2ha.service.battery(app))
+        set(100, 1); assertEquals(50 to true, io.github.marlboro62.obd2ha.service.battery(app))
     }
 
     @Test fun teteHauteEtNuit() {

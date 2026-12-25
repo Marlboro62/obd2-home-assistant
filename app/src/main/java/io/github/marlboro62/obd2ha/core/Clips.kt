@@ -94,6 +94,18 @@ class BrakeWatch {
     }
 }
 
+/** Batterie du téléphone trop faible pour filmer. Deux seuils pour ne pas s'arrêter et repartir sans cesse. */
+class BatteryWatch {
+    private var low = false
+
+    /** [percent] : charge, ou null si le téléphone ne la donne pas. Branché, filmer peut vider plus vite que le chargeur ne remplit. */
+    fun step(percent: Int?, plugged: Boolean): Boolean {
+        if (percent == null) return false
+        low = if (low) percent < (if (plugged) 8 else 20) else percent <= (if (plugged) 5 else 15)
+        return low
+    }
+}
+
 /** Le trajet est fini quand le moteur, vu tourner, reste éteint. Un arrêt au feu avec « stop & start » ne suffit pas. */
 class EngineWatch(private val after: Long = 120_000) {
     private var seen = false; private var last = 0L

@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.26, première version d'essai.
+> Version 0.2.27, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -129,7 +129,7 @@ Le plus simple est de copier les réglages : **Réglages > Sauvegarde** sur le p
 - **Dans Home Assistant** : chaque voiture indique si le téléphone filme en ce moment (**Dashcam**, avec la résolution ou la raison de l'arrêt dans l'attribut `detail`), si le son est enregistré (**Micro dashcam**), si l'enregistrement et la sauvegarde des vidéos sont activés dans l'application, et chez quel hébergeur. L'adresse et les identifiants de l'hébergeur ne sont jamais transmis.
 - **Fin du trajet** : la caméra s'arrête deux minutes après le moteur, ou avec **Arrêter**.
 - **Envoi** (**Réglages > Envoi des vidéos**) : Google Drive, un serveur WebDAV (Synology avec le paquet WebDAV Server, Nextcloud…) ou Amazon S3 et compatibles. Il part après le trajet, en Wi-Fi sauf réglage contraire. Une barre indique l'avancement de 0 à 100 % dans **Direct**, dans la liste des vidéos, sur la page d'envoi et dans la notification. Amazon Photos n'accepte pas l'envoi par une autre application ; pour les autres services, **Partager** envoie une vidéo à la main.
-- **Limites** : le téléphone chauffe et doit être branché ; l'enregistrement se met en pause s'il est trop chaud. Une fraction de seconde peut manquer entre deux séquences. Android limite la durée des envois automatiques : avec une connexion lente, utilisez **Envoyer maintenant**, sans limite depuis Android 14.
+- **Limites** : le téléphone chauffe et doit être branché ; l'enregistrement se met en pause s'il est trop chaud, ou à 15 % de batterie sans chargeur (la vidéo en cours est gardée), et reprend quand le téléphone est branché. Une fraction de seconde peut manquer entre deux séquences. Android limite la durée des envois automatiques : avec une connexion lente, utilisez **Envoyer maintenant**, sans limite depuis Android 14.
 - **Images** : ne publiez pas de vidéo où l'on reconnaît des visages ou des plaques.
 
 Google Drive demande que l'application soit déclarée auprès de Google par celui qui la compile (API Drive activée, client OAuth Android avec le nom du paquet et l'empreinte de signature).

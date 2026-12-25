@@ -128,7 +128,7 @@ fun DashcamPage(store: ConfigStore, config: Config, running: Boolean, cloud: () 
     Section("Vidéos")
     Videos(config.cloud.delete)
     Section("À savoir")
-    Hint("Fixe le téléphone sans gêner la vue et branche-le : filmer chauffe et vide la batterie. L'enregistrement se met en pause s'il est trop chaud. Il s'arrête deux minutes après le moteur. Ne publie pas d'images où l'on reconnaît des visages ou des plaques.")
+    Hint("Fixe le téléphone sans gêner la vue et branche-le : filmer chauffe et vide la batterie. L'enregistrement se met en pause s'il est trop chaud, ou à 15 % de batterie s'il n'est pas branché. Il s'arrête deux minutes après le moteur. Ne publie pas d'images où l'on reconnaît des visages ou des plaques.")
 }
 
 /** Avancement de l'envoi, de 0 à 100 %. [card] : dans Direct, il disparaît une fois lu. */
@@ -213,7 +213,7 @@ fun CloudPage(store: ConfigStore, config: Config) {
     val saved by app.store.config.collectAsStateWithLifecycle()
     fun set(change: (Cloud) -> Cloud) = store.update { it.copy(cloud = change(it.cloud)) }
     var message by remember(c.kind) { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
-    Hint("Les vidéos partent une fois le trajet fini et le moteur éteint, dès que le réseau choisi est là. Elles vont directement chez toi ou chez le service choisi.")
+    Hint("Les vidéos partent une fois le trajet fini et le moteur éteint, dès que le réseau choisi est là et que la batterie du téléphone n'est pas faible. Elles vont directement chez toi ou chez le service choisi.")
     Choice(CloudKind.entries.map { it to it.label }, c.kind) { k -> set { it.to(k) } }
     if (c.kind == CloudKind.NONE) return
     @Composable fun field(label: String, value: String, hidden: Boolean = false, change: (String) -> Unit) = OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
