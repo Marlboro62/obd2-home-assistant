@@ -33,6 +33,7 @@ class App : Application() {
     var stations = Stations()
     lateinit var zones: ZoneSource
     var limits = LimitSource()
+    val tiles by lazy { io.github.marlboro62.obd2ha.core.TileSource(java.io.File(cacheDir, "carte")) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()

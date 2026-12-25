@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.19, première version d'essai.
+> Version 0.2.20, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -23,11 +23,22 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Alarmes sur seuil, avec notification et voix.
 - Limitation de la route suivie, avec alerte et rappel de la sanction en cas d'excès.
 - Zones de danger de la Sécurité routière pendant le trajet (France).
-- Enregistrement des trajets en CSV sur le téléphone (facultatif).
+- Enregistrement des trajets sur le téléphone (facultatif), avec tracé sur la carte, courbe de chaque mesure et export CSV.
+- Surveillance des codes défaut pendant la lecture, moteur froid et moteur à température.
+- Affichage tête haute dans le reflet du pare-brise, et tableau de bord différent la nuit.
+- Chronos de reprise et de freinage, à réserver au circuit.
+- Sauvegarde de tous les réglages dans un fichier, pour changer de téléphone.
 - Thème clair ou sombre, couleur, unités d'affichage.
 - Reprise automatique après une coupure de la voiture ou du réseau.
 
 Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement des codes défaut du moteur, que vous confirmez à chaque fois. Pendant la lecture, la page **Codes** les affiche ; l'effacement est refusé si le moteur tourne.
+
+## Codes défaut
+
+- **Surveillance** : les codes du moteur sont relus toutes les 3 minutes. Un nouveau code est annoncé une seule fois. Dans Home Assistant, `sensor.obd2ha_<voiture>_codes_defaut` donne leur nombre, avec la liste (`codes`) et l'état du voyant (`voyant_moteur`) en attributs.
+- **Conditions** : si la voiture les a gardées, les mesures au moment du défaut (régime, vitesse, température…) sont affichées.
+- **Avant le contrôle technique** : la page indique les contrôles antipollution que la voiture n'a pas encore refaits depuis le dernier effacement. C'est une indication, pas un résultat.
+- **Numéro de série et calculateurs** : lus à la demande, et montrés seulement à l'écran.
 
 ## Mise en route
 
@@ -95,8 +106,12 @@ Pendant un trajet, avec ou sans adaptateur, l'application prévient à l'entrée
 
 - La clé protège tant qu'elle reste secrète : qui la possède, avec ce code, peut imiter l'application. En cas de doute, **Configurer > Créer une nouvelle adresse**.
 - Après une coupure du réseau, seules les dernières valeurs sont envoyées : l'intégration ne sait pas dater d'anciennes mesures.
-- Les valeurs calculées par Torque (consommation moyenne, coût du trajet…) ne sont pas reprises : l'application fait ses propres calculs. Seuls les codes défaut du calculateur moteur sont lus.
+- Les valeurs calculées par Torque (consommation moyenne, coût du trajet…) ne sont pas reprises : l'application fait ses propres calculs. La surveillance ne porte que sur le calculateur moteur ; airbag, ABS et autres codes propres au constructeur ne sont pas lus.
 - Les formules qui utilisent d'autres PID (`VAL{…}`, `BARO()`) sont signalées à l'import et ne sont pas reprises.
+
+## Trajets
+
+Un arrêt de moins de 30 minutes, pour un plein par exemple, ne termine pas le trajet : distance, consommation, temps roulé et temps à l'arrêt continuent, même si l'application a été fermée. Le fond de carte (Plan IGN, France) s'affiche si vous l'acceptez.
 
 ## Compiler
 

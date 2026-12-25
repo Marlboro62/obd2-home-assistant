@@ -144,7 +144,11 @@ data class FaultReport(
     /** Null : la voiture n'a pas répondu à la demande des codes confirmés. */
     val stored: List<Fault>?,
     val others: List<Fault>,
+    /** Contrôles antipollution que la voiture sait faire. */
+    val checks: List<Check> = emptyList(),
 ) {
+    /** La voiture a répondu : « aucun code » veut vraiment dire aucun code. */
+    val known: Boolean get() = stored != null || announced == 0
     val all: List<Fault> get() = stored.orEmpty() + others
     val complete: Boolean get() = if (stored == null) announced == 0 else announced == null || announced <= stored.size
 }

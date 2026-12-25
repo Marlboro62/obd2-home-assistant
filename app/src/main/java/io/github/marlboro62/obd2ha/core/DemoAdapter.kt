@@ -34,9 +34,15 @@ class DemoAdapter(private val clock: () -> Long = System::currentTimeMillis) : T
         if (engine) when (c) {
             "03" -> return (if (faulty) "430201330420" else "4300") + "\r\r"
             "07" -> return (if (faulty) "47010171" else "4700") + "\r\r"
-            "0101" -> return (if (faulty) "410182076500" else "410100076500") + "\r\r"
+            "0101" -> return (if (faulty) "410182076500" else "410100076561") + "\r\r"
+            "0902" -> return long("490201" + VIN.map { c -> "%02X".format(c.code) }.joinToString(""))
             "010C" -> if (!engineOn) return "410C0000\r\r"
             "04" -> { if (engineOn) return "7F0422\r\r"; faulty = false; return "44\r\r" }
+        }
+        if (engine && faulty && c.startsWith("02") && c.length == 6) {
+            val n = c.substring(2, 4).toInt(16)
+            val v = when (n) { 0 -> "58180000"; 2 -> "0420"; 0x0C -> "2EE0"; 0x0D -> "5A"; 0x04 -> "99"; 0x05 -> "7D"; else -> return "NO DATA\r\r" }
+            return "42" + c.substring(2) + v + "\r\r"
         }
         val data = when {
             engine && receive.isEmpty() -> if (c.startsWith("01")) mode01(c) else ENGINE[c]?.invoke(t())
@@ -50,8 +56,12 @@ class DemoAdapter(private val clock: () -> Long = System::currentTimeMillis) : T
         if (!engine && !(flowMode == "1" && flowHeader == header)) {
             return "%03X\r0:%s\r\r".format(size, payload.substring(0, 12)) // la voiture attend le feu vert
         }
+        return long(payload)
+    }
+
+    private fun long(payload: String): String {
         val frames = listOf(payload.substring(0, 12)) + payload.substring(12).chunked(14).map { it.padEnd(14, 'A') }
-        return "%03X\r".format(size) + frames.mapIndexed { i, f -> "%X:%s".format(i % 16, f) }.joinToString("\r") + "\r\r"
+        return "%03X\r".format(payload.length / 2) + frames.mapIndexed { i, f -> "%X:%s".format(i % 16, f) }.joinToString("\r") + "\r\r"
     }
 
     private fun t() = (clock() - start) / 1000.0
@@ -83,6 +93,7 @@ class DemoAdapter(private val clock: () -> Long = System::currentTimeMillis) : T
     }
 
     private companion object {
+        const val VIN = "VF1ABD2HADEM00001"
         fun b(v: Double) = "%02X".format(v.toInt().coerceIn(0, 255))
         fun w(v: Double) = "%04X".format(v.toInt().coerceIn(0, 65535))
         fun rpm(t: Double) = 1800 + 900 * sin(t / 6)

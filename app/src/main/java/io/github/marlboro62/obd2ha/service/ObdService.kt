@@ -59,6 +59,8 @@ class ObdService : Service(), LocationListener {
     }
 
     private fun stop() {
+        if (plugged && config.remind) pop(REMIND, "Pense à l'adaptateur", "Laissé branché, il peut vider la batterie d'une voiture qui roule peu.", CHANNEL, 1_800_000)
+        plugged = false
         transport?.close()
         scope.coroutineContext.cancelChildren()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -108,7 +110,8 @@ class ObdService : Service(), LocationListener {
     /** Une connexion, du branchement à la coupure. Renvoie true si la voiture a répondu. */
     private suspend fun session(v: Vehicle): Boolean = coroutineScope {
         var worked = false
-        Live.readings.clear()
+        Live.readings.clear(all = lastRead != v.id || trips[v.id]?.resumable(System.currentTimeMillis(), config.pauseMs) != true)
+        if (lastRead != v.id) report = null
         Live.set { it.copy(vehicle = v.name, adapter = Line(Light.WAIT, "Connexion à ${v.adapterName.ifEmpty { "l'adaptateur" }}…"), car = Line(), groups = emptyList()) }
         Live.log("— ${v.name} : connexion à ${v.adapterName.ifEmpty { v.link.name }}")
         var sender: Job? = null
@@ -127,10 +130,12 @@ class ObdService : Service(), LocationListener {
             Live.log("${reader.groups.size} requêtes à lire en boucle")
             // Les calculs s'affichent et partent comme les mesures lues
             val computed = TripComputer.available(v, reader.groups.flatMap { g -> g.pids.filter { !it.custom }.map { it.key } }.toSet())
-            val groups = (if (computed.isEmpty()) emptyList() else listOf(PidGroup(computed))) + reader.groups
+            val extra = computed + if (config.watchFaults) listOf(TripComputer.FAULTS) else emptyList()
+            val groups = (if (extra.isEmpty()) emptyList() else listOf(PidGroup(extra))) + reader.groups
             Live.set { it.copy(car = Line(Light.OK, "Lecture en cours"), groups = groups) }
             notify("${v.name} : lecture en cours")
-            lastRead = v.id; reading = true
+            lastRead = v.id; reading = true; plugged = v.link != LinkType.DEMO
+            val monitor = FaultMonitor()
             sender = launch {
                 launch { compute(v) }
                 launch { send(v, groups) }
@@ -138,7 +143,8 @@ class ObdService : Service(), LocationListener {
             }
             if (config.voiceLink) say("${v.name} connectée")
             while (isActive) {
-                if (Diagnostic.waiting) Diagnostic.run(elm)
+                if (Diagnostic.waiting) Diagnostic.run(elm, v.pids)?.let { faults(v, it, false) }
+                if (config.watchFaults && monitor.due(System.currentTimeMillis())) monitor.check(elm, System.currentTimeMillis())?.let { faults(v, it, true) }
                 if (!reader.turn { !isActive || Diagnostic.waiting }) delay(100)
             }
         } catch (e: CarSilent) {
@@ -158,6 +164,36 @@ class ObdService : Service(), LocationListener {
         }
         worked
     }
+
+    /** L'adaptateur a servi : rappel à l'arrêt. */
+    @Volatile private var plugged = false
+    @Volatile private var report: FaultReport? = null
+
+    /** Codes relus : seuls les nouveaux sont signalés, une fois. */
+    private fun faults(v: Vehicle, r: FaultReport, tell: Boolean) {
+        if (!r.known) return
+        report = r
+        val now = r.all.map { it.code }.toSet()
+        val store = (application as App).store
+        val seen = store.config.value.vehicles.find { it.id == v.id }?.seen ?: return
+        val next = if (r.complete) now else seen + now
+        if (next != seen) try { store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == v.id) it.copy(seen = next) else it }) } } catch (e: IOException) { Live.log("Codes non enregistrés : plus de place ?") }
+        val fresh = r.all.distinctBy { it.code }.filter { it.code !in seen }
+        if (!tell || fresh.isEmpty()) return
+        Live.log("Nouveaux codes défaut : " + fresh.joinToString { it.code })
+        pop(FAULT, if (fresh.size == 1) "Nouveau code défaut ${fresh[0].code}" else "${fresh.size} nouveaux codes défaut", fresh.joinToString(". ") { "${it.code} : ${it.text}" })
+        if (config.voiceEngine) say(if (fresh.size == 1) "Nouveau code défaut. ${fresh[0].text}." else "${fresh.size} nouveaux codes défaut.")
+    }
+
+    private fun pop(id: Int, title: String, text: String, channel: String = ALARMS, timeout: Long = 0) {
+        val n = NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_notif).setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).setTimeoutAfter(timeout)
+            .setPriority(if (channel == ALARMS) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        getSystemService(NotificationManager::class.java).notify(id, n)
+    }
+
+    private val warmth = mutableMapOf<String, WarmWatch>()
 
     /** Une voiture est lue : l'envoi des mesures contient déjà la position. */
     @Volatile private var reading = false
@@ -300,16 +336,18 @@ class ObdService : Service(), LocationListener {
     /** Consommation, autonomie, puissance… et compteurs de la voiture, gardés toutes les 30 s et à la coupure. */
     private suspend fun compute(v: Vehicle) {
         val now = System.currentTimeMillis()
-        val trip = trips[v.id]?.takeIf { it.resumable(now) } ?: TripComputer(Live.readings).also { trips[v.id] = it }
+        val trip = (trips[v.id] ?: TripComputer(Live.readings, v.trip)).takeIf { it.resumable(now, config.pauseMs) } ?: TripComputer(Live.readings)
+        trips[v.id] = trip
         val store = (application as App).store
         fun save() = try {
-            store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == v.id) it.copy(profile = trip.flush(it.profile, System.currentTimeMillis())) else it }) }
+            store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == v.id) it.copy(profile = trip.flush(it.profile, System.currentTimeMillis()), trip = trip.state()) else it }) }
         } catch (e: IOException) { Live.log("Compteurs non enregistrés : plus de place ?") }
         var saveAt = now + 30_000
         try {
             while (currentCoroutineContext().isActive) {
                 val t = System.currentTimeMillis()
                 trip.step(config.vehicles.find { it.id == v.id }?.profile ?: return, t)
+                report?.let { r -> Live.readings.put(Reading(TripComputer.FAULTS, r.all.distinctBy { it.code }.size.toDouble(), t)) }
                 if (t >= saveAt) { save(); saveAt = t + 30_000 }
                 delay(500)
             }
@@ -321,13 +359,20 @@ class ObdService : Service(), LocationListener {
         val alarms = AlarmWatch()
         var trip: TripLog? = null
         var logAt = 0L
+        val all = groups.flatMap { it.pids }; val coolant = WarmWatch.coolant(all); val rpm = Board(all).rpm; val warm = warmth.getOrPut(v.id) { WarmWatch() }
+        fun recent(p: Pid?, age: Long) = p?.let { Live.readings.get(it) }?.takeIf { it.value.isFinite() && System.currentTimeMillis() - it.at < age }?.value
         while (currentCoroutineContext().isActive) {
             val now = System.currentTimeMillis()
             for ((a, value) in alarms.check(config.alarms, v.id, now, Live.readings::get)) alert(a, value)
+            if (config.warmUp) when (warm.step(recent(coolant, 90_000), recent(rpm, 5_000), WarmWatch.limit(v.profile), now)) {
+                WarmWatch.Event.WARM -> { Live.log("Moteur à température"); if (config.voiceEngine) say("Moteur à température.") }
+                WarmWatch.Event.HARD -> { pop(COLD, "Moteur encore froid", "Reste à bas régime le temps qu'il chauffe.", timeout = 60_000); if (config.voiceEngine) say("Moteur froid. Doucement.") }
+                null -> {}
+            }
             if (config.logTrips && now >= logAt) {
                 logAt = now + config.intervalS * 1000L
                 try {
-                    val t = trip ?: TripLog((application as App).store.trips, v.name, groups.flatMap { it.pids } + Reader.VOLTAGE, now).also { trip = it }
+                    val t = trip ?: TripLog((application as App).store.trips, v.name, all + Reader.VOLTAGE, now, config.pauseMs).also { trip = it }
                     t.add(Live.readings, fix, now)
                 } catch (e: IOException) {
                     Live.log("Trajet non enregistré : plus de place ?"); logAt = now + 60_000
@@ -387,7 +432,7 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + Fill.ask(current ?: v))
+                result = ha.send(values + codes() + Fill.ask(current ?: v))
                 (application as App).receive(v.id, ha.fill)
                 if (ha.namesWanted) named = false
             }
@@ -401,6 +446,9 @@ class ObdService : Service(), LocationListener {
             delay((config.intervalS * 1000L - (System.currentTimeMillis() - t)).coerceAtLeast(if (result == HaSender.Result.Ok) 200 else 3_000))
         }
     }
+
+    /** Détail des codes, joint au capteur « Codes défaut » par l'intégration. */
+    private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) }.orEmpty()
 
     private fun error(text: String) {
         if (Live.status.value.ha.text != text) Live.log("Home Assistant : $text")
@@ -438,6 +486,8 @@ class ObdService : Service(), LocationListener {
             l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy.toDouble() else 0.0, if (l.hasAltitude()) l.altitude else null,
             if (l.hasSpeed()) l.speed * 3.6 else null, if (l.hasBearing()) l.bearing.toDouble() else null, System.currentTimeMillis(),
         )
+        Live.place = l.latitude to l.longitude
+        if (l.hasSpeed()) Live.gps = System.currentTimeMillis() to l.speed * 3.6
         Live.set { it.copy(gps = Line(Light.OK, "Précision ${l.accuracy.toInt()} m")) }
     }
 
@@ -472,6 +522,9 @@ class ObdService : Service(), LocationListener {
         private const val ALARMS = "alarmes"
         private const val ZONE = 3
         private const val SPEED = 4
+        private const val FAULT = 5
+        private const val COLD = 6
+        private const val REMIND = 7
         /** Une question toutes les 4 s au plus : le service est public et gratuit. */
         private const val PACE = 4_000L
         private const val STOP = "io.github.marlboro62.obd2ha.STOP"

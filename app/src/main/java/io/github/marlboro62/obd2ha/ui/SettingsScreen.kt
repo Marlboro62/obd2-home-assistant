@@ -47,12 +47,16 @@ enum class Page(val title: String, val hint: String) {
     THEME("Thème", "Cockpit de nuit, cadrans, sport, clair, sombre, couleur"),
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
-    UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence, trajets"),
+    UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence"),
+    TRIPS("Trajets", "Enregistrement, carte, courbes"),
+    ENGINE("Surveillance du moteur", "Codes défaut, moteur froid"),
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),
     ZONES("Vitesse et zones de danger", "Panneaux, excès, sécurité routière"),
     PIDS("PID et capteurs", "Mesures standard, PID constructeur, import CSV"),
     GPS("Position GPS", "Envoi de la position"),
+    CHRONO("Chronos", "0 à 100, reprises, freinage, sur circuit"),
+    BACKUP("Sauvegarde", "Tout garder ou changer de téléphone"),
     HELP("Aide et à propos", "Journal, version"),
 }
 
@@ -75,6 +79,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                 Page.GENERAL -> {
                     SwitchLine("Garder l'écran allumé", "Sur l'écran Direct, pendant la lecture.", config.keepScreenOn) { on -> store.update { it.copy(keepScreenOn = on) } }
                     SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données. Avec plusieurs voitures, l'appli te demande d'abord laquelle.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
+                    SwitchLine("Rappel de l'adaptateur", "Une notification quand tu arrêtes ou quittes, pour penser à le débrancher.", config.remind) { on -> store.update { it.copy(remind = on) } }
                 }
                 Page.THEME -> {
                     // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
@@ -90,6 +95,9 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     }
                     Section("Tableau de bord")
                     LookPicker(look, config.theme, config.accent) { l -> saved.update { it.copy(look = l.id) } }
+                    Section("La nuit")
+                    Hint("Entre le coucher et le lever du soleil, en version sombre.")
+                    Choice(listOf("" to "Comme le jour") + Look.entries.map { it.id to it.label }, config.nightLook) { v -> saved.update { it.copy(nightLook = v) } }
                 }
                 Page.UNITS -> {
                     val u = config.units
@@ -100,6 +108,19 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     Section("Pression"); Choice(listOf("" to "D'origine", "bar" to "bar", "kPa" to "kPa", "psi" to "psi"), u.pressure) { set(u.copy(pressure = it)) }
                 }
                 Page.UPLOAD -> Upload(store, config)
+                Page.TRIPS -> {
+                    SwitchLine("Continuer après un court arrêt", "Un plein ou une course de moins de 30 minutes ne remet pas le trajet à zéro.", config.tripPause) { on -> store.update { it.copy(tripPause = on) } }
+                    SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }
+                    Trips(store, config)
+                }
+                Page.ENGINE -> {
+                    SwitchLine("Surveiller les codes défaut", "Toutes les 3 minutes pendant la lecture. Un nouveau code te prévient une seule fois ; leur nombre et leur liste partent aussi vers Home Assistant.", config.watchFaults) { on -> store.update { it.copy(watchFaults = on) } }
+                    SwitchLine("Suivre la température du moteur", "Dit quand le liquide atteint 80 °C, et prévient si le moteur monte trop haut en régime sous 60 °C.", config.warmUp) { on -> store.update { it.copy(warmUp = on) } }
+                    if (config.watchFaults || config.warmUp) SwitchLine("Dire ces annonces à voix haute", "", config.voiceEngine) { on -> store.update { it.copy(voiceEngine = on) } }
+                    Hint("Le régime conseillé moteur froid est la moitié du régime maximum noté dans la fiche de la voiture, sinon 3000 tr/min (2500 pour un diesel). L'huile chauffe plus lentement que l'eau : reste doux encore quelques minutes.")
+                }
+                Page.CHRONO -> Chrono(running)
+                Page.BACKUP -> BackupPage(running)
                 Page.VOICE -> {
                     SwitchLine("Dire les alarmes", "Par la voix du téléphone, ou de l'autoradio s'il est relié.", config.voice) { on -> store.update { it.copy(voice = on) } }
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
@@ -215,14 +236,10 @@ private fun Upload(store: ConfigStore, config: Config) {
     Choice(listOf(1, 2, 5, 10).map { it to "$it s" }, config.intervalS) { v -> store.update { it.copy(intervalS = v) } }
     Text("Mesures lentes (températures, pneus, compteurs)")
     Choice(listOf(5, 10, 30, 60).map { it to "$it s" }, config.slowS) { v -> store.update { it.copy(slowS = v) } }
-
-    Section("Trajets sur le téléphone")
-    SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }
-    Trips(store)
 }
 
 @Composable
-private fun Trips(store: ConfigStore) {
+private fun Trips(store: ConfigStore, config: Config) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val files = remember(refresh) { store.trips.listFiles().orEmpty().filter { it.extension == "csv" }.sortedByDescending { it.lastModified() } }
@@ -235,15 +252,10 @@ private fun Trips(store: ConfigStore) {
         } catch (e: Exception) { "Export impossible." }
     }
     if (deleting.isNotEmpty()) Confirm("Supprimer ce trajet ?", "$deleting sera effacé du téléphone.", "Supprimer", { deleting = "" }) { File(store.trips, deleting).delete(); refresh++ }
+    var shown by rememberSaveable { mutableStateOf("") }
+    if (shown.isNotEmpty()) TripViewer(File(store.trips, shown), config.units, config.map, { (context.applicationContext as App).store.update { it.copy(map = true) } }) { shown = "" }
     if (files.isEmpty()) Hint("Aucun trajet enregistré.")
-    for (f in files) Column(Modifier.fillMaxWidth()) {
-        Text(f.nameWithoutExtension.replace('_', ' '))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Hint("${(f.length() + 1023) / 1024} Ko")
-            TextButton({ chosen = f.name; export.launch(f.name) }) { Text("Exporter") }
-            TextButton({ deleting = f.name }) { Text("Supprimer") }
-        }
-    }
+    for (f in files) TripRow(f, { shown = f.name }, { chosen = f.name; export.launch(f.name) }) { deleting = f.name }
     if (message.isNotEmpty()) Hint(message)
 }
 

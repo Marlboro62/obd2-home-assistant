@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Le thème choisi se voit avant d'être enregistré
             val config by app.draft.config.collectAsStateWithLifecycle()
-            AppTheme(config.theme, config.accent, Look.of(config.look)) { Root(app) }
+            val night = nightNow(config.nightLook.isNotEmpty())
+            AppTheme(if (night) "sombre" else config.theme, config.accent, Look.of(if (night) config.nightLook else config.look)) { Root(app) }
         }
     }
 }
@@ -57,6 +58,8 @@ private fun Root(app: App) {
     val wheels = remember(shownCar?.pids) { Board.wheels(shownCar?.pids.orEmpty().filter { it.enabled }) }
     val tabs = if (wheels.isEmpty()) listOf(0, 4, 1, 2) else listOf(0, 3, 4, 1, 2)
     LaunchedEffect(tabs) { if (tab !in tabs) tab = 0 }
+    var headUp by rememberSaveable { mutableStateOf(false) }
+    if (headUp && !status.running) headUp = false
     var details by rememberSaveable { mutableStateOf(false) }
 
     val window = (androidx.activity.compose.LocalActivity.current)?.window
@@ -88,6 +91,7 @@ private fun Root(app: App) {
         autoDone = true
     }
 
+    if (headUp) { HeadUp(status, config) { headUp = false }; return }
     val look = LocalLook.current
     Scaffold(
         Modifier.backdrop(look), containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
@@ -125,9 +129,9 @@ private fun Root(app: App) {
         Column(Modifier.fillMaxSize().padding(pad)) {
             status.speeding?.let { SpeedingBanner(it) }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
-                tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }) { editing = it; tab = 1 }
+                tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }, { headUp = true }) { editing = it; tab = 1 }
                 tab == 3 -> TyreScreen(wheels, config.units, status.running)
-                tab == 4 -> FaultScreen(status)
+                tab == 4 -> FaultScreen(status, config.units)
                 tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, close = { editing = null }) }
                 tab == 1 -> VehiclesScreen(app.draft, draft) { editing = it }
                 else -> key(revision) { SettingsScreen(app.draft, draft, status.running, page) { page = it } }

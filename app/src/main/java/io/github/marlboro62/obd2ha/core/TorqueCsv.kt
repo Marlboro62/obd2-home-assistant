@@ -59,7 +59,7 @@ object TorqueCsv {
 
     internal fun quote(s: String) = if (s.any { it in ",\"\r\n" }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
-    private fun rows(text: String): List<List<String>> {
+    internal fun rows(text: String): List<List<String>> {
         val sep = text.lineSequence().firstOrNull().orEmpty().let { l -> if (l.count { it == ';' } > l.count { it == ',' }) ';' else ',' }
         val rows = mutableListOf<List<String>>()
         var row = mutableListOf<String>()

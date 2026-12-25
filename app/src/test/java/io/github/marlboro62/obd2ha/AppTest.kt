@@ -214,11 +214,17 @@ class AppTest {
         ui.onNodeWithText("Codes").performClick()
         shown("P0420"); shown("En attente"); shown("Voyant moteur allumé"); shown("3 codes trouvés")
         shot("21_codes")
+        shown("Au moment du défaut P0420"); shown("Avant le contrôle technique"); shown("Fais d'abord réparer")
+        ui.mainClock.autoAdvance = true; ui.onNodeWithText("Numéro de série et calculateurs").performScrollTo().performClick(); ui.mainClock.autoAdvance = false
+        shown("VF1ABD2HADEM00001"); shown("7E0 · Moteur"); shown("P0420")
+        assertFalse(Live.journal.value.any { "VF1" in it })
+        shot("37_identite")
         erase()
         shown("Rien n'est effacé"); shown("P0420")
         demo.engineOn = false
         erase()
-        shown("Codes effacés."); shown("Aucun code défaut."); shown("Voyant moteur éteint")
+        shown("Codes effacés."); shown("Aucun code défaut."); shown("Voyant moteur éteint"); shown("Contrôles pas encore refaits : catalyseur, sondes O2")
+        shot("38_apres_effacement")
         assertTrue(Live.journal.value.any { "Codes avant effacement : P0133 (Confirmé), P0420" in it })
         ui.mainClock.autoAdvance = true
         // La lecture continue après, puis tout s'arrête proprement
@@ -572,6 +578,80 @@ class AppTest {
         service.destroy(); server.stop(0)
     }
 
+    /** Un nouveau code est annoncé une seule fois, et sa liste part vers Home Assistant. */
+    @Test fun surveillanceDesCodes() {
+        val v = Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", seen = setOf("P0133"))
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", gps = false, intervalS = 1, selected = "r", vehicles = listOf(v)) }
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val notes = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun announced() = Live.journal.value.count { "Nouveaux codes défaut" in it }
+        val before = announced()
+        val first = service().create().startCommand(0, 1)
+        waitFor("codes envoyés", 60_000) { received.any { "kcalc_codes=3" in it && "codes=P0133%2CP0420%2CP0171" in it && "lamp=1" in it } }
+        assertEquals(before + 1, announced())
+        assertTrue(Live.journal.value.last { "Nouveaux codes défaut" in it }.endsWith("P0420, P0171"))
+        assertNotNull(notes.getNotification(5))
+        assertEquals(setOf("P0133", "P0420", "P0171"), app.store.config.value.vehicles[0].seen)
+        first.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2); first.destroy()
+        waitFor("arrêt") { !Live.status.value.running }
+        assertNotNull("rappel de l'adaptateur", notes.getNotification(7))
+        received.clear()
+        val again = service().create().startCommand(0, 1)
+        waitFor("codes relus", 60_000) { received.any { "kcalc_codes=3" in it } }
+        assertEquals(before + 1, announced())
+        again.destroy()
+    }
+
+    @Test fun trajetSurLaCarte() {
+        val asked = CopyOnWriteArrayList<String>()
+        val port = serve { c ->
+            asked += c.getInputStream().bufferedReader().let { r -> generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList() }.first()
+            val b = java.io.ByteArrayOutputStream().also { o -> Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFDDE8D5.toInt()) }.compress(Bitmap.CompressFormat.PNG, 90, o) }.toByteArray()
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray() + b); c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
+        }
+        app.tiles.url = "http://127.0.0.1:$port/"
+        app.store.trips.mkdirs()
+        File(app.store.trips, "Laguna_2026-12-24_180000.csv").writeText("Heure,Latitude,Longitude,Vitesse (km/h),Température du liquide (°C)\r\n" + (0..600).joinToString("\r\n") { i ->
+            val a = i / 100.0; "2026-12-24 18:%02d:%02d,%.5f,%.5f,%.1f,%.1f".format(java.util.Locale.US, i / 60, i % 60, 49.40 + a * 0.004, 2.20 + Math.sin(a) * 0.012, 50 + 45 * Math.sin(a * 2), minOf(90.0, 20 + i / 4.0)) } + "\r\n")
+        ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Trajets").performScrollTo().performClick()
+        shot("39_trajets")
+        ui.onNodeWithText("Voir").performScrollTo().performClick()
+        fun shown(t: String) = ui.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        waitFor("trajet lu") { shown("10 min") }
+        assertTrue("rien n'est demandé sans accord", asked.isEmpty())
+        popup("40_trajet_sans_fond")
+        ui.onNodeWithText("Afficher le fond de carte").performScrollTo().performClick()
+        waitFor("fond de carte") { shown("© IGN") }; Thread.sleep(1500); ui.waitForIdle()
+        assertTrue(app.store.config.value.map); assertTrue(asked.all { "PLANIGNV2" in it })
+        popup("41_trajet")
+        ui.onNodeWithText("Vitesse").performScrollTo().performClick(); ui.onNodeWithText("Température du liquide").performClick(); ui.waitForIdle()
+        assertTrue(shown("maximum 90 °C")); popup("42_courbe")
+    }
+
+    private fun popup(name: String) {
+        ui.waitForIdle()
+        val v = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); ui.runOnUiThread { v.draw(Canvas(b)) }
+        File("build/captures").mkdirs(); File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    @Test fun teteHauteEtNuit() {
+        app.store.update { it.copy(gps = false, theme = "clair", look = "sobre", nightLook = "nuit", autoStart = false, vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO)), selected = "d") }
+        val service = service().create().startCommand(0, 1)
+        waitFor("démo lue") { Live.status.value.car.light == Light.OK }; Thread.sleep(3000)
+        ui.mainClock.autoAdvance = false
+        fun turn() = repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() }
+        turn(); ui.onNodeWithText("Tête haute").performClick(); turn()
+        ui.onNodeWithText("tr/min", substring = true).assertExists(); ui.onNodeWithText("Direct").assertDoesNotExist()
+        shot("43_tete_haute")
+        ui.onNodeWithText("Retourner").performClick(); turn(); shot("44_tete_haute_droite")
+        ui.onNodeWithText("Fermer").performClick(); turn(); ui.onNodeWithText("Direct").assertExists()
+        ui.onNodeWithText("Réglages").performClick(); turn()
+        ui.mainClock.autoAdvance = true; ui.onNodeWithText("Chronos").performScrollTo().performClick(); ui.mainClock.autoAdvance = false; turn()
+        ui.onNodeWithText("0 à 100 km/h").assertExists(); shot("45_chronos")
+        service.destroy()
+    }
+
     @Test fun themesPendantLaDemo() {
         app.store.update { it.copy(gps = false, theme = "clair", accent = 0, look = "couleurs", autoStart = false, vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO)), selected = "d") }
         val service = service().create().startCommand(0, 1)
@@ -580,7 +660,7 @@ class AppTest {
         fun turn() = repeat(6) { ui.mainClock.advanceTimeBy(200); shadowOf(android.os.Looper.getMainLooper()).idle() }
         fun picture(name: String): Bitmap { turn(); val v = ui.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); ui.runOnUiThread { v.draw(Canvas(b)) }; File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }; return b }
         fun choose(label: String) { // le défilement a besoin que l'horloge avance
-            ui.mainClock.autoAdvance = true; ui.onNodeWithText(label).performScrollTo().performClick(); ui.mainClock.autoAdvance = false; turn()
+            ui.mainClock.autoAdvance = true; ui.onAllNodesWithText(label).onFirst().performScrollTo().performClick(); ui.mainClock.autoAdvance = false; turn()
         }
         Thread.sleep(4000)
         val seen = mutableListOf(picture("33_couleurs"))

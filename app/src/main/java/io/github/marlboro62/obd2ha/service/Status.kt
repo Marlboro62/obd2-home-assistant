@@ -34,6 +34,10 @@ data class Status(
 object Live {
     val status = MutableStateFlow(Status())
     val readings = Readings()
+    /** Dernière position connue, pour savoir s'il fait nuit ; gardée en mémoire seulement. */
+    @Volatile var place: Pair<Double, Double>? = null
+    /** Heure et vitesse (km/h) du GPS. */
+    @Volatile var gps: Pair<Long, Double>? = null
     val journal = MutableStateFlow<List<String>>(emptyList())
 
     fun set(change: (Status) -> Status) = status.update(change)

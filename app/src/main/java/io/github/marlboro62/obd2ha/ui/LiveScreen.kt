@@ -64,7 +64,7 @@ fun display(v: Double): String = when {
 }
 
 @Composable
-fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, details: Boolean, goTo: (Int) -> Unit, open: (String) -> Unit) {
+fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, details: Boolean, goTo: (Int) -> Unit, headUp: () -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
     var explainGps by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -95,7 +95,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     pids.find { Readings.id(it) == opened }?.let { p -> Detail(p, board, config, car, tick, { opened = null }) { ids -> store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == car?.id) it.copy(pinned = ids) else it }) } } }
 
-    val look = Look.of(config.look)
+    val look = LocalLook.current
     LazyVerticalGrid(
         GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -131,7 +131,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     if (!status.running) Button({ start() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Démarrer") }
                 }
                 if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, car, tick)
-                if (status.running) Trip(pids, config, tick) { ObdService.stop(context) }
+                if (status.running) Trip(pids, config, tick, headUp) { ObdService.stop(context) }
                 val lines = listOf(status.adapter, status.car, status.ha, status.gps)
                 if ((status.running && details) || lines.any { it.light == Light.WAIT || it.light == Light.ERROR }) Card(Modifier.fillMaxWidth(), shape = CARD) {
                     Column(Modifier.padding(16.dp)) {
@@ -184,15 +184,16 @@ private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) {
         return Gauge(label, v, u, config.units.convert(max, p.unit).first, r == null || tick - r.at > 30_000, red)
     }
     val limit = car?.profile?.maxRpm
-    Hero(Look.of(config.look), config.accent, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", limit?.let { m -> kotlin.math.ceil(m / 1000) * 1000 } ?: 7000.0, limit?.times(0.9)) })
+    Hero(LocalLook.current, config.accent, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", limit?.let { m -> kotlin.math.ceil(m / 1000) * 1000 } ?: 7000.0, limit?.times(0.9)) })
 }
 
 @Composable
-private fun Trip(pids: List<Pid>, config: Config, tick: Long, stop: () -> Unit) = Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+private fun Trip(pids: List<Pid>, config: Config, tick: Long, headUp: () -> Unit, stop: () -> Unit) = Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val p = pids.find { it.key == TripComputer.TRIP_KM.key }
         val (v, u) = config.units.convert(tick.let { p?.let { Live.readings.get(it) }?.value ?: 0.0 }, "km")
         Column(Modifier.weight(1f)) { Hint("Trajet en cours"); if (p != null) Text("${display(v)} $u", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        TextButton(headUp) { Text("Tête haute") }
         Button(stop, Modifier.heightIn(min = 52.dp), colors = when (LocalLook.current) {
             Look.NIGHT -> ButtonDefaults.buttonColors(Color(0xFFD92F3E), Color.White)
             Look.DIALS -> ButtonDefaults.buttonColors()
@@ -212,7 +213,7 @@ private fun Tile(p: Pid, board: Board, config: Config, tick: Long, shape: Shape 
     when {
         shape == Shape.MINI && scale != null -> NightMini(name, Kind.of(p), value, unit, old, scale, modifier, open)
         shape == Shape.LINE -> SegmentLine(name, value, unit, old, past, scale, open)
-        else -> ValueTile(Look.of(config.look), if (p === board.speed) "Vitesse" else name, Kind.of(p), value, unit, old, past, scale, open)
+        else -> ValueTile(LocalLook.current, if (p === board.speed) "Vitesse" else name, Kind.of(p), value, unit, old, past, scale, open)
     }
 }
 
@@ -222,7 +223,7 @@ private fun TyreTile(board: Board, config: Config, tick: Long, open: () -> Unit)
     val p = low?.pressure ?: board.wheels.firstNotNullOf { it.pressure }
     val r = Live.readings.get(p)
     val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    ValueTile(Look.of(config.look), "Pneu le plus bas", Kind.AIR, value, unit, r == null || tick - r.at > 120_000, Live.readings.history(p), null, open)
+    ValueTile(LocalLook.current, "Pneu le plus bas", Kind.AIR, value, unit, r == null || tick - r.at > 120_000, Live.readings.history(p), null, open)
 }
 
 /** Une mesure en grand, avec de quoi l'épingler en haut de l'écran. */
@@ -235,7 +236,8 @@ private fun Detail(p: Pid, board: Board, config: Config, car: Vehicle?, tick: Lo
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text(Live.readings.get(p)?.value ?: Double.NaN), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Kind.of(p).colors().second)
             Spark(past, Kind.of(p).colors().second, Modifier.fillMaxWidth().height(110.dp))
-            if (past.size >= 2) Hint("Dernières valeurs : de ${text(past.min())} à ${text(past.max())}")
+            if (past.size >= 2) Hint("Dernière minute : de ${text(past.min())} à ${text(past.max())}")
+            Live.readings.extremes(p)?.let { (lo, hi) -> Text("Depuis le départ : de ${text(lo)} à ${text(hi)}") }
         }
     }, dismissButton = {
         if (car != null) {

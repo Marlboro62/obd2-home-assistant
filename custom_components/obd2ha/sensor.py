@@ -14,6 +14,7 @@ from homeassistant.util import slugify
 from . import Obd2haConfigEntry, Vehicle
 from .const import (
     DOMAIN,
+    KEY_CODES,
     KEY_GPS_SPEED,
     MAX_SENSORS,
     POSITION_KEYS,
@@ -54,7 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
         def add(values: dict[str, str]) -> None:
             fresh = [k for k in values if k not in vehicle.sensors][: max(0, MAX_SENSORS - len(vehicle.sensors))]
             vehicle.sensors.update(fresh)
-            async_add_entities([ObdSensor(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
+            async_add_entities([_kind(k)(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
 
         vehicle.add_sensors = add
         async_add_entities([StatusSensor(vehicle)])
@@ -68,7 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
                 unit = reg.unit_of_measurement or ""
                 vehicle.described[key] = (reg.original_name or key, unit)
                 vehicle.sensors.add(key)
-                restored.append(ObdSensor(vehicle, key, *vehicle.described[key], None))
+                restored.append(_kind(key)(vehicle, key, *vehicle.described[key], None))
         async_add_entities(restored)
         attach(vehicle)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
@@ -196,3 +197,32 @@ class ObdSensor(RestoreSensor):
         if value is not None and value != self._attr_native_value:
             self._attr_native_value = value
             self.async_write_ha_state()
+
+
+class FaultSensor(ObdSensor):
+    """Nombre de codes défaut ; leur liste et l'état du voyant sont en attributs."""
+
+    def _set_unit(self, unit: str) -> None:
+        super()._set_unit(unit)
+        self._attr_suggested_display_precision = 0
+        self._attr_icon = "mdi:engine-outline"
+
+    async def async_added_to_hass(self) -> None:
+        if self._vehicle.faults is None and (last := await self.async_get_last_state()) is not None and "codes" in last.attributes:
+            self._vehicle.faults = {k: last.attributes.get(k) for k in ("codes", "voyant_moteur")}
+        self._attr_extra_state_attributes = dict(self._vehicle.faults or {})
+        await super().async_added_to_hass()
+
+    @callback
+    def _update(self, values: dict[str, str]) -> None:
+        # Un code peut en remplacer un autre sans que le nombre change
+        if self._vehicle.faults is not None and self._vehicle.faults != self._attr_extra_state_attributes:
+            self._attr_extra_state_attributes = dict(self._vehicle.faults)
+            if (value := self._parse(values.get(self._key))) is not None:
+                self._attr_native_value = value
+            self.async_write_ha_state()
+        super()._update(values)
+
+
+def _kind(key: str) -> type[ObdSensor]:
+    return FaultSensor if key == KEY_CODES else ObdSensor

@@ -31,6 +31,8 @@ KEY_ALTITUDE: Final = "kff1010"
 KEY_BEARING: Final = "kff1007"
 KEY_GPS_SPEED: Final = "kff1001"
 KEY_SPEED: Final = "kd"
+KEY_CODES: Final = "kcalc_codes"  # nombre de codes défaut ; leur liste arrive dans « codes »
+DTC: Final = re.compile(r"^[PCBU][0-9A-F]{4}$")
 
 # Portés par la position, sans capteur séparé
 POSITION_KEYS: Final = {KEY_LATITUDE, KEY_LONGITUDE, KEY_ACCURACY, KEY_ALTITUDE, KEY_BEARING}

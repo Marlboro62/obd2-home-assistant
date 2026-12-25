@@ -316,3 +316,25 @@ async def test_sensors_before_any_value(hass, entry, post) -> None:
     assert float(hass.states.get(tyre).state) == 2.4
     await post(profileName="Renault", **{"remove.k2176_p_avg": "1"})
     assert hass.states.get(tyre) is None
+
+
+async def test_fault_codes(hass, entry, post) -> None:
+    """Liste des codes en attributs, mise à jour à nombre égal, gardée après un redémarrage."""
+    names = {"name.kcalc_codes": "Codes défaut", "unit.kcalc_codes": ""}
+    await post(profileName="Renault", **names, kcalc_codes="2", codes="P0133,P0420,<b>,p1", lamp="1")
+    sensor = "sensor.obd2ha_renault_codes_defaut"
+    state = hass.states.get(sensor)
+    assert float(state.state) == 2
+    assert state.attributes["codes"] == ["P0133", "P0420"] and state.attributes["voyant_moteur"] is True
+    await post(profileName="Renault", kcalc_codes="2", codes="P0133,U0100")
+    state = hass.states.get(sensor)
+    assert state.attributes["codes"] == ["P0133", "U0100"] and state.attributes["voyant_moteur"] is None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).attributes["codes"] == ["P0133", "U0100"]
+    # Une mesure seule, comme avec une ancienne application, ne vide pas la liste
+    await post(profileName="Renault", kcalc_codes="2")
+    assert hass.states.get(sensor).attributes["codes"] == ["P0133", "U0100"]
+    await post(profileName="Renault", kcalc_codes="0", codes="", lamp="0")
+    state = hass.states.get(sensor)
+    assert float(state.state) == 0 and state.attributes["codes"] == [] and state.attributes["voyant_moteur"] is False

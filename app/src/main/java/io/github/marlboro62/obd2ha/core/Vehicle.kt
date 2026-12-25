@@ -33,6 +33,10 @@ data class Vehicle(
     val pinned: List<String> = emptyList(),
     /** Marque choisie pour le logo, vide pour la reconnaître dans le nom, voir [Brand]. */
     val brand: String = "",
+    /** Trajet en cours, voir [TripComputer.state]. */
+    val trip: String = "",
+    /** Codes défaut déjà signalés. */
+    val seen: Set<String> = emptySet(),
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
     val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO

@@ -33,6 +33,7 @@ from .const import (
     CLOCK_SECONDS,
     CONF_KEY,
     DOMAIN,
+    DTC,
     HEADER_NONCE,
     HEADER_SIGNATURE,
     HEADER_TIME,
@@ -61,6 +62,8 @@ class Vehicle:
     described: dict[str, tuple[str, str]] = field(default_factory=lambda: dict(BUILTIN))
     sensors: set[str] = field(default_factory=set)
     last_seen: datetime | None = None
+    # Codes défaut et voyant, en attributs du capteur « Codes défaut »
+    faults: dict[str, Any] | None = None
     add_sensors: Callable[[dict[str, str]], None] | None = None
 
     @property
@@ -179,6 +182,10 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     wanted = {pid: "" for pid in wanted if pid not in vehicle.sensors and pid not in POSITION_KEYS}
     if wanted and vehicle.add_sensors is not None:
         vehicle.add_sensors(wanted)
+
+    if "codes" in data:
+        codes = [code for code in data["codes"].split(",") if DTC.match(code)][:50]
+        vehicle.faults = {"codes": codes, "voyant_moteur": {"1": True, "0": False}.get(data.get("lamp", ""))}
 
     values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
     missing = False

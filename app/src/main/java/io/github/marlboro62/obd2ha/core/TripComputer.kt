@@ -1,20 +1,31 @@
 package io.github.marlboro62.obd2ha.core
 
 /** Consommation, coût, autonomie, turbo et puissance, calculés à partir des mesures lues et des caractéristiques de la voiture. */
-class TripComputer(private val readings: Readings) {
+class TripComputer(private val readings: Readings, saved: String = "") {
     private var last = 0L
     private var km = 0.0
     private var litres = 0.0
     private var litresKm = 0.0
     private var measured = false
+    private var movingH = 0.0
+    private var stillH = 0.0
     // Pas encore ajoutés aux compteurs de la voiture
     private var dueKm = 0.0
     private var dueL = 0.0
     private var dueFuelKm = 0.0
     private val speeds = ArrayDeque<Pair<Long, Double>>()
 
-    /** Le trajet continue après une courte coupure de l'adaptateur. */
-    fun resumable(now: Long) = now - last < 10 * 60_000
+    init {
+        saved.split(';').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 7 }?.let { s ->
+            last = s[0].toLong(); km = s[1]; litres = s[2]; litresKm = s[3]; measured = s[4] > 0; movingH = s[5]; stillH = s[6]
+        }
+    }
+
+    /** De quoi reprendre le trajet plus tard, même si l'appli a été fermée. */
+    fun state(): String = listOf(last.toDouble(), km, litres, litresKm, if (measured) 1.0 else 0.0, movingH, stillH).joinToString(";")
+
+    /** Le trajet continue après une coupure plus courte que [pauseMs]. */
+    fun resumable(now: Long, pauseMs: Long = 30 * 60_000) = now - last in 0 until pauseMs
 
     private fun read(key: String, now: Long, age: Long = 15_000): Double? = readings.get(key)?.takeIf { it.value.isFinite() && now - it.at <= age }?.value
 
@@ -26,6 +37,7 @@ class TripComputer(private val readings: Readings) {
         last = now
         val dKm = (speed ?: 0.0) * hours
         km += dKm; dueKm += dKm
+        if (speed != null) { if (speed >= 3) movingH += hours else stillH += hours }
         if (flow != null) {
             val dL = flow * hours
             measured = true
@@ -36,6 +48,7 @@ class TripComputer(private val readings: Readings) {
         put(FLOW, flow)
         put(INSTANT, if (flow != null && speed != null && speed >= 5) flow / speed * 100 else null)
         put(TRIP_KM, if (speed != null || km > 0) km else null)
+        put(TRIP_MOVING, if (speed != null || movingH > 0) movingH * 60 else null); put(TRIP_STILL, if (speed != null || stillH > 0) stillH * 60 else null)
         put(TRIP_L, litres.takeIf { measured })
         put(TRIP_AVG, if (measured && litresKm >= 0.5) litres / litresKm * 100 else null)
         put(TRIP_COST, p.price?.let { litres * it }?.takeIf { measured })
@@ -119,6 +132,10 @@ class TripComputer(private val readings: Readings) {
         val FLOW = p("kcalc_debit", "Débit de carburant calculé", "L/h")
         val TRIP_AVG = p("kcalc_trajet_conso", "Consommation moyenne du trajet", "L/100 km")
         val TRIP_KM = p("kcalc_trajet_km", "Distance du trajet", "km")
+        val TRIP_MOVING = p("kcalc_trajet_roule", "Temps roulé du trajet", "min")
+        val TRIP_STILL = p("kcalc_trajet_arret", "Temps à l'arrêt du trajet", "min")
+        /** Nombre de codes défaut, tenu à jour par la surveillance. */
+        val FAULTS = p("kcalc_codes", "Codes défaut", "")
         val TRIP_L = p("kcalc_trajet_l", "Carburant du trajet", "L")
         val TRIP_COST = p("kcalc_trajet_cout", "Coût du trajet", "€")
         val LEFT = p("kcalc_reste", "Carburant restant", "L")
@@ -127,7 +144,7 @@ class TripComputer(private val readings: Readings) {
         val BOOST = p("kcalc_turbo", "Pression de turbo", "bar")
         val POWER = p("kcalc_puissance", "Puissance estimée", "ch")
         val TORQUE = p("kcalc_couple", "Couple estimé", "Nm")
-        val ALL = listOf(INSTANT, FLOW, TRIP_AVG, TRIP_KM, TRIP_L, TRIP_COST, LEFT, RANGE, TOTAL_KM, BOOST, POWER, TORQUE)
+        val ALL = listOf(INSTANT, FLOW, TRIP_AVG, TRIP_KM, TRIP_MOVING, TRIP_STILL, TRIP_L, TRIP_COST, LEFT, RANGE, TOTAL_KM, BOOST, POWER, TORQUE)
 
         /** Calculs possibles avec ce que la voiture donne et ce qui est renseigné, pour ne pas afficher de cases vides. */
         fun available(v: Vehicle, read: Set<String>): List<Pid> {
@@ -141,7 +158,7 @@ class TripComputer(private val readings: Readings) {
                 if (flow && speed) add(INSTANT)
                 if (flow) add(FLOW)
                 if (flow && speed) add(TRIP_AVG)
-                if (speed) add(TRIP_KM)
+                if (speed) { add(TRIP_KM); add(TRIP_MOVING); add(TRIP_STILL) }
                 if (flow) { add(TRIP_L); if (p.price != null) add(TRIP_COST) }
                 if (left) add(LEFT)
                 if (left && flow && speed) add(RANGE)

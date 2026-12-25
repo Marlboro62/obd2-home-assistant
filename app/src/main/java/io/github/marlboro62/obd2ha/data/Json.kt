@@ -38,7 +38,21 @@ data class Config(
     /** Limitation de vitesse de la route suivie. null : pas encore demandé, car la position part vers un service public. */
     val limits: Boolean? = null,
     val voiceLimits: Boolean = true,
-)
+    /** Surveillance des codes défaut et de la température du moteur. */
+    val watchFaults: Boolean = true,
+    val warmUp: Boolean = true,
+    val voiceEngine: Boolean = true,
+    /** Un arrêt de moins de 30 minutes ne termine pas le trajet. */
+    val tripPause: Boolean = true,
+    /** Rappel de retirer l'adaptateur. */
+    val remind: Boolean = true,
+    /** Tableau de bord entre le coucher et le lever du soleil, vide pour garder le même. */
+    val nightLook: String = "",
+    /** Fond de carte des trajets : la zone affichée est demandée à l'IGN. */
+    val map: Boolean = false,
+) {
+    val pauseMs: Long get() = if (tripPause) 30 * 60_000L else 2 * 60_000L
+}
 
 object Json {
     fun write(c: Config): String = JSONObject()
@@ -48,6 +62,8 @@ object Json {
         .put("miles", c.units.miles).put("fahrenheit", c.units.fahrenheit).put("pressure", c.units.pressure)
         .put("logTrips", c.logTrips).put("voice", c.voice).put("voiceLink", c.voiceLink)
         .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
+        .put("watchFaults", c.watchFaults).put("warmUp", c.warmUp).put("voiceEngine", c.voiceEngine).put("tripPause", c.tripPause)
+        .put("remind", c.remind).put("nightLook", c.nightLook).put("map", c.map)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
 
@@ -65,6 +81,8 @@ object Json {
             alarms = objects(o.optJSONArray("alarms")).map(::alarm),
             zones = o.optBoolean("zones", true), voiceZones = o.optBoolean("voiceZones", true),
             limits = if (o.has("limits")) o.optBoolean("limits") else null, voiceLimits = o.optBoolean("voiceLimits", true),
+            watchFaults = o.optBoolean("watchFaults", true), warmUp = o.optBoolean("warmUp", true), voiceEngine = o.optBoolean("voiceEngine", true), tripPause = o.optBoolean("tripPause", true),
+            remind = o.optBoolean("remind", true), nightLook = o.optString("nightLook"), map = o.optBoolean("map"),
         )
     }
 
@@ -80,6 +98,7 @@ object Json {
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
         .put("haName", v.haName).put("synced", v.synced).put("fillId", v.fillId).put("fillText", v.fillText).put("pinned", JSONArray(v.pinned)).put("removed", JSONArray(v.removed.toList()))
+        .put("trip", v.trip).put("seen", JSONArray(v.seen.toList()))
         .put("brand", v.brand).put("altHeader", v.altHeader).put("elmSetup", v.elmSetup).put("profile", profile(v.profile)).put("pids", JSONArray(v.pids.map(::pid)))
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
@@ -92,6 +111,7 @@ object Json {
         haName = o.optString("haName"), synced = o.optString("synced"), fillId = o.optString("fillId"), fillText = o.optString("fillText"),
         pinned = o.optJSONArray("pinned")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         removed = o.optJSONArray("removed")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+        trip = o.optString("trip"), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         brand = o.optString("brand"), altHeader = o.optBoolean("altHeader"), elmSetup = o.optString("elmSetup"), profile = o.optJSONObject("profile")?.let(::profile) ?: Profile(),
     )
 
@@ -129,4 +149,20 @@ object Json {
     ).copy(enabled = o.optBoolean("enabled", true), slow = o.optBoolean("slow"), limited = o.optBoolean("limited"))
 
     private fun objects(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
+}
+
+/** Tous les réglages dans un fichier, pour changer de téléphone. */
+object Backup {
+    /** Sans [address], l'adresse privée de Home Assistant n'y figure pas : le QR code la redonne. */
+    fun write(c: Config, address: Boolean): String = JSONObject().put("app", "obd2ha").put("backup", 1)
+        .put("config", JSONObject(Json.write(if (address) c else c.copy(url = "")))).toString(1)
+
+    /** Réglages du fichier, ou null si ce n'est pas une sauvegarde d'OBD2HA. */
+    fun read(text: String): Config? = try {
+        val o = JSONObject(text)
+        if (o.optString("app") != "obd2ha" || o.optInt("backup") != 1) null else Json.read(o.getJSONObject("config").toString()).takeIf { c -> c.vehicles.map { it.id }.distinct().size == c.vehicles.size }
+    } catch (e: org.json.JSONException) { null }
+
+    /** Remplace tout. L'adresse actuelle reste si la sauvegarde n'en contient pas, et les voitures sont annoncées à nouveau. */
+    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, vehicles = saved.vehicles.map { it.copy(haName = "", synced = "") })
 }

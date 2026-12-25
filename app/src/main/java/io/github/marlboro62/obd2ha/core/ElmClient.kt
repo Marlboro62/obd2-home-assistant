@@ -18,7 +18,7 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
             if (++timeouts >= 3) throw java.io.IOException("L'adaptateur ne répond plus")
             return emptyList()
         }
-        log("> $command : ${lines.joinToString(" | ").ifEmpty { "(vide)" }}")
+        log("> $command : ${if (command == VIN && lines.isNotEmpty()) "(numéro masqué)" else lines.joinToString(" | ").ifEmpty { "(vide)" }}")
         return lines
     }
 
@@ -77,8 +77,51 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
     fun faults(): FaultReport {
         select("")
         fun codes(k: Fault.Kind) = ElmReply.allData(send(k.mode, 5000), k.mode).takeIf { it.isNotEmpty() }?.let { Fault.decode(it, isCan).map { c -> Fault(c, k) } }
-        val status = ElmReply.data(send("0101", 5000), "0101")?.firstOrNull()
-        return FaultReport(status?.let { it and 0x80 != 0 }, status?.let { it and 0x7F }, codes(Fault.Kind.STORED), codes(Fault.Kind.PENDING).orEmpty() + codes(Fault.Kind.PERMANENT).orEmpty())
+        val state = ElmReply.data(send("0101", 5000), "0101"); val status = state?.firstOrNull()
+        return FaultReport(status?.let { it and 0x80 != 0 }, status?.let { it and 0x7F }, codes(Fault.Kind.STORED), codes(Fault.Kind.PENDING).orEmpty() + codes(Fault.Kind.PERMANENT).orEmpty(), state?.let(Readiness::decode).orEmpty())
+    }
+
+    /** Voyant, nombre de codes et codes en attente : assez pour savoir si quelque chose a changé. Null si la voiture ne le dit pas. */
+    fun glance(): Pair<Int, List<String>>? {
+        select("")
+        val status = ElmReply.data(send("0101", 5000), "0101")?.firstOrNull() ?: return null
+        return status to Fault.decode(ElmReply.allData(send(Fault.Kind.PENDING.mode, 5000), Fault.Kind.PENDING.mode), isCan)
+    }
+
+    /** Mesures figées par la voiture quand le premier défaut est apparu. */
+    fun freeze(): FreezeFrame? {
+        select("")
+        fun frame(pid: Int) = "02%02X00".format(pid).let { ElmReply.data(send(it), it) }
+        val code = frame(2)?.takeIf { it.size >= 2 }?.let { Fault.decode(listOf(it.copyOf(2)), false).firstOrNull() } ?: return null
+        val known = mutableSetOf<Int>()
+        for (base in listOf(0, 0x20, 0x40)) {
+            if (base > 0 && base !in known) break
+            known += ElmReply.supported(frame(base)?.takeIf { it.size >= 4 } ?: break, base)
+        }
+        val wanted = FROZEN.filter { known.isEmpty() || it in known }
+        return FreezeFrame(code, wanted.mapNotNull { n ->
+            val p = StandardPids.ALL.first { StandardPids.number(it) == n }
+            frame(n)?.let { p.formula?.eval(it) }?.takeIf { it.isFinite() }?.let { p to it }
+        })
+    }
+
+    /** Numéro de série et calculateurs qui répondent. Hors du moteur, seules les adresses normalisées et celles des PID de la voiture sont interrogées. */
+    fun identify(pids: List<Pid>): Identity {
+        select("")
+        val vin = Vin.decode(ElmReply.allData(send(VIN, 5000), VIN))
+        val found = mutableListOf<Ecu>()
+        if (protocol == "6" || protocol == "8") for (n in 0..7) {
+            val address = "7E$n"; select(address)
+            if (ElmReply.data(send("0100"), "0100") == null) continue
+            val codes = Fault.decode(ElmReply.allData(send("03", 5000), "03"), isCan)
+            found += Ecu(address, when (n) { 0 -> "Moteur"; 1 -> "Boîte de vitesses, en général"; else -> "Autre calculateur" }, codes)
+        } else found += Ecu("", "Moteur")
+        for ((header, list) in pids.filter { it.problem() == null && it.header.isNotEmpty() }.groupBy { it.header }) {
+            if (found.any { it.address == header.substringBefore('/') }) continue
+            if (list.take(3).any { read(it.request, header, it.startDiagnostic) != null }) found += Ecu(header.substringBefore('/'), "Donne « ${list[0].name} »")
+        }
+        select("")
+        return Identity(vin, found)
     }
 
     /** Efface les codes défaut du moteur : la seule commande qui change quelque chose dans la voiture. Renvoie true si elle l'accepte. */
@@ -125,12 +168,14 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         current = id
     }
 
-    private companion object {
+    internal companion object {
         /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur, lectures, et l'effacement des codes défaut, réservé à [clearFaults]. Aucune autre écriture. */
         const val CLEAR = "04"
+        const val VIN = "0902"
+        val FROZEN = listOf(0x0C, 0x0D, 0x04, 0x05, 0x0F, 0x0B, 0x10, 0x11, 0x06, 0x07, 0x1F, 0x2F, 0x42)
         val ALLOWED = Regex(
             "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|AR|SH([0-9A-F]{3}|[0-9A-F]{6})|CP[0-9A-F]{2}|CRA([0-9A-F]{3})?" +
-                "|FCSH[0-9A-F]{3}|FCSD300000|FCSM[01])|03|04|07|0A|01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|10[0-9A-F]{2})$"
+                "|FCSH[0-9A-F]{3}|FCSD300000|FCSM[01])|03|04|07|0A|0902|02[0-9A-F]{2}00|01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|10[0-9A-F]{2})$"
         )
     }
 }

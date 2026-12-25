@@ -2,14 +2,17 @@ package io.github.marlboro62.obd2ha.service
 
 import io.github.marlboro62.obd2ha.core.ElmClient
 import io.github.marlboro62.obd2ha.core.FaultReport
+import io.github.marlboro62.obd2ha.core.FreezeFrame
+import io.github.marlboro62.obd2ha.core.Identity
+import io.github.marlboro62.obd2ha.core.Pid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /** Codes défaut, lus ou effacés entre deux tours de lecture : l'adaptateur ne traite qu'une demande à la fois. */
 object Diagnostic {
-    enum class Ask { READ, CLEAR }
-    data class State(val busy: Boolean = false, val report: FaultReport? = null, val message: String = "")
+    enum class Ask { READ, CLEAR, IDENTIFY }
+    data class State(val busy: Boolean = false, val report: FaultReport? = null, val message: String = "", val freeze: FreezeFrame? = null, val identity: Identity? = null)
 
     val state = MutableStateFlow(State())
     @Volatile private var asked: Ask? = null
@@ -17,7 +20,7 @@ object Diagnostic {
 
     fun ask(a: Ask) {
         if (state.value.busy) return
-        state.update { State(busy = true, report = it.report.takeIf { _ -> a == Ask.CLEAR }) }
+        state.update { it.copy(busy = true, message = "", report = it.report.takeIf { _ -> a != Ask.READ }, freeze = it.freeze.takeIf { _ -> a != Ask.READ }) }
         asked = a
     }
 
@@ -29,8 +32,14 @@ object Diagnostic {
         state.update { if (it.busy) State(message = "Liaison coupée avant la fin. Relis les codes.") else it }
     }
 
-    suspend fun run(elm: ElmClient) {
-        val a = asked ?: return
+    /** Renvoie les codes lus, ou null si la demande portait sur autre chose. */
+    suspend fun run(elm: ElmClient, pids: List<Pid> = emptyList()): FaultReport? {
+        val a = asked ?: return null
+        if (a == Ask.IDENTIFY) {
+            val found = elm.identify(pids)
+            asked = null; state.update { it.copy(busy = false, identity = found) }
+            return null
+        }
         var message = ""
         if (a == Ask.CLEAR) {
             val rpm = elm.read("010C")?.takeIf { it.size >= 2 }?.let { (it[0] * 256 + it[1]) / 4 }
@@ -46,7 +55,9 @@ object Diagnostic {
         }
         val report = elm.faults()
         if (message == "Codes effacés." && report.stored.orEmpty().isNotEmpty()) message = "Effacement accepté, mais des codes sont toujours là : la panne est sans doute encore présente."
+        val freeze = if (report.all.isEmpty()) null else elm.freeze()
         asked = null
-        state.value = State(report = report, message = message)
+        state.update { State(report = report, message = message, freeze = freeze, identity = it.identity) }
+        return report
     }
 }

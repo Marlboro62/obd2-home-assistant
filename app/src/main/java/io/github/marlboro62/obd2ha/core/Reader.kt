@@ -9,12 +9,14 @@ class Readings {
     private val map = ConcurrentHashMap<String, Reading>()
     @Volatile var version = 0L; private set
 
+    private val extremes = ConcurrentHashMap<String, Pair<Double, Double>>()
     private val past = ConcurrentHashMap<String, ArrayDeque<Reading>>()
 
     fun put(r: Reading) {
         val id = id(r.pid)
         map[id] = r; version++
         // Une valeur par seconde au plus : de quoi tracer la dernière minute
+        if (r.value.isFinite()) extremes.merge(id, r.value to r.value) { a, b -> minOf(a.first, b.first) to maxOf(a.second, b.second) }
         if (r.value.isFinite()) past.getOrPut(id) { ArrayDeque() }.let { q ->
             synchronized(q) { if (q.isEmpty() || r.at - q.last().at >= 1000) { q.addLast(r); if (q.size > 60) q.removeFirst() } }
         }
@@ -24,7 +26,10 @@ class Readings {
     fun history(pid: Pid): List<Double> = past[id(pid)]?.let { q -> synchronized(q) { q.map { it.value } } }.orEmpty()
     fun get(pid: Pid): Reading? = map[id(pid)]
     fun get(id: String): Reading? = map[id]
-    fun clear() { map.clear(); past.clear(); version++ }
+    /** Plus petite et plus grande valeurs depuis le départ. */
+    fun extremes(pid: Pid): Pair<Double, Double>? = extremes[id(pid)]
+    /** [all] : oublie aussi les extrêmes, pour un nouveau trajet. */
+    fun clear(all: Boolean = true) { map.clear(); past.clear(); if (all) extremes.clear(); version++ }
 
     companion object {
         fun id(p: Pid) = if (p.custom) "${p.header}|${p.request}|${p.shortName}" else p.key

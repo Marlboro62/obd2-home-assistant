@@ -243,7 +243,7 @@ class ReaderTest {
         val reader = Reader(elm, v, elm.supported(), readings) { 0L }; reader.turn()
         assertEquals(66.0, readings.get("kd")!!.value, 1e-9)
         val read = reader.groups.flatMap { g -> g.pids.map { it.key } }.toSet()
-        assertEquals(listOf(TripComputer.TRIP_KM, TripComputer.TOTAL_KM, TripComputer.BOOST), TripComputer.available(v, read))
+        assertEquals(listOf(TripComputer.TRIP_KM, TripComputer.TRIP_MOVING, TripComputer.TRIP_STILL, TripComputer.TOTAL_KM, TripComputer.BOOST), TripComputer.available(v, read))
         val full = v.copy(profile = Profile(fuel = Fuel.SP95, tankL = 50.0, weightKg = 1500.0, pricePerL = 2.0))
         assertEquals(TripComputer.ALL.toSet(), TripComputer.available(full, read).toSet())
         assertTrue(TripComputer.ALL.all { Regex("^k[0-9a-z_]{1,60}$").matches(it.key) })

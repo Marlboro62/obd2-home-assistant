@@ -14,13 +14,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marlboro62.obd2ha.core.Fault
 import io.github.marlboro62.obd2ha.core.FaultReport
 import io.github.marlboro62.obd2ha.core.Kind
+import io.github.marlboro62.obd2ha.core.Units
 import io.github.marlboro62.obd2ha.service.Diagnostic
 import io.github.marlboro62.obd2ha.service.Light
 import io.github.marlboro62.obd2ha.service.Status
 
 /** Codes défaut du moteur : lecture à l'ouverture, effacement après confirmation. */
 @Composable
-fun FaultScreen(status: Status) {
+fun FaultScreen(status: Status, units: Units) {
     val s by Diagnostic.state.collectAsStateWithLifecycle()
     var confirm by rememberSaveable { mutableStateOf(false) }
     val linked = status.running && status.car.light == Light.OK
@@ -37,11 +38,34 @@ fun FaultScreen(status: Status) {
         s.report?.let { Summary(it) }
         if (s.message.isNotEmpty()) ColorCard(Kind.ENGINE.colors()) { Text(s.message) }
         for (f in s.report?.all.orEmpty()) FaultCard(f)
+        s.freeze?.let { f ->
+            ColorCard(Kind.AIR.colors()) {
+                Text("Au moment du défaut ${f.code}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (f.values.isEmpty()) Text("La voiture n'a gardé aucune mesure.")
+                for ((p, v) in f.values) Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    val (x, u) = units.convert(v, p.unit)
+                    Text(p.name, Modifier.weight(1f).padding(end = 8.dp)); Text("${display(x)} $u".trim(), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        s.report?.let { Checks(it) }
         if (s.report?.all.orEmpty().isNotEmpty()) {
             ColorCard(Kind.ENGINE.colors()) { Text("Effacer ne répare rien : si la panne est encore là, le code reviendra. Coupe le moteur et laisse le contact.", style = MaterialTheme.typography.bodyMedium) }
             Button({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = linked && !s.busy, colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError)) { Text("Effacer les codes") }
         }
         if (linked) OutlinedButton({ Diagnostic.ask(Diagnostic.Ask.READ) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !s.busy) { Text("Relire") }
+        s.identity?.let { i ->
+            Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Identité de la voiture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Hint("Numéro de série"); Text(i.vin ?: "La voiture ne le donne pas.", style = MaterialTheme.typography.titleMedium)
+                    Hint("Calculateurs qui répondent")
+                    for (e in i.ecus) Text(listOf(e.address, e.name, if (e.codes.isEmpty()) "" else "codes ${e.codes.joinToString()}").filter { it.isNotEmpty() }.joinToString(" · "))
+                    Hint("Compare le numéro à la carte grise. Il reste sur cet écran : ni enregistré, ni envoyé.")
+                }
+            }
+        }
+        if (linked && s.identity == null) OutlinedButton({ Diagnostic.ask(Diagnostic.Ask.IDENTIFY) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !s.busy) { Text("Numéro de série et calculateurs") }
     }
 }
 
@@ -61,6 +85,24 @@ private fun Summary(r: FaultReport) {
             TabIcon(4, 44.dp)
             Column { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(detail) }
         }
+    }
+}
+
+/** Contrôles que la voiture refait en roulant après un effacement. */
+@Composable
+private fun Checks(r: FaultReport) {
+    val left = r.checks.filter { !it.done }
+    val fine = r.checks.isNotEmpty() && left.isEmpty() && r.all.isEmpty() && r.lamp != true
+    ColorCard((if (fine) Kind.FUEL else Kind.POWER).colors()) {
+        Text("Avant le contrôle technique", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(when {
+            r.checks.isEmpty() -> "La voiture ne dit pas où en sont ses contrôles antipollution."
+            left.isEmpty() -> "Contrôles antipollution terminés."
+            else -> "Contrôles pas encore refaits : ${left.joinToString { it.name.replaceFirstChar(Char::lowercase) }}. Roule quelques jours, en ville et sur route."
+        })
+        if (r.all.isNotEmpty() || r.lamp == true) Text("Fais d'abord réparer ce que signalent les codes.")
+        else if (fine) Text("Rien à signaler côté moteur.")
+        Text("C'est une indication : seul le centre de contrôle décide.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 
