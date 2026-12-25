@@ -75,7 +75,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
         null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             for (p in Page.shown) {
                 Column(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(p.title, style = MaterialTheme.typography.titleMedium); Hint(if (!Edition.lite) p.hint else when (p) { Page.THEME -> "Clair, sombre, couleur"; Page.PIDS -> "Mesures standard"; Page.ZONES -> "Sécurité routière"; else -> p.hint })
+                    Text(if (Edition.lite && p == Page.VPN) "🔒 ${p.title}" else p.title, style = MaterialTheme.typography.titleMedium); Hint(if (!Edition.lite) p.hint else when (p) { Page.THEME -> "Clair, sombre, couleur"; Page.PIDS -> "Mesures standard"; Page.ZONES -> "Sécurité routière"; Page.VPN -> "Réservé à la version complète"; else -> p.hint })
                 }
                 HorizontalDivider()
             }
@@ -120,7 +120,11 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     Section("Pression"); Choice(listOf("" to "D'origine", "bar" to "bar", "kPa" to "kPa", "psi" to "psi"), u.pressure) { set(u.copy(pressure = it)) }
                 }
                 Page.UPLOAD -> Upload(store, config)
-                Page.VPN -> VpnPage(store, config)
+                Page.VPN -> if (Edition.lite) {
+                    Section("Réservé à la version complète")
+                    Hint("Elle allume ton tunnel WireGuard pendant la lecture, passe à un tunnel de secours si le premier tombe, puis le coupe à l'arrêt.")
+                    Hint("Dans la version Lite, tu peux toujours allumer toi-même ton tunnel dans l'appli WireGuard : les envois y passeront.")
+                } else VpnPage(store, config)
                 Page.TRIPS -> {
                     SwitchLine("Continuer après un court arrêt", "Un plein ou une course de moins de 30 minutes ne remet pas le trajet à zéro.", config.tripPause) { on -> store.update { it.copy(tripPause = on) } }
                     SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }

@@ -102,10 +102,12 @@ class LiteTest {
     @Test fun limites() {
         // Comme une sauvegarde de la version complète reprise ici
         app.store.update { it.copy(selected = "m", cam = true, limits = true, logTrips = true, look = "nuit", nightLook = "nuit",
+            vpn = true, vpnTunnel = "maison", vpnTunnel2 = "secours", vpnWifi = true,
             vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi", pids = pid), Vehicle("m", "Mercedes"))) }
         val c = app.store.config.value
         assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertTrue(c.vehicles[0].pids.isEmpty())
         assertEquals("", c.selected); assertEquals("couleurs", c.look); assertEquals("", c.nightLook)
+        assertFalse(c.vpn); assertEquals("", c.vpnTunnel + c.vpnTunnel2); assertFalse(c.vpnWifi)
         assertFalse(c.cam); assertFalse(c.logTrips); assertEquals(false, c.limits)
 
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
@@ -118,6 +120,10 @@ class LiteTest {
         ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
         for (t in listOf("Dashcam", "Envoi des vidéos", "Trajets")) ui.onNodeWithText(t).assertDoesNotExist()
         shot("lite_3_reglages")
+        ui.onNodeWithText("🔒 VPN").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Réservé à la version complète").assertExists(); ui.onNodeWithText("Passer par WireGuard").assertDoesNotExist()
+        shot("lite_7_vpn")
+        ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Thème").performScrollTo().performClick(); ui.waitForIdle()
         ui.onNodeWithText("Couleur").assertExists(); ui.onNodeWithText("Tableau de bord").assertDoesNotExist()
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()

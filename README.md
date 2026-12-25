@@ -8,13 +8,13 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.34, première version d'essai.
+> Version 0.2.36, première version d'essai.
 
 ## Ce qu'elle fait
 
 - Plusieurs voitures, chacune avec son adaptateur ELM327 (Bluetooth, Bluetooth basse consommation ou Wi-Fi) et ses PID.
 - Choix de la voiture, ou mode automatique : le premier adaptateur qui répond.
-- Mesures OBD2 standard détectées automatiquement ; PID constructeur importés d'un fichier CSV de Torque ou des listes fournies (Renault, Dacia, Nissan, Lada…).
+- Mesures OBD2 standard détectées automatiquement ; PID constructeur importés d'un fichier CSV de Torque ou des listes fournies (Renault, Dacia, Nissan, Lada…). Les mesures marquées « à lire toutes les 5 s ou plus » dans le fichier passent en lecture lente, pour ne pas ralentir les autres.
 - Envoi toutes les 1, 2, 5 ou 10 secondes, écran éteint compris, par le Wi-Fi ou les données mobiles.
 - Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
 - Voiture créée automatiquement dans Home Assistant.
@@ -140,4 +140,4 @@ Google Drive demande que l'application soit déclarée auprès de Google par cel
 
 ## Compiler
 
-Android Studio, ou `./gradlew :app:assembleDebug`. Édition Lite, réduite à une voiture et aux mesures standard, installable à côté de la complète : ajouter `-Plite`. Tests : `./gradlew :app:testDebugUnitTest`, puis `pytest` pour l'intégration (avec `pytest-homeassistant`, dans la version de Home Assistant visée). Signature : [docs/PUBLICATION.md](docs/PUBLICATION.md). Confidentialité : [docs/CONFIDENTIALITE.md](docs/CONFIDENTIALITE.md). Code tiers : [LICENCES-TIERCES.md](LICENCES-TIERCES.md).
+Android Studio, ou `./gradlew :app:assembleDebug`. Édition Lite, réduite à une voiture et aux mesures standard, sans VPN piloté, installable à côté de la complète : ajouter `-Plite`. Tests : `./gradlew :app:testDebugUnitTest`, puis `pytest` pour l'intégration (avec `pytest-homeassistant`, dans la version de Home Assistant visée). Signature : [docs/PUBLICATION.md](docs/PUBLICATION.md). Confidentialité : [docs/CONFIDENTIALITE.md](docs/CONFIDENTIALITE.md). Code tiers : [LICENCES-TIERCES.md](LICENCES-TIERCES.md).

@@ -274,6 +274,18 @@ class CoreTest {
         assertEquals(2, twice.size); assertEquals("A", twice[0].equation)
     }
 
+    @Test fun importLectureLente() {
+        val r = TorqueCsv.parse(
+            "Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header,startDiagnostic,stopDiagnostic,scale,minimumRefreshDelayMillis\n" +
+                "Régime,R,222002,A,,,,7E0,,,1,0\nClim,C,222011,A,,,,7E0,,,1,10000\nVite,V,222012,A,,,,7E0,,,1,500\nCompteur,K,220202,A,,,,743,,,1,0\n"
+        )
+        assertEquals(emptyList<String>(), r.rejected)
+        assertEquals(listOf(false, true, false, true), r.pids.map { it.slow })
+        assertEquals("gardé à l'export", r.pids, TorqueCsv.parse(TorqueCsv.write(r.pids)).pids)
+        // Une nouvelle importation corrige un PID déjà présent
+        assertTrue(TorqueCsv.merge(listOf(r.pids[1].copy(slow = false)), r.pids)[0].slow)
+    }
+
     @Test fun pidNormalises() {
         for (p in StandardPids.ALL) assertNull(p.name, p.problem())
         assertEquals(StandardPids.ALL.size, StandardPids.ALL.map { it.key }.toSet().size)

@@ -6,6 +6,8 @@ object TorqueCsv {
 
     private val HEADER = listOf("name", "shortname", "modeandpid", "equation", "minvalue", "maxvalue", "units", "header")
 
+    private const val SLOW_MS = 5000
+
     fun parse(text: String): Result {
         val rows = rows(text.removePrefix("\uFEFF"))
         if (rows.isEmpty()) return Result(emptyList(), listOf("Fichier vide"))
@@ -23,8 +25,10 @@ object TorqueCsv {
                 unit = col("units", "unit"), min = number(col("minvalue")), max = number(col("maxvalue")),
                 header = col("header", "obdheader"), startDiagnostic = col("startdiagnostic", "startdiagnosticcommand"),
             )
+            // Torque sait espacer la lecture d'un PID : au-delà de quelques secondes, c'est notre « Lecture lente »
+            val delay = number(col("minimumrefreshdelaymillis")) ?: 0.0
             when (val problem = pid.problem()) {
-                null -> pids += pid
+                null -> pids += if (delay >= SLOW_MS) pid.copy(slow = true) else pid
                 else -> rejected += "${name.ifEmpty { "Ligne ${n + 1}" }} : $problem"
             }
         }
@@ -32,9 +36,9 @@ object TorqueCsv {
     }
 
     fun write(pids: List<Pid>): String = buildString {
-        append("Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header,startDiagnostic\r\n")
+        append("Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header,startDiagnostic,minimumRefreshDelayMillis\r\n")
         for (p in pids) {
-            val cells = listOf(p.name, p.shortName, p.request, p.equation, plain(p.min), plain(p.max), p.unit, p.header, p.startDiagnostic)
+            val cells = listOf(p.name, p.shortName, p.request, p.equation, plain(p.min), plain(p.max), p.unit, p.header, p.startDiagnostic, if (p.slow) "10000" else "0")
             append(cells.joinToString(",") { quote(it) }).append("\r\n")
         }
     }
