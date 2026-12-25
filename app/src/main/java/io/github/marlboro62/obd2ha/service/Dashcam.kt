@@ -38,6 +38,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import android.hardware.camera2.CaptureRequest
+import android.util.Range
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.*
 import kotlinx.coroutines.*
@@ -49,7 +53,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Ce que l'écran montre de la dashcam. */
-data class CamState(val filming: Boolean = false, val since: Long = 0, val sound: Boolean = false, val kept: Boolean = false, val problem: String = "")
+data class CamState(/** Ce qui est vraiment filmé. */ val format: String = "", val filming: Boolean = false, val since: Long = 0, val sound: Boolean = false, val kept: Boolean = false, val problem: String = "")
 
 /** Filme la route en séquences de 3 minutes tant que le trajet dure. Tout se passe sur le fil principal. */
 class Dashcam(private val service: Service, private val vehicle: () -> String, private val allow: (sound: Boolean) -> Boolean, private val warn: (String, String) -> Unit) : LifecycleOwner, SensorEventListener {
@@ -66,7 +70,13 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
     private var thread: HandlerThread? = null
     private var recording: Recording? = null
     private var sound = false
-    private var hd = false
+    private var bound: Setup? = null
+    /** Réglages refusés par le téléphone : 1, sans mode sport ni cadence ; 2, en 720p. */
+    private var plain = 0
+    private var asked: Setup? = null
+
+    private data class Setup(val front: Boolean, val lens: Lens, val sport: Boolean)
+    private fun setup() = config.let { Setup(it.camFront, it.camLens, it.camSport) }
     private var wanted = false
     private var opening = false
     private var failures = 0
@@ -111,7 +121,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
             on = alive
             if (c.cam && now >= roomAt) {
                 roomAt = now + 20_000
-                room = withContext(Dispatchers.IO) { clips.trim(c.camGb * 1_000_000_000L); clips.dir.mkdirs(); clips.dir.usableSpace > 700_000_000L }
+                room = withContext(Dispatchers.IO) { clips.trim(c.camGb * 1_000_000_000L); clips.dir.mkdirs(); clips.dir.usableSpace > 500_000_000L + 2 * c.camLens.run { definition.bitRate(fps) } / 8L * LENGTH / 1000 }
             }
             if (hot && !wasHot && c.cam) warn("Dashcam en pause", "Le téléphone est trop chaud.")
             wasHot = hot
@@ -128,7 +138,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
             val r = recording
             when {
                 wanted && r == null && !opening && now >= retryAt -> open()
-                r != null && (!wanted || sound != heard(c.camSound) || hd != c.camHd) -> r.stop()
+                r != null && (!wanted || sound != heard(c.camSound) || asked != setup()) -> r.stop()
             }
             if (r != null) speed?.let { if (brake.add(it.at, it.value)) keep("Freinage d'urgence") }
             caption = if (!c.camText) "" else listOfNotNull(clock.format(Date(now)), (speed?.value ?: gps?.second)?.let { "%.0f km/h".format(it) }, rpm?.let { "%.0f tr/min".format(it.value) }, vehicle().ifEmpty { null }).joinToString("   ")
@@ -154,7 +164,8 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
         opening = true
         scope.launch {
             try {
-                if (video == null || hd != config.camHd) bind()
+                if (asked != setup()) plain = 0
+                if (video == null || asked != setup() || plain != boundPlain) bind()
                 record(withSound)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { failed("Caméra indisponible") ; Live.log("Dashcam : ${e.javaClass.simpleName}") }
@@ -162,18 +173,54 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
         }
     }
 
+    private var boundPlain = 0
+    private var format = ""
+
     private suspend fun bind() {
         release()
+        val want = setup(); asked = want; boundPlain = plain
         val p = ProcessCameraProvider.awaitInstance(service).also { provider = it }
-        val best = if (config.camHd) listOf(Quality.FHD, Quality.HD, Quality.SD) else listOf(Quality.HD, Quality.SD)
-        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.fromOrderedList(best, FallbackStrategy.higherQualityOrLowerThan(best.last())))
-            .setTargetVideoEncodingBitRate(if (config.camHd) 10_000_000 else 5_000_000).build()
-        val v = VideoCapture.withOutput(recorder)
+        while (true) {
+            try { attach(p, want, plain); boundPlain = plain; return }
+            catch (e: IllegalArgumentException) {
+                // La caméra ne sait pas tenir cette résolution, cette cadence et l'incrustation à la fois
+                release(); if (plain >= 2) throw e
+                plain++; Live.log("Dashcam : réglage refusé par le téléphone, essai plus simple")
+            }
+        }
+    }
+
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+    private fun attach(p: ProcessCameraProvider, want: Setup, plain: Int) {
+        val able = Cameras.read(service, want.front)
+        val lens = (if (plain >= 2) Lens() else want.lens).let { able?.closest(it) ?: it }.let { if (plain >= 1) it.copy(fps = 30) else it }
+        val order = QUALITIES.dropWhile { it.first != lens.definition }.map { it.second }
+        val recorder = Recorder.Builder().setQualitySelector(QualitySelector.fromOrderedList(order, FallbackStrategy.higherQualityOrLowerThan(order.last())))
+            .setTargetVideoEncodingBitRate(lens.definition.bitRate(lens.fps)).build()
+        val builder = VideoCapture.Builder(recorder)
+        if (plain == 0) {
+            Ability.range(Cameras.ranges(service, want.front), lens.fps)?.let { builder.setTargetFrameRate(Range(it.first, it.second)) }
+            if (want.sport) Camera2Interop.Extender(builder).run {
+                if (able?.sport == true) {
+                    setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
+                    setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_SPORTS)
+                }
+                // Vers la route seulement : la mise au point ne s'accroche plus au pare-brise
+                if (able?.far == true && !want.front) {
+                    setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                    setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, 0f)
+                }
+            }
+        }
+        val v = builder.build()
         val t = HandlerThread("dashcam").apply { start() }.also { thread = it }
         val o = OverlayEffect(CameraEffect.VIDEO_CAPTURE, 0, Handler(t.looper)) { Live.log("Dashcam : texte non écrit sur l'image") }.also { overlay = it }
         o.setOnDrawListener(::draw)
-        p.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, UseCaseGroup.Builder().addUseCase(v).addEffect(o).build())
-        hd = config.camHd; video = v
+        video = v
+        p.bindToLifecycle(this, if (want.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, UseCaseGroup.Builder().addUseCase(v).addEffect(o).build())
+        val size = v.resolutionInfo?.resolution
+        format = listOfNotNull(size?.let { "${maxOf(it.width, it.height)} × ${minOf(it.width, it.height)}" } ?: lens.definition.label, "${lens.fps} i/s", "sport".takeIf { want.sport && plain == 0 }).joinToString(", ")
+        Live.log("Dashcam : caméra ${if (want.front) "avant" else "arrière"}, $format")
     }
 
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -206,7 +253,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
         if (recording == null) watchShocks(true)
         recording = pending.start(ContextCompat.getMainExecutor(service)) { e ->
             when (e) {
-                is VideoRecordEvent.Start -> { failures = 0; state { CamState(true, begun, withSound, guard.keeps(begun, begun)) } }
+                is VideoRecordEvent.Start -> { failures = 0; state { CamState(format, true, begun, withSound, guard.keeps(begun, begun)) } }
                 is VideoRecordEvent.Finalize -> ended(e, part, begun)
             }
         }
@@ -222,8 +269,9 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
             closed -> { release(); registry.currentState = Lifecycle.State.DESTROYED; state { CamState() }; scope.cancel(); UploadJob.plan(app) }
             !wanted -> { watchShocks(false); release(); state { CamState(problem = it.problem) }; UploadJob.plan(app) }
             // Une autre appli peut prendre la caméra : on réessaie
-            !fine -> { watchShocks(false); failed("Caméra interrompue") }
-            else -> { val s = heard(config.camSound); if (allow(s) && hd == config.camHd) try { record(s) } catch (x: Exception) { failed("Caméra indisponible") } else { release(); state { CamState() } } }
+            !fine -> { watchShocks(false); if (e.error in HEAVY && plain < 2 && end - begun > 3_000) { plain++; Live.log("Dashcam : réglage trop lourd, essai plus simple") }; failed("Caméra interrompue") }
+            // Une séquence vide ou un encodeur qui lâche : le réglage est trop lourd pour ce téléphone
+            else -> { val s = heard(config.camSound); if (allow(s) && asked == setup()) try { record(s) } catch (x: Exception) { failed("Caméra indisponible") } else { release(); state { CamState() } } }
         }
     }
 
@@ -264,5 +312,7 @@ class Dashcam(private val service: Service, private val vehicle: () -> String, p
         if (r != null) r.stop() else { release(); registry.currentState = Lifecycle.State.DESTROYED; state { CamState() }; scope.cancel(); UploadJob.plan(app) }
     }
 
-    companion object { private const val LENGTH = 180_000L }
+    companion object { private const val LENGTH = 180_000L
+        private val QUALITIES = listOf(Definition.UHD to Quality.UHD, Definition.FHD to Quality.FHD, Definition.HD to Quality.HD, Definition.SD to Quality.SD)
+        private val HEAVY = setOf(VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED, VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA, VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR) }
 }

@@ -37,8 +37,11 @@ import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.Clip
 import io.github.marlboro62.obd2ha.core.Cloud
 import io.github.marlboro62.obd2ha.core.CloudKind
+import io.github.marlboro62.obd2ha.core.Definition
+import io.github.marlboro62.obd2ha.core.Lens
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.ConfigStore
+import io.github.marlboro62.obd2ha.service.Cameras
 import io.github.marlboro62.obd2ha.service.GoogleDrive
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.ObdService
@@ -74,6 +77,7 @@ fun CamBar(store: ConfigStore, config: Config, tick: Long) {
                 if (cam.filming) if (cam.kept) Text("Protégée", Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) else TextButton({ ObdService.keepClip(context) }) { Text("Protéger") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (cam.filming) Text(cam.format, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodySmall)
                 Text(if (config.camSound) "Son enregistré" else "Son coupé", Modifier.weight(1f)); Switch(config.camSound, sound)
             }
         }
@@ -87,14 +91,33 @@ fun DashcamPage(store: ConfigStore, config: Config, running: Boolean, cloud: () 
     val context = LocalContext.current; val sound = soundSwitch(store)
     var refused by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> refused = !ok; if (ok) store.update { it.copy(cam = true) } }
-    SwitchLine("Filmer la route", "Pendant la lecture, avec la caméra arrière, écran éteint compris. Séquences de 3 minutes, les plus anciennes effacées quand la place est pleine.", config.cam) { on ->
+    SwitchLine("Filmer la route", "Pendant la lecture, écran éteint compris. Séquences de 3 minutes, les plus anciennes effacées quand la place est pleine.", config.cam) { on ->
         if (!on || context.granted(Manifest.permission.CAMERA)) store.update { it.copy(cam = on) } else ask.launch(Manifest.permission.CAMERA)
     }
     if (refused) Hint("Autorise la caméra pour OBD2HA dans les réglages Android.")
     SwitchLine("Enregistrer le son", "Coupé d'office. Préviens tes passagers avant de l'activer. Le même bouton est dans Direct.", config.camSound, sound)
-    if (config.cam && !running) Framing()
-    Section("Qualité")
-    Choice(listOf(false to "720p, 2,3 Go/h", true to "1080p, 4,5 Go/h"), config.camHd) { v -> store.update { it.copy(camHd = v) } }
+    Section("Caméra")
+    Choice(listOf(false to "Arrière", true to "Avant"), config.camFront) { v -> store.update { it.copy(camFront = v) } }
+    if (config.camFront) Hint("Elle filme l'habitacle : préviens tes passagers.")
+    if (config.cam && !running) key(config.camFront) { Framing(config.camFront) }
+    val able = remember(config.camFront) { Cameras.read(context, config.camFront) }
+    val lens = able?.closest(config.camLens) ?: config.camLens
+    fun set(l: Lens) = store.update { if (it.camFront) it.copy(camFrontLens = l) else it.copy(camBackLens = l) }
+    Section("Résolution")
+    if (able == null) Hint("Ce téléphone ne dit pas ce que cette caméra sait filmer. L'appli prendra ce qui s'en approche.")
+    val sizes = able?.rates?.keys?.sorted() ?: listOf(Definition.FHD, Definition.HD)
+    Choice(sizes.map { d -> d to "${d.label}, ${d.width} × ${d.height}" + if (able != null && d == able.best) " (max)" else "" }, lens.definition) { d ->
+        // La cadence choisie reste si cette résolution la permet ; en mode sport, la plus rapide
+        set(Lens(d, if (config.camSport) able?.rates?.get(d)?.max() ?: 30 else config.camLens.fps).let { able?.closest(it) ?: it })
+    }
+    Section("Images par seconde")
+    Choice((able?.rates?.get(lens.definition) ?: listOf(30)).map { it to "$it" }, lens.fps) { f -> set(lens.copy(fps = f)) }
+    val hourly = lens.definition.gbPerHour(lens.fps)
+    Hint("Environ ${"%.1f".format(Locale.FRANCE, hourly)} Go par heure : ${config.camGb} Go gardent ${(config.camGb / hourly * 60).toInt().let { if (it < 60) "$it min" else "${it / 60} h ${"%02d".format(it % 60)}" }} de route.")
+    if (lens.definition == Definition.UHD || lens.fps > 30) Hint("Ce réglage chauffe davantage le téléphone et allonge l'envoi. S'il n'y arrive pas, l'appli filme plus simplement et le dit dans Direct.")
+    SwitchLine("Mode sport", "Pour l'autoroute : le plus d'images par seconde possible" + (if (able?.sport == true) ", temps de pose court" else "") + (if (able?.far == true && !config.camFront) ", netteté réglée sur le lointain" else "") + ". De nuit, l'image peut être plus sombre.", config.camSport) { on ->
+        store.update { c -> val fast = able?.rates?.get(lens.definition)?.max(); c.copy(camSport = on).let { if (!on || fast == null) it else if (it.camFront) it.copy(camFrontLens = lens.copy(fps = fast)) else it.copy(camBackLens = lens.copy(fps = fast)) } }
+    }
     Section("Place sur le téléphone")
     Choice(listOf(2 to "2 Go", 5 to "5 Go", 10 to "10 Go", 20 to "20 Go", 50 to "50 Go"), config.camGb) { v -> store.update { it.copy(camGb = v) } }
     Section("Protéger en cas de choc")
@@ -103,14 +126,14 @@ fun DashcamPage(store: ConfigStore, config: Config, running: Boolean, cloud: () 
     SwitchLine("Écrire sur l'image", "Date, vitesse, régime et nom de la voiture.", config.camText) { on -> store.update { it.copy(camText = on) } }
     OutlinedButton(cloud, Modifier.fillMaxWidth()) { Text(if (config.cloud.kind == CloudKind.NONE) "Envoyer les vidéos ailleurs" else "Envoi : ${config.cloud.kind.label}") }
     Section("Vidéos")
-    Videos()
+    Videos(config.cloud.delete)
     Section("À savoir")
     Hint("Fixe le téléphone sans gêner la vue et branche-le : filmer chauffe et vide la batterie. L'enregistrement se met en pause s'il est trop chaud. Il s'arrête deux minutes après le moteur. Ne publie pas d'images où l'on reconnaît des visages ou des plaques.")
 }
 
 /** Aperçu pour orienter le téléphone ; rien n'est enregistré. */
 @Composable
-private fun Framing() {
+private fun Framing(front: Boolean) {
     var open by rememberSaveable { mutableStateOf(false) }
     OutlinedButton({ open = !open }, Modifier.fillMaxWidth()) { Text(if (open) "Fermer l'aperçu" else "Régler le cadrage") }
     if (!open) return
@@ -120,7 +143,7 @@ private fun Framing() {
     val shown = remember { Preview.Builder().build() }
     LaunchedEffect(Unit) {
         val p = try { ProcessCameraProvider.awaitInstance(context) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { problem = "Caméra indisponible."; return@LaunchedEffect }
-        try { shown.surfaceProvider = view.surfaceProvider; p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, shown); kotlinx.coroutines.awaitCancellation() }
+        try { shown.surfaceProvider = view.surfaceProvider; p.bindToLifecycle(owner, if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, shown); kotlinx.coroutines.awaitCancellation() }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { problem = "Caméra indisponible." }
         finally { p.unbind(shown) }
     }
@@ -135,16 +158,18 @@ private fun Context.video(c: Clip, share: Boolean) {
 }
 
 @Composable
-private fun Videos() {
+private fun Videos(erased: Boolean) {
     val context = LocalContext.current; val app = context.applicationContext as App; val scope = rememberCoroutineScope()
     var clips by remember { mutableStateOf<List<Clip>>(emptyList()) }
     var limit by rememberSaveable { mutableIntStateOf(20) }
+    val cam by Live.cam.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<Clip?>(null) }
     suspend fun refresh() { clips = withContext(Dispatchers.IO) { app.clips.list().reversed() } }
     LaunchedEffect(Unit) { while (true) { refresh(); delay(3_000) } }
     fun change(action: () -> Unit) { scope.launch { withContext(Dispatchers.IO) { action() }; refresh() } }
     deleting?.let { c -> Confirm("Supprimer cette vidéo ?", "Elle disparaît du téléphone." + if (c.sent) " La copie déjà envoyée reste." else "", "Supprimer", { deleting = null }) { change { app.clips.delete(c.file) } } }
-    Hint(if (clips.isEmpty()) "Aucune vidéo pour l'instant." else "${clips.size} vidéo${if (clips.size > 1) "s" else ""}, ${size(clips.sumOf { it.bytes })}")
+    Hint(if (clips.isEmpty()) (if (erased) "Aucune vidéo sur le téléphone : celles qui sont envoyées y sont effacées, tu l'as choisi dans Envoi des vidéos." else "Aucune vidéo pour l'instant.") else "${clips.size} vidéo${if (clips.size > 1) "s" else ""}, ${size(clips.sumOf { it.bytes })}")
+    if (cam.filming) Hint("Enregistrement en cours : la vidéo apparaîtra ici une fois terminée, au bout de 3 minutes ou à l'arrêt.")
     for (c in clips.take(limit)) Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             val (day, time, car) = c.file.name.removeSuffix(".mp4").removeSuffix("_gardee").split('_', limit = 3).let { Triple(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }) }
@@ -213,7 +238,7 @@ fun CloudPage(store: ConfigStore, config: Config) {
     SwitchLine("Envoyer après chaque trajet", "Sinon, seulement avec le bouton du bas.", c.auto) { on -> set { it.copy(auto = on) } }
     SwitchLine("Aussi avec les données mobiles", "Une heure de vidéo fait 2 à 5 Go. Sinon, l'envoi attend le Wi-Fi.", c.mobile) { on -> set { it.copy(mobile = on) } }
     SwitchLine("Seulement les séquences protégées", "Chocs, freinages d'urgence et celles que tu protèges.", c.keptOnly) { on -> set { it.copy(keptOnly = on) } }
-    SwitchLine("Effacer du téléphone après l'envoi", "", c.delete) { on -> set { it.copy(delete = on) } }
+    SwitchLine("Effacer du téléphone après l'envoi", "Sauf les séquences protégées, qui restent jusqu'à ce que tu les supprimes.", c.delete) { on -> set { it.copy(delete = on) } }
     if (saved.cloud != c) Hint("Appuie sur Enregistrer pour appliquer.") else {
         val left by produceState(0, state) { value = withContext(Dispatchers.IO) { Uploads.pending(app).size } }
         if (state.busy) { LinearProgressIndicator({ state.percent / 100f }, Modifier.fillMaxWidth()); Hint("Envoi en cours : ${state.percent} %, encore ${state.left}") }

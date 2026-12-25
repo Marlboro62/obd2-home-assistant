@@ -154,4 +154,19 @@ class DashcamTest {
         error = 403 to """{"error":{"errors":[{"reason":"storageQuotaExceeded"}]}}"""; refused<Refused>("Plus de place") { d.send(f, "v.mp4") }
         error = 403 to """{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"""; val e = assertThrows(IOException::class.java) { d.send(f, "v.mp4") }; assertFalse(e is Refused)
     }
+
+    @Test fun reglagesDeLaCamera() {
+        val ranges = listOf(15 to 30, 30 to 30, 7 to 60, 60 to 60, 15 to 15, 120 to 120)
+        assertEquals(listOf(30, 60), Ability.rates(ranges, 60.0)); assertEquals(listOf(30), Ability.rates(ranges, 30.0)); assertEquals(listOf(30), Ability.rates(emptyList(), 60.0))
+        assertEquals(60 to 60, Ability.range(ranges, 60)); assertEquals(30 to 30, Ability.range(ranges, 30)); assertNull(Ability.range(ranges, 24))
+        val a = Ability(mapOf(Definition.UHD to listOf(30), Definition.FHD to listOf(30, 60), Definition.SD to listOf(30)))
+        assertEquals(Definition.UHD, a.best)
+        assertEquals(Lens(Definition.UHD, 30), a.closest(Lens(Definition.UHD, 60))); assertEquals(Lens(Definition.FHD, 60), a.closest(Lens(Definition.FHD, 60)))
+        assertEquals(Lens(Definition.SD, 30), a.closest(Lens(Definition.HD, 60)))
+        assertEquals(Lens(Definition.FHD, 30), Ability(mapOf(Definition.FHD to listOf(30))).closest(Lens(Definition.SD, 60)))
+        val c = Config(camFront = true, camSport = true, camBackLens = Lens(Definition.UHD, 60), camFrontLens = Lens(Definition.FHD, 30))
+        assertEquals(c, Json.read(Json.write(c))); assertEquals(Definition.FHD, c.camLens.definition)
+        // Réglage 1080p de la 0.2.21
+        assertEquals(Lens(Definition.FHD, 30), Json.read("""{"camHd":true}""").camBackLens)
+    }
 }

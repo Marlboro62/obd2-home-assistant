@@ -85,7 +85,7 @@ object Uploads {
                 tell(UploadState(true, clip.file.name, 0, list.size))
                 remote(app, c, stop).send(clip.file, clip.file.name) { done -> val p = (done * 100 / size).toInt(); if (p != shown) { shown = p; tell(UploadState(true, clip.file.name, p, list.size)) } }
                 count++
-                app.clips.current(clip.file)?.let { f -> if (c.delete) app.clips.delete(f) else app.clips.sent(f) }
+                app.clips.current(clip.file)?.let { f -> if (c.delete && !f.name.endsWith("_gardee.mp4")) app.clips.delete(f) else app.clips.sent(f) }
             }
         } catch (e: Refused) { return end(e.message.orEmpty(), End.REFUSED) }
         catch (e: IOException) { return end("${e.message}. Nouvel essai plus tard", End.RETRY) }

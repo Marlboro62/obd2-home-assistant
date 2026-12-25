@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.21, première version d'essai.
+> Version 0.2.22, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -122,8 +122,9 @@ Le plus simple est de copier les réglages : **Réglages > Sauvegarde** sur le p
 
 ## Dashcam
 
-**Réglages > Dashcam** active la caméra arrière du téléphone pendant la lecture, écran éteint compris. L'enregistrement se fait en séquences de 3 minutes ; les plus anciennes sont effacées quand la place choisie est pleine. Un choc, un freinage d'urgence ou le bouton **Protéger** met une séquence à l'abri. La date, la vitesse et le régime peuvent être écrits sur l'image.
+**Réglages > Dashcam** active une caméra du téléphone pendant la lecture, écran éteint compris. L'enregistrement se fait en séquences de 3 minutes ; les plus anciennes sont effacées quand la place choisie est pleine. Un choc, un freinage d'urgence ou le bouton **Protéger** met une séquence à l'abri. La date, la vitesse et le régime peuvent être écrits sur l'image.
 
+- **Image** : caméra arrière ou avant, chacune avec sa résolution (jusqu'à la 4K) et ses images par seconde, lues sur le téléphone. Le **mode sport**, pour l'autoroute, prend la cadence la plus haute et, si la caméra le permet, un temps de pose court et une netteté réglée sur le lointain. Un réglage trop lourd est remplacé par un plus simple, affiché dans **Direct**.
 - **Son** : coupé d'office, avec un interrupteur dans **Direct**. Prévenez vos passagers.
 - **Fin du trajet** : la caméra s'arrête deux minutes après le moteur, ou avec **Arrêter**.
 - **Envoi** (**Réglages > Envoi des vidéos**) : Google Drive, un serveur WebDAV (Synology avec le paquet WebDAV Server, Nextcloud…) ou Amazon S3 et compatibles. Il part après le trajet, en Wi-Fi sauf réglage contraire. Amazon Photos n'accepte pas l'envoi par une autre application ; pour les autres services, **Partager** envoie une vidéo à la main.

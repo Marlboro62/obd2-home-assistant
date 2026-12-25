@@ -4,7 +4,9 @@ import io.github.marlboro62.obd2ha.core.Counters
 import io.github.marlboro62.obd2ha.core.Alarm
 import io.github.marlboro62.obd2ha.core.Cloud
 import io.github.marlboro62.obd2ha.core.CloudKind
+import io.github.marlboro62.obd2ha.core.Definition
 import io.github.marlboro62.obd2ha.core.Fuel
+import io.github.marlboro62.obd2ha.core.Lens
 import io.github.marlboro62.obd2ha.core.LinkType
 import io.github.marlboro62.obd2ha.core.Profile
 import io.github.marlboro62.obd2ha.core.Units
@@ -56,7 +58,12 @@ data class Config(
     /** Dashcam : filme la route pendant la lecture. */
     val cam: Boolean = false,
     val camSound: Boolean = false,
-    val camHd: Boolean = false,
+    /** Caméra avant (vers l'habitacle) au lieu de l'arrière ; chacune garde son réglage. */
+    val camFront: Boolean = false,
+    val camBackLens: Lens = Lens(),
+    val camFrontLens: Lens = Lens(),
+    /** Pour les images rapides, voir Dashcam. */
+    val camSport: Boolean = false,
     /** Place réservée aux vidéos, en Go. */
     val camGb: Int = 5,
     /** Choc qui protège une séquence, en g. */
@@ -67,6 +74,7 @@ data class Config(
     /** Numéro tiré au hasard : distingue les téléphones d'une même voiture. */
     val phone: String = "",
 ) {
+    val camLens: Lens get() = if (camFront) camFrontLens else camBackLens
     val pauseMs: Long get() = if (tripPause) 30 * 60_000L else 2 * 60_000L
 }
 
@@ -80,7 +88,7 @@ object Json {
         .put("zones", c.zones).put("voiceZones", c.voiceZones).put("limits", c.limits).put("voiceLimits", c.voiceLimits)
         .put("watchFaults", c.watchFaults).put("warmUp", c.warmUp).put("voiceEngine", c.voiceEngine).put("tripPause", c.tripPause)
         .put("remind", c.remind).put("nightLook", c.nightLook).put("map", c.map)
-        .put("cam", c.cam).put("camSound", c.camSound).put("camHd", c.camHd).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText)
+        .put("cam", c.cam).put("camSound", c.camSound).put("camFront", c.camFront).put("camBackLens", lens(c.camBackLens)).put("camFrontLens", lens(c.camFrontLens)).put("camSport", c.camSport).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText)
         .put("cloud", cloud(c.cloud)).put("phone", c.phone)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
@@ -101,10 +109,15 @@ object Json {
             limits = if (o.has("limits")) o.optBoolean("limits") else null, voiceLimits = o.optBoolean("voiceLimits", true),
             watchFaults = o.optBoolean("watchFaults", true), warmUp = o.optBoolean("warmUp", true), voiceEngine = o.optBoolean("voiceEngine", true), tripPause = o.optBoolean("tripPause", true),
             remind = o.optBoolean("remind", true), nightLook = o.optString("nightLook"), map = o.optBoolean("map"),
-            cam = o.optBoolean("cam"), camSound = o.optBoolean("camSound"), camHd = o.optBoolean("camHd"), camGb = o.optInt("camGb", 5).coerceIn(1, 500),
+            cam = o.optBoolean("cam"), camSound = o.optBoolean("camSound"), // « camHd » : 1080p dans la 0.2.21
+            camFront = o.optBoolean("camFront"), camBackLens = lens(o.optJSONObject("camBackLens"), if (o.optBoolean("camHd")) Lens(Definition.FHD) else Lens()), camFrontLens = lens(o.optJSONObject("camFrontLens"), Lens()), camSport = o.optBoolean("camSport"),
+            camGb = o.optInt("camGb", 5).coerceIn(1, 500),
             camShock = o.optDouble("camShock", 2.0).coerceIn(0.5, 10.0), camText = o.optBoolean("camText", true), cloud = o.optJSONObject("cloud")?.let(::cloud) ?: Cloud(), phone = o.optString("phone"),
         )
     }
+
+    private fun lens(l: Lens) = JSONObject().put("definition", l.definition.name).put("fps", l.fps)
+    private fun lens(o: JSONObject?, default: Lens) = if (o == null) default else Lens(runCatching { Definition.valueOf(o.optString("definition")) }.getOrDefault(default.definition), o.optInt("fps", 30).coerceIn(24, 60))
 
     private fun cloud(c: Cloud) = JSONObject().put("kind", c.kind.name).put("url", c.url).put("user", c.user).put("secret", c.secret).put("bucket", c.bucket)
         .put("region", c.region).put("folder", c.folder).put("auto", c.auto).put("mobile", c.mobile).put("keptOnly", c.keptOnly).put("delete", c.delete)

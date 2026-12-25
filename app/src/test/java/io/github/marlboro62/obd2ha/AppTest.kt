@@ -651,7 +651,7 @@ class AppTest {
         fun send(): io.github.marlboro62.obd2ha.service.Uploads.End { var r: io.github.marlboro62.obd2ha.service.Uploads.End? = null; thread { r = io.github.marlboro62.obd2ha.service.Uploads.run(app, { false }) }.join(); return r!! }
         // Une connexion locale coupée par Windows se rattrape à l'essai suivant, comme en vrai
         waitFor("envoi", 150_000) { send() == io.github.marlboro62.obd2ha.service.Uploads.End.DONE }
-        assertEquals(listOf(false, true), app.clips.list().map { it.sent }); assertTrue(got.none { a.name in it } && got.any { "_gardee.mp4" in it && it.startsWith("PUT /video/OBD2HA/") })
+        assertEquals(listOf(false, true), app.clips.list().map { it.sent }); assertTrue(app.clips.list().last().kept); assertTrue(got.none { a.name in it } && got.any { "_gardee.mp4" in it && it.startsWith("PUT /video/OBD2HA/") })
         app.store.update { it.copy(cloud = it.cloud.copy(keptOnly = false, delete = true)) }
         io.github.marlboro62.obd2ha.service.UploadJob.plan(app)
         val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
