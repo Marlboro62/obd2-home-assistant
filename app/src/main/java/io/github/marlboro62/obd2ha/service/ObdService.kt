@@ -64,6 +64,7 @@ class ObdService : Service(), LocationListener {
         if (plugged && config.remind) pop(REMIND, "Pense à l'adaptateur", "Laissé branché, il peut vider la batterie d'une voiture qui roule peu.", CHANNEL, 1_800_000)
         plugged = false
         cam?.close()
+        told?.let { (application as App).cameraStopped(it) }; told = null
         transport?.close()
         scope.coroutineContext.cancelChildren()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -233,7 +234,7 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + Fill.ask(v) + Counters.ask(c.phone, v))
+            val r = ha.send(payload!!.second.position(f) + camera(v.name) + Fill.ask(v) + Counters.ask(c.phone, v))
             (application as App).receive(v.id, ha)
             currentCoroutineContext().ensureActive()
             when (r) {
@@ -447,7 +448,7 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + codes() + Fill.ask(current ?: v) + Counters.ask(config.phone, current ?: v))
+                result = ha.send(values + codes() + camera(v.name) + Fill.ask(current ?: v) + Counters.ask(config.phone, current ?: v))
                 (application as App).receive(v.id, ha)
                 if (ha.namesWanted) named = false
             }
@@ -464,6 +465,10 @@ class ObdService : Service(), LocationListener {
 
     /** Détail des codes, joint au capteur « Codes défaut » par l'intégration. */
     private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) }.orEmpty()
+
+    /** Voiture dont Home Assistant a reçu l'état de la dashcam. */
+    @Volatile private var told: String? = null
+    private fun camera(car: String): List<Pair<String, String>> { told = car; return Live.cam.value.report(config.cam, config.cloud) }
 
     private fun error(text: String) {
         if (Live.status.value.ha.text != text) Live.log("Home Assistant : $text")

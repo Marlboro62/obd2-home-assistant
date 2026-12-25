@@ -375,3 +375,58 @@ async def test_two_phones(hass, entry, post) -> None:
     for phone, own in ((me, "nan;0;0;0"), (me, "1;2"), ("../x", "1;1;1;1"), ("", "")):
         assert await post(profileName="Laguna", phone=phone, own=own) == "OBD2HA existing:Laguna"
     assert (await send(her, "20;10;1;-2"))[1] == [100, 80, 6, -10]
+
+
+async def test_dashcam(hass, entry, post) -> None:
+    """Dashcam et micro : allumés, éteints, sans nouvelles, et jamais depuis un autre téléphone."""
+    me, her = "11111111-aaaa", "22222222-bbbb"
+
+    def state():
+        cam, mic = (hass.states.get(f"binary_sensor.obd2ha_mercedes_{x}") for x in ("dashcam", "micro_dashcam"))
+        return cam.state, mic.state, cam.attributes.get("detail")
+
+    names = {"name.kc": "Régime", "unit.kc": "tr/min"}
+    await post(profileName="Mercedes", kc="800", **names)  # ancienne application
+    assert state() == ("off", "off", None)
+    await post(profileName="Mercedes", phone=me, kc="800", cam="0", mic="0", cam_info="Désactivée dans l'appli")
+    assert state() == ("off", "off", "Désactivée dans l'appli")
+    await post(profileName="Mercedes", phone=me, kc="800", cam="1", mic="0", cam_info="1920 × 1080, 60 i/s, sport")
+    assert state() == ("on", "off", "1920 × 1080, 60 i/s, sport")
+    await post(profileName="Mercedes", phone=me, kc="800", cam="1", mic="1", cam_info="1920 × 1080, 60 i/s")
+    assert state()[:2] == ("on", "on")
+    # Un autre téléphone, resté ouvert ou arrêté ailleurs, n'y touche pas
+    await post(profileName="Mercedes", phone=her, cam="0", mic="0")
+    await post(profileName="Mercedes", phone=her, kff1006="45", kff1005="1", cam="0", mic="0")
+    assert state()[:2] == ("on", "on")
+    # Arrêt : éteints tout de suite
+    await post(profileName="Mercedes", phone=me, cam="0", mic="0", cam_info="Lecture arrêtée")
+    assert state() == ("off", "off", "Lecture arrêtée")
+    # Elle prend la voiture, puis son téléphone se tait
+    await post(profileName="Mercedes", phone=her, kc="900", cam="1", mic="1", cam_info="x")
+    assert state()[:2] == ("on", "on")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
+    await hass.async_block_till_done()
+    assert state() == ("off", "off", "Plus de nouvelles du téléphone")
+    assert hass.states.get("binary_sensor.obd2ha_mercedes_connectee").state == "off"
+
+
+async def test_video_settings(hass, entry, post) -> None:
+    """Enregistrement, sauvegarde et hébergeur : inconnus, reçus, gardés après l'arrêt et le rechargement."""
+    def state():
+        ids = ("binary_sensor.{}_enregistrement_dashcam_active", "binary_sensor.{}_sauvegarde_videos_activee", "sensor.{}_hebergeur_videos")
+        return tuple(hass.states.get(i.format("obd2ha_mercedes")).state for i in ids)
+
+    await post(profileName="Mercedes")
+    assert state() == ("unknown", "unknown", "unknown")
+    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", cam_on="1", backup="1", host="drive")
+    assert state() == ("on", "on", "drive")
+    # Fin de la lecture, puis valeur inconnue : rien ne change
+    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", mic="0")
+    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", host="https://x")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state() == ("on", "on", "drive")
+    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", cam_on="0", backup="0", host="none")
+    assert state() == ("off", "off", "none")

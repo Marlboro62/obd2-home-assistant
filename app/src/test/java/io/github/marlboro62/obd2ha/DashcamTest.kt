@@ -6,6 +6,8 @@ import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.data.Backup
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.Json
+import io.github.marlboro62.obd2ha.service.CamState
+import io.github.marlboro62.obd2ha.service.report
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -168,5 +170,19 @@ class DashcamTest {
         assertEquals(c, Json.read(Json.write(c))); assertEquals(Definition.FHD, c.camLens.definition)
         // Réglage 1080p de la 0.2.21
         assertEquals(Lens(Definition.FHD, 30), Json.read("""{"camHd":true}""").camBackLens)
+    }
+
+    @Test fun etatPourHomeAssistant() {
+        fun r(s: CamState, on: Boolean = true) = s.report(on, Cloud()).map { it.second }.takeLast(3)
+        assertEquals(listOf("cam_on", "backup", "host", "cam", "mic", "cam_info"), CamState().report(true, Cloud()).map { it.first })
+        fun sent(c: Cloud, on: Boolean = true) = CamState().report(on, c).take(3).map { it.second }
+        assertEquals(listOf("0", "0", "none"), sent(Cloud(), false)); assertEquals(listOf("1", "1", "drive"), sent(Cloud(CloudKind.DRIVE))); assertEquals(listOf("1", "0", "drive"), sent(Cloud(CloudKind.DRIVE, auto = false)))
+        val w = Cloud(CloudKind.WEBDAV, "https://nas.exemple.fr:5006/v", "moi", "SECRET", "b", "r")
+        assertEquals(listOf("synology", "synology", "webdav", "none"), listOf(w, w.copy(url = "https://moi.synology.me/v"), w.copy(url = "https://nuage.fr/dav"), w.copy(secret = "")).map { it.host })
+        assertEquals(listOf("amazon_s3", "s3"), listOf("https://s3.eu-west-3.amazonaws.com", "https://s3.fr-par.scw.cloud").map { w.copy(kind = CloudKind.S3, url = it).host })
+        assertTrue(CamState().report(true, w).none { "exemple" in it.second || "moi" in it.second || "SECRET" in it.second })
+        assertEquals(listOf("0", "0", "Désactivée dans l'appli"), r(CamState(), false))
+        assertEquals(listOf("1", "1", "720p"), r(CamState("720p", true, 5, sound = true))); assertEquals(listOf("1", "0", "720p"), r(CamState("720p", true, 5)))
+        assertEquals(listOf("0", "0", "Moteur éteint"), r(CamState(sound = true, problem = "Moteur éteint")))
     }
 }

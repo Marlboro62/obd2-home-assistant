@@ -79,6 +79,12 @@ class App : Application() {
         }
     }
 
+    /** Lecture arrêtée : Home Assistant l'apprend tout de suite, sans attendre deux minutes de silence. */
+    fun cameraStopped(car: String) {
+        val c = store.config.value
+        if (HaSender.problem(c.url) == null) scope.launch { HaSender(c.url).sendPatiently(listOf("profileName" to car, "phone" to c.phone, "cam" to "0", "mic" to "0", "cam_info" to "Lecture arrêtée")) }
+    }
+
     /** Reprend les compteurs des autres téléphones et compte un plein reçu, une seule fois même s'il arrive par deux envois. */
     fun receive(id: String, ha: HaSender) {
         ha.others?.let { o -> store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == id) Counters.hear(it, o) else it }) } }

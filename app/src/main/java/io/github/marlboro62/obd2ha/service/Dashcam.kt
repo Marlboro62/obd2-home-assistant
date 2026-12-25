@@ -55,6 +55,13 @@ import java.util.Locale
 /** Ce que l'écran montre de la dashcam. */
 data class CamState(/** Ce qui est vraiment filmé. */ val format: String = "", val filming: Boolean = false, val since: Long = 0, val sound: Boolean = false, val kept: Boolean = false, val problem: String = "")
 
+/** État joint aux envois : filme-t-elle, le micro est-il ouvert, pourquoi, et où partent les vidéos. */
+fun CamState.report(enabled: Boolean, cloud: Cloud): List<Pair<String, String>> = listOf(
+    "cam_on" to if (enabled) "1" else "0", "backup" to if (cloud.auto && cloud.host != "none") "1" else "0", "host" to cloud.host,
+    "cam" to if (filming) "1" else "0", "mic" to if (filming && sound) "1" else "0",
+    "cam_info" to if (!enabled) "Désactivée dans l'appli" else if (filming) format else problem.ifEmpty { "Démarrage" },
+)
+
 /** Filme la route en séquences de 3 minutes tant que le trajet dure. Tout se passe sur le fil principal. */
 class Dashcam(private val service: Service, private val vehicle: () -> String, private val allow: (sound: Boolean) -> Boolean, private val warn: (String, String) -> Unit) : LifecycleOwner, SensorEventListener {
     private val app = service.application as App

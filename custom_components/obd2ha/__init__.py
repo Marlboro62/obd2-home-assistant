@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
     BUILTIN,
+    CAMERA_KEYS,
     CLOCK_SECONDS,
     CONF_KEY,
     DOMAIN,
@@ -42,6 +43,7 @@ from .const import (
     MAX_VEHICLES,
     POSITION_KEYS,
     READING_SECONDS,
+    SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
@@ -197,10 +199,11 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     values = {key: value for key, value in data.items() if VALID_KEY.match(key)}
     missing = elsewhere = False
     phone = data.get("phone", "")
+    other = vehicle.reader is not None and vehicle.reader[0] != phone and time.monotonic() - vehicle.reader[1] < READING_SECONDS
     if values:
         if any(k not in POSITION_KEYS and k != KEY_GPS_SPEED for k in values):
             vehicle.reader = (phone, time.monotonic())
-        elif vehicle.reader is not None and vehicle.reader[0] != phone and time.monotonic() - vehicle.reader[1] < READING_SECONDS:
+        elif other:
             # Un téléphone resté ouvert ailleurs ne déplace pas la voiture qu'un autre est en train de lire
             elsewhere, values = True, {}
     if values:
@@ -211,6 +214,8 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         if ready and vehicle.add_sensors is not None:
             vehicle.add_sensors(ready)
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(slug), values)
+    if "cam" in data and (vehicle.reader is None or vehicle.reader[0] == phone or not other):
+        async_dispatcher_send(hass, SIGNAL_CAMERA.format(slug), {k: data[k][:100] for k in CAMERA_KEYS if k in data})
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
     status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing, *["elsewhere"] * elsewhere]
     answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"

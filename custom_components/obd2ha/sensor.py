@@ -4,11 +4,13 @@ from __future__ import annotations
 import math
 
 from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import EntityCategory
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from . import Obd2haConfigEntry, Vehicle
@@ -18,10 +20,12 @@ from .const import (
     KEY_GPS_SPEED,
     MAX_SENSORS,
     POSITION_KEYS,
+    SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
     TIMEOUT_SECONDS,
+    VIDEO_HOSTS,
 )
 
 UNIT_CLASS = {
@@ -58,7 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             async_add_entities([_kind(k)(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
 
         vehicle.add_sensors = add
-        async_add_entities([StatusSensor(vehicle)])
+        async_add_entities([StatusSensor(vehicle), VideoHostSensor(vehicle)])
 
     for vehicle in entry.runtime_data.vehicles.values():
         prefix = f"{DOMAIN}_{vehicle.slug}_k"
@@ -121,6 +125,36 @@ class StatusSensor(SensorEntity):
     def _set(self, value: str) -> None:
         if value != self._attr_native_value:
             self._attr_native_value = value
+            self.async_write_ha_state()
+
+
+class VideoHostSensor(RestoreEntity, SensorEntity):
+    """Hébergeur choisi dans l'application pour les vidéos de la dashcam."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Hébergeur vidéos"
+    _attr_translation_key = "video_host"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = VIDEO_HOSTS
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:cloud-outline"
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._slug = vehicle.slug
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_host"
+        self._attr_device_info = vehicle.device_info
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_hebergeur_videos"
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None and last.state in VIDEO_HOSTS:
+            self._attr_native_value = last.state
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CAMERA.format(self._slug), self._camera))
+
+    @callback
+    def _camera(self, data: dict[str, str]) -> None:
+        if (host := data.get("host")) in VIDEO_HOSTS and host != self._attr_native_value:
+            self._attr_native_value = host
             self.async_write_ha_state()
 
 

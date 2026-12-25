@@ -1,4 +1,4 @@
-"""« Connectée » (l'application envoie) et « En déplacement » (la voiture roule)."""
+"""« Connectée » (l'application envoie), « En déplacement » (la voiture roule), dashcam, micro et réglages des vidéos."""
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
@@ -7,18 +7,19 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from . import Obd2haConfigEntry, Vehicle
-from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
+from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, SIGNAL_CAMERA, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    """Deux capteurs par voiture, dès sa création."""
+    """Six capteurs par voiture, dès sa création."""
 
     @callback
     def attach(vehicle: Vehicle) -> None:
-        async_add_entities([Connected(vehicle), Moving(vehicle)])
+        async_add_entities([Connected(vehicle), Moving(vehicle), Dashcam(vehicle), Microphone(vehicle), Recording(vehicle), Backup(vehicle)])
 
     for vehicle in entry.runtime_data.vehicles.values():
         attach(vehicle)
@@ -54,11 +55,15 @@ class _Timed(BinarySensorEntity):
             self._timer = None
 
     @callback
+    def _restart(self) -> None:
+        self._cancel()
+        self._timer = async_call_later(self.hass, TIMEOUT_SECONDS, self._expired)
+
+    @callback
     def _update(self, values: dict[str, str]) -> None:
         if not self._active(values):
             return
-        self._cancel()
-        self._timer = async_call_later(self.hass, TIMEOUT_SECONDS, self._expired)
+        self._restart()
         if not self._attr_is_on:
             self._attr_is_on = True
             self.async_write_ha_state()
@@ -94,3 +99,94 @@ class Moving(_Timed):
             except (KeyError, ValueError):
                 continue
         return False
+
+
+class Dashcam(_Timed):
+    """Le téléphone filme en ce moment ; la résolution, ou la raison de l'arrêt, est en attribut."""
+
+    _kind = "dashcam"
+    _attr_name = "Dashcam"
+    _attr_extra_state_attributes: dict[str, str] | None = None
+
+    @property
+    def icon(self) -> str:
+        return "mdi:video" if self._attr_is_on else "mdi:video-off"
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CAMERA.format(self._slug), self._camera))
+        self.async_on_remove(self._cancel)
+
+    @callback
+    def _camera(self, data: dict[str, str]) -> None:
+        self._show(data["cam"] == "1", {"detail": info} if (info := data.get("cam_info")) else {})
+
+    @callback
+    def _show(self, on: bool, attributes: dict[str, str]) -> None:
+        if on:
+            self._restart()
+        else:
+            self._cancel()
+        if on != self._attr_is_on or attributes != (self._attr_extra_state_attributes or {}):
+            self._attr_is_on, self._attr_extra_state_attributes = on, attributes
+            self.async_write_ha_state()
+
+    @callback
+    def _expired(self, _now: object) -> None:
+        self._show(False, {"detail": "Plus de nouvelles du téléphone"} if self._attr_extra_state_attributes else {})
+
+
+class Microphone(Dashcam):
+    """La dashcam enregistre aussi le son."""
+
+    _kind = "dashcam_mic"
+    _attr_name = "Micro dashcam"
+
+    @property
+    def icon(self) -> str:
+        return "mdi:microphone" if self._attr_is_on else "mdi:microphone-off"
+
+    @callback
+    def _camera(self, data: dict[str, str]) -> None:
+        self._show(data["cam"] == "1" and data.get("mic") == "1", {})
+
+
+class _Setting(RestoreEntity, BinarySensorEntity):
+    """Réglage de l'application : gardé entre deux trajets et après un redémarrage. Inconnu tant qu'elle ne l'a pas dit."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _key = ""
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._slug = vehicle.slug
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_{self._key}"
+        self._attr_device_info = vehicle.device_info
+        self.entity_id = f"binary_sensor.obd2ha_{vehicle.slug}_{slugify(str(self._attr_name))}"
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None and last.state in ("on", "off"):
+            self._attr_is_on = last.state == "on"
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CAMERA.format(self._slug), self._camera))
+
+    @callback
+    def _camera(self, data: dict[str, str]) -> None:
+        if self._key in data and (on := data[self._key] == "1") != self._attr_is_on:
+            self._attr_is_on = on
+            self.async_write_ha_state()
+
+
+class Recording(_Setting):
+    """La dashcam est activée dans l'application, qu'elle filme en ce moment ou non."""
+
+    _key = "cam_on"
+    _attr_name = "Enregistrement dashcam activé"
+    _attr_icon = "mdi:record-rec"
+
+
+class Backup(_Setting):
+    """Les vidéos partent d'elles-mêmes après le trajet."""
+
+    _key = "backup"
+    _attr_name = "Sauvegarde vidéos activée"
+    _attr_icon = "mdi:cloud-upload"

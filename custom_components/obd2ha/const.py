@@ -8,6 +8,10 @@ DOMAIN: Final = "obd2ha"
 
 SIGNAL_NEW_VEHICLE: Final = f"{DOMAIN}_new_vehicle"
 SIGNAL_UPDATE: Final = DOMAIN + "_update_{}"
+# État de la dashcam et de l'envoi des vidéos, joint aux mesures
+CAMERA_KEYS: Final = ("cam", "mic", "cam_info", "cam_on", "backup", "host")
+VIDEO_HOSTS: Final = ["none", "drive", "synology", "webdav", "amazon_s3", "s3"]
+SIGNAL_CAMERA: Final = DOMAIN + "_camera_{}"
 SIGNAL_DESCRIBE: Final = DOMAIN + "_describe_{}"
 
 # Signature des envois : HMAC-SHA256 de « heure\nnuméro\ncorps » avec la clé d'association

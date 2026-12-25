@@ -56,6 +56,16 @@ data class Cloud(
         return null
     }
 
+    /** Hébergeur en un mot, pour Home Assistant : ni adresse ni identifiant. */
+    val host: String get() {
+        if (kind == CloudKind.NONE || problem() != null) return "none"
+        if (kind == CloudKind.DRIVE) return "drive"
+        val u = url.trim().toHttpUrlOrNull(); val name = u?.host.orEmpty()
+        return if (kind == CloudKind.S3) if (name.endsWith(".amazonaws.com")) "amazon_s3" else "s3"
+        // Ports par défaut du paquet WebDAV Server
+        else if (name.endsWith(".synology.me") || u?.port == 5005 || u?.port == 5006) "synology" else "webdav"
+    }
+
     /** Autre service : l'adresse et le mot de passe du précédent ne le suivent pas. */
     fun to(k: CloudKind) = if (k == kind) this else copy(kind = k, url = "", user = "", secret = "", bucket = "", region = "")
 

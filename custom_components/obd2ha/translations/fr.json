@@ -61,6 +61,16 @@
           "waiting": "En attente de réception des valeurs",
           "receiving": "Réception des valeurs"
         }
+      },
+      "video_host": {
+        "state": {
+          "none": "Aucun",
+          "drive": "Google Drive",
+          "synology": "Synology",
+          "webdav": "WebDAV",
+          "amazon_s3": "Amazon S3",
+          "s3": "Compatible S3"
+        }
       }
     }
   }
