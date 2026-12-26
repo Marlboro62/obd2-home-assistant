@@ -1,0 +1,4 @@
+• Mieux avec Nabu Casa : mets aussi à jour l'intégration, puis scanne de nouveau le QR code
+• Message clair quand l'adresse de Home Assistant est locale et injoignable
+• Température d'huile : plus de faux −40 °C
+• Nouvelles mesures, si la voiture les donne : lambda, turbo, carburant injecté

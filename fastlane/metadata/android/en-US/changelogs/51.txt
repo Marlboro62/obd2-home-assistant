@@ -1,0 +1,4 @@
+• Works better with Nabu Casa: update the integration too, then scan the QR code again
+• Clear message when the Home Assistant address is local and unreachable
+• Oil temperature: no more false -40 °C
+• New readings, if the car provides them: lambda, boost, injected fuel

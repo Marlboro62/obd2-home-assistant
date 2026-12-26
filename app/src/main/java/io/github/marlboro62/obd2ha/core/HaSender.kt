@@ -111,9 +111,9 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
                 else -> Result.Failed("Le serveur répond HTTP $code")
             }
         } catch (e: java.net.UnknownHostException) {
-            Result.Failed("Adresse introuvable ou pas de réseau")
+            Result.Failed(if (local(url)) AWAY else "Adresse introuvable ou pas de réseau")
         } catch (e: java.net.SocketTimeoutException) {
-            Result.Failed("Home Assistant ne répond pas à temps")
+            Result.Failed(if (local(url)) AWAY else "Home Assistant ne répond pas à temps")
         } catch (e: javax.net.ssl.SSLException) {
             Result.Failed("Certificat HTTPS refusé")
         } catch (e: IOException) {
@@ -125,6 +125,14 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
 
     companion object {
         const val UNREACHABLE = "Connexion impossible"
+        const val AWAY = "Home Assistant ne répond pas. Son adresse est locale : elle ne marche qu'avec le Wi-Fi de la maison ou un VPN"
+        private val PRIVATE = Regex("""10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|\[f[cde].+""")
+
+        /** Adresse qui n'existe que dans le réseau de la maison. */
+        fun local(url: String): Boolean {
+            val host = try { URL(url.trim()).host.lowercase() } catch (e: Exception) { return false }
+            return '.' !in host && ':' !in host || PRIVATE.matches(host) || listOf(".local", ".lan", ".home", ".internal", ".home.arpa").any(host::endsWith)
+        }
         const val UNKNOWN = "Adresse inconnue de Home Assistant : recopie-la depuis l'intégration OBD2HA"
         private const val PREFIX = "OBD2HA "
 

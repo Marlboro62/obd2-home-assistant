@@ -6,7 +6,9 @@ import hashlib
 import hmac
 import json
 from pathlib import Path
+import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 import uuid
 from urllib.parse import urlencode
@@ -18,7 +20,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
-from custom_components.obd2ha import async_remove_config_entry_device
+from custom_components.obd2ha import async_remove_config_entry_device, pairing_url
 from custom_components.obd2ha.const import DOMAIN
 
 HOOK = "0123456789abcdef"
@@ -97,6 +99,20 @@ async def test_install_and_addresses(hass) -> None:
     await hass.config_entries.options.async_configure(o["flow_id"], {})
     assert e.data["webhook_id"] == second
     assert set(hass.data["webhook"]) == {second}
+
+
+async def test_address_away_from_home(hass, entry) -> None:
+    """Adresse externe d'abord, puis Nabu Casa, et l'adresse locale en dernier."""
+    tail = f"/api/webhook/{entry.data['webhook_id']}#{entry.data['key']}"
+    await hass.config.async_update(internal_url="http://192.168.1.10:8123", external_url=None)
+    assert pairing_url(hass, entry.data) == "http://192.168.1.10:8123" + tail
+    hass.config.components.add("cloud")
+    # Le vrai module demande des bibliothèques absentes des tests ; get_url n'y prend que ces deux noms
+    cloud = SimpleNamespace(CloudNotAvailable=RuntimeError, async_remote_ui_urls=lambda _hass: ["https://abc.ui.nabu.casa"])
+    with patch.dict(sys.modules, {"homeassistant.components.cloud": cloud}):
+        assert pairing_url(hass, entry.data) == "https://abc.ui.nabu.casa" + tail
+        await hass.config.async_update(external_url="https://ha.exemple.fr")
+        assert pairing_url(hass, entry.data) == "https://ha.exemple.fr" + tail
 
 
 async def test_vehicle_without_any_value(hass, entry, post) -> None:

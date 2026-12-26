@@ -236,6 +236,27 @@ class CoreTest {
         assertNull(v(255)); assertEquals(98.4375, v(254)!!, 1e-9); assertEquals(0.0, v(128)!!, 1e-9); assertEquals(-3.90625, v(123)!!, 1e-9); assertEquals(-100.0, v(0)!!, 1e-9)
         assertEquals(0.435, StandardPids.ALL.single { it.key == "kff1215" }.formula!!.eval(intArrayOf(87, 255))!!, 1e-9)
     }
+
+    private fun std(key: String, vararg b: Int) = StandardPids.ALL.first { it.key == key }.formula!!.eval(b)
+
+    /** Relevé sur un Berlingo diesel : l'huile est annoncée, mais la voiture répond toujours 00. */
+    @Test fun huileSansSonde() {
+        assertNull(std("k5c", 0)); assertEquals(50.0, std("k5c", 90)!!, 0.0); assertEquals(-39.0, std("k5c", 1)!!, 0.0)
+    }
+
+    @Test fun mesuresAjoutees() {
+        assertEquals(1.0, std("k24", 0x80, 0, 0x40, 0)!!, 0.0)
+        assertEquals(150.0, std("k70", 3, 0x12, 0x80, 0x12, 0xC0, 0, 0, 0, 0, 0)!!, 0.0)
+        assertNull(std("k70", 1, 0x12, 0x80, 0, 0, 0, 0, 0, 0, 0))
+        assertEquals(10.0, std("ka2", 1, 0x40)!!, 0.0)
+        assertEquals("un code par mesure", StandardPids.ALL.size, StandardPids.ALL.map { it.key }.toSet().size)
+    }
+
+    @Test fun adresseLocale() {
+        for (h in listOf("192.168.1.10:8123", "10.0.0.4", "172.20.1.2", "homeassistant.local:8123", "homeassistant", "[fd12::1]:8123")) assertTrue(h, HaSender.local("http://$h/api/webhook/abcdefgh#cle"))
+        for (h in listOf("abc.ui.nabu.casa", "ha.exemple.fr", "172.32.1.2", "100.64.0.1")) assertFalse(h, HaSender.local("https://$h/api/webhook/abcdefgh#cle"))
+        assertFalse(HaSender.local("n'importe quoi"))
+    }
 }
 
 const val KEY = "cle-de-test-0123456789-0123456789-abcdef"

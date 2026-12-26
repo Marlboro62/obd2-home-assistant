@@ -26,6 +26,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
@@ -122,7 +123,13 @@ def new_credentials() -> dict[str, str]:
 
 def pairing_url(hass: HomeAssistant, data: Mapping[str, Any]) -> str:
     """Adresse à coller dans l'application. La clé, après « # », n'est jamais transmise sur le réseau."""
-    return f"{webhook.async_generate_url(hass, data[CONF_WEBHOOK_ID])}#{data[CONF_KEY]}"
+    hook = data[CONF_WEBHOOK_ID]
+    try:
+        # Adresse externe, sinon Nabu Casa : async_generate_url ignore Nabu Casa et donnerait l'adresse locale
+        url = get_url(hass, allow_internal=False) + webhook.async_generate_path(hook)
+    except NoURLAvailableError:
+        url = webhook.async_generate_url(hass, hook)
+    return f"{url}#{data[CONF_KEY]}"
 
 
 def _check(hub: Hub, key: str, headers: Mapping[str, str], body: str) -> str | None:

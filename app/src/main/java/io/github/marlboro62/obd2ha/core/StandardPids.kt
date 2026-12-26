@@ -32,6 +32,7 @@ object StandardPids {
         add(p("21", "Distance avec voyant moteur allumé", "A*256+B", "km", true))
         add(p("22", "Pression rampe carburant (relative)", "(A*256+B)*0.079", "kPa"))
         add(p("23", "Pression rampe carburant", "(A*256+B)*10", "kPa"))
+        add(p("24", "Lambda sonde banc 1 capteur 1", "(A*256+B)/32768", ""))
         add(p("2C", "EGR commandée", "A*100/255", "%"))
         add(p("2D", "Erreur EGR", "A*100/128-100", "%"))
         add(p("2E", "Purge EVAP commandée", "A*100/255", "%", true))
@@ -58,12 +59,16 @@ object StandardPids {
         add(p("59", "Pression rampe carburant absolue", "(A*256+B)*10", "kPa"))
         add(p("5A", "Position relative de la pédale", "A*100/255", "%"))
         add(p("5B", "Durée de vie batterie hybride", "A*100/255", "%", true))
-        add(p("5C", "Température d'huile moteur", "A-40", "°C", true))
+        // 0 : des voitures annoncent cette mesure sans avoir la sonde (−40 °C). La division par zéro écarte alors la valeur
+        add(p("5C", "Température d'huile moteur", "(A-40)/MIN(1;A)", "°C", true))
         add(p("5D", "Calage de l'injection", "(A*256+B)/128-210", "°"))
         add(p("5E", "Débit carburant", "(A*256+B)/20", "L/h"))
         add(p("61", "Couple demandé", "A-125", "%"))
         add(p("62", "Couple moteur réel", "A-125", "%"))
         add(p("63", "Couple moteur de référence", "A*256+B", "Nm", true))
+        // Pression absolue lue par la première sonde ; zéro veut dire qu'elle n'est pas renseignée
+        add(p("70", "Pression de suralimentation", "(D*256+E)/32/MIN(1;D*256+E)", "kPa"))
+        add(p("A2", "Carburant injecté par cylindre", "(A*256+B)/32", "mg/coup"))
         add(p("A6", "Odomètre", "(A*16777216+B*65536+C*256+D)/10", "km", true))
     }
 
