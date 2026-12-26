@@ -10,17 +10,13 @@ val cle = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
-// Édition Lite : ./gradlew :app:assembleRelease -Plite (elle s'installe à côté de la complète)
-val lite = hasProperty("lite")
-
 android {
     namespace = "io.github.marlboro62.obd2ha"
     compileSdk = 37
 
     defaultConfig {
-        // Définitif pour la Lite dès son premier envoi sur Google Play
-        applicationId = if (lite) "io.github.m62apps.obd2ha.lite" else "io.github.marlboro62.obd2ha"
-        buildConfigField("boolean", "LITE", "$lite")
+        // Définitif dès son premier envoi sur Google Play
+        applicationId = "io.github.m62apps.obd2ha.lite"
         minSdk = 26
         targetSdk = 36
         versionCode = (property("obd2haCode") as String).toInt()
@@ -40,15 +36,8 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "regles.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-        }
-    }
-
-    // Ni listes de PID, ni logos, ni autorisations de la dashcam dans l'édition Lite
-    if (lite) {
-        sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
-        for (type in listOf("debug", "release")) sourceSets.getByName(type) {
-            manifest.srcFile("src/lite/AndroidManifest.xml"); res.srcDir("src/lite/res")
+            // Sans la clé, le fichier sort non signé : F-Droid le signe avec la sienne
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -70,12 +59,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // Lecture du QR code sur le téléphone même, sans service Google
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    // Dashcam
-    for (part in listOf("camera2", "lifecycle", "video", "effects", "view")) implementation("androidx.camera:camera-$part:1.7.0")
-    // Envoi des vidéos : WebDAV demande des commandes que Java ne connaît pas
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Connexion à Google Drive
-    implementation("com.google.android.gms:play-services-auth:22.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
     testImplementation("org.robolectric:robolectric:4.16.1")

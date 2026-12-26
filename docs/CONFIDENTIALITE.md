@@ -22,6 +22,7 @@ Contact : **m62apps@proton.me**
 | **Mouvements du téléphone** (accéléromètre) | Détecter un choc | Restent sur le téléphone. En cas d'alerte, seule la force du choc est envoyée |
 | **Contact à appeler en cas d'accident** (nom et numéro) | Afficher un bouton d'appel | Reste sur le téléphone. Seul le contact que vous choisissez est lu, pas le répertoire |
 | **Appareil photo** | Lire le QR code d'association | L'image est lue sur le téléphone, ni enregistrée ni envoyée |
+| **Lieu d'un danger que vous signalez** | Prévenir vos autres téléphones pendant une heure | Votre Home Assistant |
 | **Nom donné à la voiture** | La reconnaître dans Home Assistant | Votre Home Assistant |
 
 ### Position, même quand l'application est fermée
@@ -36,9 +37,11 @@ Si un choc est détecté et que vous ne répondez pas en 30 secondes, l'heure, l
 
 ## Services extérieurs
 
-- **Zones de danger** : la position est comparée à une liste gardée sur le téléphone. Chaque semaine, si la fonction est activée, l'application demande à `data.gouv.fr` s'il existe une nouvelle liste, **sans envoyer de position**.
+- **Zones de danger** : la position est comparée à une liste gardée sur le téléphone. Chaque semaine, si la fonction est activée, l'application demande à `data.gouv.fr` s'il existe une nouvelle liste, **sans envoyer de position**. Les lieux ajoutés dans OpenStreetMap sont demandés pour toute la France à `overpass-api.de`, au plus une fois par semaine, sans position non plus.
+- **Accidents et travaux en direct** : un fichier national est lu sur `tipi.bison-fute.gouv.fr`, au plus toutes les dix minutes pendant le trajet ou quand la carte est ouverte. Aucune position n'est envoyée. Désactivable dans **Réglages > Vitesse et zones de danger**.
+- **Carte**, si vous acceptez de l'afficher : les fonds sont demandés à `tiles.openfreemap.org` (OpenFreeMap). Ce service reçoit la zone affichée, donc à peu près votre position quand la carte vous suit. Aucun nom, danger ni identifiant n'est joint. Les endroits déjà affichés restent dans la mémoire de l'application. Ouverte hors trajet, la carte montre la dernière position connue d'Android, sans allumer le GPS. Désactivable au même endroit.
 
-Comme pour toute connexion à Internet, ce service voit l'adresse IP du téléphone. C'est le seul service extérieur interrogé par OBD2HA Lite.
+Comme pour toute connexion à Internet, ces services voient l'adresse IP du téléphone. Ce sont les seuls services extérieurs interrogés par OBD2HA Lite.
 
 ### Édition complète seulement
 
@@ -61,6 +64,7 @@ Aucune donnée n'est vendue, ni transmise à des annonceurs ou à M62 Apps. Horm
 - Chaque envoi est signé avec la clé d'association, qui n'est jamais transmise.
 - Les réglages et l'adresse privée restent dans l'espace privé de l'application et sont exclus des sauvegardes Android.
 - Le journal de dépannage reste en mémoire, sans l'adresse privée ni la position. Il n'est copié que si vous le demandez.
+- **Signaler un bug** ou **Proposer une idée** ouvre une page GitHub déjà remplie : votre texte, la version de l'application et celle d'Android et, pour un bug, le type d'adaptateur et le journal si vous le joignez. Les noms, adresses et positions reconnus en sont retirés. Ouvrir cette page transmet ce contenu à GitHub, et le ticket devient public seulement si vous l'envoyez avec votre compte.
 - Le numéro de série de la voiture est lu seulement à votre demande et affiché à l'écran. Il n'est ni enregistré, ni envoyé.
 - Le fichier de sauvegarde est créé à l'endroit que vous choisissez. L'adresse privée de Home Assistant et les mots de passe n'y figurent que si vous le demandez.
 

@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,18 +35,18 @@ import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.ConfigStore
+import io.github.marlboro62.obd2ha.data.Report
 import io.github.marlboro62.obd2ha.service.Light
 import io.github.marlboro62.obd2ha.service.Live
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.UUID
 
 enum class Page(val title: String, val hint: String) {
     GENERAL("Général", "Écran allumé, démarrage automatique"),
     CRASH("Accident et SOS", "Détection d'accident, contact à appeler, essai"),
-    THEME("Thème", "Cockpit de nuit, cadrans, sport, clair, sombre, couleur"),
+    THEME("Thème", "Clair, sombre, couleur"),
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence"),
@@ -58,12 +57,12 @@ enum class Page(val title: String, val hint: String) {
     ENGINE("Surveillance du moteur", "Codes défaut, moteur froid"),
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),
-    ZONES("Vitesse et zones de danger", "Panneaux, excès, sécurité routière"),
-    PIDS("PID et capteurs", "Mesures standard, PID constructeur, import CSV"),
+    ZONES("Vitesse et zones de danger", "Sécurité routière"),
+    PIDS("PID et capteurs", "Mesures standard"),
     GPS("Position GPS", "Envoi de la position"),
     CHRONO("Chronos", "0 à 100, reprises, freinage, sur circuit"),
     BACKUP("Sauvegarde", "Tout garder ou changer de téléphone"),
-    HELP("Aide et à propos", "Journal, version");
+    HELP("Aide et à propos", "Signaler un bug, idée, journal, version");
 
     companion object {
         /** Pages réservées à la version complète, et ce qu'elles y font. */
@@ -75,8 +74,8 @@ enum class Page(val title: String, val hint: String) {
         )
     }
 
-    /** Ce que fait la page dans la version complète, si l'édition Lite la verrouille. */
-    val locked: String? get() = if (Edition.lite) FULL[this] else null
+    /** Ce que fait la page dans la version complète, si elle lui est réservée. */
+    val locked: String? get() = FULL[this]
 }
 
 @Composable
@@ -85,11 +84,11 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
         null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             for (p in Page.entries) {
                 Column(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(if (p.locked != null) "🔒 ${p.title}" else p.title, style = MaterialTheme.typography.titleMedium); Hint(if (!Edition.lite) p.hint else if (p.locked != null) FULL_ONLY else when (p) { Page.THEME -> "Clair, sombre, couleur"; Page.PIDS -> "Mesures standard"; Page.ZONES -> "Sécurité routière"; else -> p.hint })
+                    Text(if (p.locked != null) "🔒 ${p.title}" else p.title, style = MaterialTheme.typography.titleMedium); Hint(if (p.locked != null) FULL_ONLY else p.hint)
                 }
                 HorizontalDivider()
             }
-            if (Edition.lite) Box(Modifier.padding(16.dp)) { Hint(Edition.MORE) }
+            Box(Modifier.padding(16.dp)) { Hint(Edition.MORE) }
         }
         Page.ADAPTER -> ForVehicle(store, config, running, Part.ADAPTER)
         Page.PIDS -> ForVehicle(store, config, running, Part.PIDS)
@@ -103,29 +102,18 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
             } else when (page) {
                 Page.GENERAL -> {
                     SwitchLine("Garder l'écran allumé", "Sur l'écran Direct, pendant la lecture.", config.keepScreenOn) { on -> store.update { it.copy(keepScreenOn = on) } }
-                    SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données. Avec plusieurs voitures, l'appli te demande d'abord laquelle.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
+                    SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
                     SwitchLine("Rappel de l'adaptateur", "Une notification quand tu arrêtes ou quittes, pour penser à le débrancher.", config.remind) { on -> store.update { it.copy(remind = on) } }
                 }
                 Page.THEME -> {
                     // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
                     val saved = (LocalContext.current.applicationContext as App).store
                     Hint("Le choix s'applique et reste enregistré tout de suite.")
-                    val look = Look.of(config.look)
-                    if (look.own) Hint("« ${look.label} » a son propre fond sombre et ses propres couleurs. Choisis un autre tableau de bord pour régler le clair, le sombre et la couleur.")
-                    else {
-                        Section("Aspect")
-                        Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> saved.update { it.copy(theme = v) } }
-                        Section("Couleur")
-                        Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
-                    }
-                    if (Edition.lite) Locked("Tableaux de bord", "Cockpit de nuit, cadrans ou sport : l'écran Direct change d'habillage, avec un autre choix possible pour la nuit.")
-                    else {
-                    Section("Tableau de bord")
-                    LookPicker(look, config.theme, config.accent) { l -> saved.update { it.copy(look = l.id) } }
-                    Section("La nuit")
-                    Hint("Entre le coucher et le lever du soleil, en version sombre.")
-                    Choice(listOf("" to "Comme le jour") + Look.entries.map { it.id to it.label }, config.nightLook) { v -> saved.update { it.copy(nightLook = v) } }
-                    }
+                    Section("Aspect")
+                    Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> saved.update { it.copy(theme = v) } }
+                    Section("Couleur")
+                    Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
+                    Locked("Tableaux de bord", "Cockpit de nuit, cadrans ou sport : l'écran Direct change d'habillage, avec un autre choix possible pour la nuit.")
                 }
                 Page.UNITS -> {
                     val u = config.units
@@ -137,20 +125,12 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                 }
                 Page.CRASH -> CrashPage(config)
                 Page.UPLOAD -> Upload(store, config)
-                Page.VPN -> VpnPage(store, config)
-                Page.TRIPS -> {
-                    SwitchLine("Continuer après un court arrêt", "Un plein ou une course de moins de 30 minutes ne remet pas le trajet à zéro.", config.tripPause) { on -> store.update { it.copy(tripPause = on) } }
-                    SwitchLine("Enregistrer les trajets", "Un fichier CSV par trajet, avec la position si elle est activée. Il reste sur le téléphone tant que tu ne l'exportes pas.", config.logTrips) { on -> store.update { it.copy(logTrips = on) } }
-                    Trips(store, config)
-                }
                 Page.ENGINE -> {
                     SwitchLine("Surveiller les codes défaut", "Toutes les 3 minutes pendant la lecture. Un nouveau code te prévient une seule fois ; leur nombre et leur liste partent aussi vers Home Assistant.", config.watchFaults) { on -> store.update { it.copy(watchFaults = on) } }
                     SwitchLine("Suivre la température du moteur", "Dit quand le liquide atteint 80 °C, et prévient si le moteur monte trop haut en régime sous 60 °C.", config.warmUp) { on -> store.update { it.copy(warmUp = on) } }
                     if (config.watchFaults || config.warmUp) SwitchLine("Dire ces annonces à voix haute", "", config.voiceEngine) { on -> store.update { it.copy(voiceEngine = on) } }
-                    Hint("Le régime conseillé moteur froid est la moitié du régime maximum noté dans la fiche de la voiture, sinon 3000 tr/min (2500 pour un diesel). L'huile chauffe plus lentement que l'eau : reste doux encore quelques minutes.")
+                    Hint("Le régime conseillé moteur froid est de 3000 tr/min au plus. L'huile chauffe plus lentement que l'eau : reste doux encore quelques minutes.")
                 }
-                Page.CAMERA -> DashcamPage(store, config, running) { open(Page.CLOUD) }
-                Page.CLOUD -> CloudPage(store, config)
                 Page.CHRONO -> Chrono(running)
                 Page.BACKUP -> BackupPage(running)
                 Page.VOICE -> {
@@ -158,21 +138,16 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }
                 }
                 Page.ZONES -> {
-                    if (Edition.lite) Locked("Limitations de vitesse", "Le panneau de la route suivie s'affiche pendant la conduite, avec une alerte, parlée si tu veux, à partir de 3 km/h de trop.")
-                    else {
-                    SwitchLine("Limitations de vitesse", "Le panneau de la route suivie, et une alerte à partir de 3 km/h de trop.", config.limits == true) { on -> store.update { it.copy(limits = on) } }
-                    if (config.limits == true) SwitchLine("Dire les excès à voix haute", "« Trop vite. Limite 50. »", config.voiceLimits) { on -> store.update { it.copy(voiceLimits = on) } }
-                    Hint(LIMITS_PRIVACY)
-                    Hint("La carte peut se tromper ou dater, et ne connaît ni les travaux, ni la pluie, ni le permis probatoire : le panneau au bord de la route compte seul. « Probable » : aucun panneau connu, l'appli applique la règle générale.")
-                    Hint("Limitations : © contributeurs OpenStreetMap (ODbL), IGN BD TOPO. Sanctions : service-public.gouv.fr, décembre 2025.")
-                    }
+                    Locked("Limitations de vitesse", "Le panneau de la route suivie s'affiche pendant la conduite, avec une alerte, parlée si tu veux, à partir de 3 km/h de trop.")
                     SwitchLine("Signaler les zones de danger", "Pendant le trajet, un bandeau et une notification à l'entrée de chaque zone.", config.zones) { on -> store.update { it.copy(zones = on) } }
                     if (config.zones) SwitchLine("Les dire à voix haute", "« Zone de danger. Prudence. »", config.voiceZones) { on -> store.update { it.copy(voiceZones = on) } }
+                    SwitchLine("Accidents et travaux en direct", "Bison Futé, sur les routes nationales sans péage. Ta position n'est pas envoyée.", config.events) { on -> store.update { it.copy(events = on) } }
+                    SwitchLine("Carte en direct", MAP_PRIVACY, config.liveMap) { on -> store.update { it.copy(liveMap = on) } }
                     if (config.zones && !config.gps) Hint("Active aussi Position GPS dans les réglages : sans elle, aucune zone ne peut être signalée.")
-                    if (config.limits == true && !config.gps) Hint("Les limitations ont aussi besoin de Position GPS.")
                     val app = LocalContext.current.applicationContext as App
                     val day by produceState("") { value = withContext(Dispatchers.IO) { app.zones.zones().day } }
                     Hint("Une zone mesure au moins 500 m en ville, 2 km sur route et 4 km sur voie rapide. Comme la loi l'exige, l'appli n'indique jamais l'emplacement d'un radar.")
+                    Hint("La liste est complétée chaque semaine par OpenStreetMap (© contributeurs, ODbL). Accidents et travaux : Bison Futé, Licence Ouverte.")
                     Hint("Les contrôles mobiles et les radars de chantier n'y sont pas, et une zone peut manquer : respecte toujours les limitations.")
                     if (day.length == 10) Hint("Source : ministère de l'Intérieur, data.gouv.fr, liste du ${day.substring(8)}/${day.substring(5, 7)}/${day.take(4)}. L'appli cherche une nouvelle liste chaque semaine, sans envoyer ta position.")
                 }
@@ -181,7 +156,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     val status by Live.status.collectAsStateWithLifecycle()
                     if (status.running) StateLine("État", status.gps)
                 }
-                else -> Help()
+                else -> Help(config)
             }
         }
     }
@@ -228,7 +203,7 @@ private fun Upload(store: ConfigStore, config: Config) {
         testing = true; result = null
         val tested = url
         scope.launch {
-            val r = withContext(Dispatchers.IO) { app.vpn.hold("test"); try { app.vpn.await(); HaSender(tested).sendPatiently(emptyList()) } finally { app.vpn.release("test") } }
+            val r = withContext(Dispatchers.IO) { HaSender(tested).sendPatiently(emptyList()) }
             result = when (r) {
                 HaSender.Result.Ok -> true to "Home Assistant répond et accepte cette application."
                 HaSender.Result.UnknownWebhook -> false to HaSender.UNKNOWN + ". Si tu viens de scanner le QR code, valide d'abord la fenêtre dans Home Assistant."
@@ -267,31 +242,10 @@ private fun Upload(store: ConfigStore, config: Config) {
     result?.let { (ok, text) -> Text(text, color = (if (ok) Light.OK else Light.ERROR).color()) }
 
     Section("Fréquence")
-    Text("Envoi et enregistrement")
+    Text("Envoi")
     Choice(listOf(1, 2, 5, 10).map { it to "$it s" }, config.intervalS) { v -> store.update { it.copy(intervalS = v) } }
-    Text("Mesures lentes (températures, pneus, compteurs)")
+    Text("Mesures lentes (températures, niveaux, distances)")
     Choice(listOf(5, 10, 30, 60).map { it to "$it s" }, config.slowS) { v -> store.update { it.copy(slowS = v) } }
-}
-
-@Composable
-private fun Trips(store: ConfigStore, config: Config) {
-    val context = LocalContext.current
-    var refresh by remember { mutableIntStateOf(0) }
-    val files = remember(refresh) { store.trips.listFiles().orEmpty().filter { it.extension == "csv" }.sortedByDescending { it.lastModified() } }
-    var chosen by rememberSaveable { mutableStateOf("") }
-    var deleting by rememberSaveable { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) message = try {
-            context.contentResolver.openOutputStream(uri, "wt")!!.use { o -> File(store.trips, chosen).inputStream().use { it.copyTo(o) } }; "Trajet exporté."
-        } catch (e: Exception) { "Export impossible." }
-    }
-    if (deleting.isNotEmpty()) Confirm("Supprimer ce trajet ?", "$deleting sera effacé du téléphone.", "Supprimer", { deleting = "" }) { File(store.trips, deleting).delete(); refresh++ }
-    var shown by rememberSaveable { mutableStateOf("") }
-    if (shown.isNotEmpty()) TripViewer(File(store.trips, shown), config.units, config.map, { (context.applicationContext as App).store.update { it.copy(map = true) } }) { shown = "" }
-    if (files.isEmpty()) Hint("Aucun trajet enregistré.")
-    for (f in files) TripRow(f, { shown = f.name }, { chosen = f.name; export.launch(f.name) }) { deleting = f.name }
-    if (message.isNotEmpty()) Hint(message)
 }
 
 @Composable
@@ -306,7 +260,7 @@ private fun Alarms(store: ConfigStore, config: Config) {
             Row(Modifier.fillMaxWidth().clickable { editing = a.id }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(a.label)
-                    Hint("${config.vehicles.find { it.id == a.vehicleId }?.name.orEmpty()} · ${if (a.above) "au-dessus de" else "en dessous de"} ${display(a.threshold)} ${a.unit}")
+                    Hint("${config.vehicles.find { it.id == a.vehicleId }?.name.orEmpty()} · ${if (a.above) "au-dessus de" else "en dessous de"} ${display(a.threshold, a.unit)} ${a.unit}")
                 }
                 Switch(a.enabled, { on -> store.update { c -> c.copy(alarms = c.alarms.map { if (it.id == a.id) a.copy(enabled = on) else it }) } })
             }
@@ -325,7 +279,7 @@ private fun AlarmDialog(config: Config, a: Alarm?, dismiss: () -> Unit, save: (A
     var above by rememberSaveable { mutableStateOf(a?.above ?: true) }
     var level by rememberSaveable { mutableStateOf(a?.threshold?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "110") }
     var list by remember { mutableStateOf(false) }
-    val pids = remember(vehicle) { config.vehicles.find { it.id == vehicle }?.pids.orEmpty() + StandardPids.ALL + Reader.VOLTAGE + if (Edition.lite) listOf(TripComputer.TRIP_KM) else TripComputer.ALL }
+    val pids = remember(vehicle) { StandardPids.ALL + Reader.VOLTAGE + TripComputer.TRIP_KM }
     val pid = pids.find { Readings.id(it) == pidId }
     val value = level.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     AlertDialog(dismiss, {
@@ -346,8 +300,16 @@ private fun AlarmDialog(config: Config, a: Alarm?, dismiss: () -> Unit, save: (A
 }
 
 @Composable
-private fun Help() {
+private fun Help(config: Config) {
     val context = LocalContext.current
+    var ticket by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    ticket?.let { bug -> Ticket(bug, config) { ticket = null }; return }
+    Section("Un problème, une idée ?")
+    Hint("L'appli prépare un ticket sur GitHub. Tu relis et tu l'envoies avec ton compte GitHub, gratuit.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({ ticket = true }) { Text("Signaler un bug") }
+        OutlinedButton({ ticket = false }) { Text("Proposer une idée") }
+    }
     var journal by rememberSaveable { mutableStateOf(false) }
     Section("Aide au dépannage")
     val lines by Live.journal.collectAsStateWithLifecycle()
@@ -358,7 +320,7 @@ private fun Help() {
     }
     if (journal) Text(if (lines.isEmpty()) "Journal vide" else lines.takeLast(120).joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
     Section("À propos")
-    Hint("${Edition.name} ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'y modifie rien, sauf l'effacement des codes défaut quand tu le confirmes. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
+    Hint("${Edition.NAME} ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'y modifie rien. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
     Hint("Ne manipule pas le téléphone en conduisant.")
     val browser = LocalUriHandler.current
     var closed by remember { mutableStateOf(false) }
@@ -366,7 +328,49 @@ private fun Help() {
     if (closed) Hint("Aucun navigateur sur ce téléphone. Adresse : ${Edition.PRIVACY}")
 }
 
-private fun copy(context: Context, text: String) {
+/** Ticket public : ce qui part est montré avant d'ouvrir GitHub. */
+@Composable
+private fun Ticket(bug: Boolean, config: Config, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    val browser = LocalUriHandler.current
+    var title by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
+    var join by rememberSaveable { mutableStateOf(true) }
+    var show by rememberSaveable { mutableStateOf(false) }
+    var closed by remember { mutableStateOf(false) }
+    // Figé à l'ouverture : ce qui est relu est exactement ce qui part
+    val journal = remember { Live.journal.value }
+    val car = config.vehicles.find { it.id == config.selected } ?: config.vehicles.firstOrNull()
+    val facts = listOfNotNull(
+        "${Edition.NAME} ${BuildConfig.VERSION_NAME}", "Android ${Build.VERSION.RELEASE}",
+        car?.takeIf { bug }?.let { "Adaptateur : ${it.link.name}, protocole ${it.lastProtocol.ifEmpty { it.protocol }}" },
+    )
+    val lines = if (bug && join) journal else emptyList()
+    Section(if (bug) "Signaler un bug" else "Proposer une idée")
+    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Titre") }, prefix = { Text(if (bug) "[bug] " else "[request] ") }, singleLine = true)
+    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(if (bug) "Que s'est-il passé, et quand ?" else "Ton idée") }, minLines = 3)
+    if (bug) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Joindre le journal", Modifier.weight(1f)); Switch(join, { join = it })
+    }
+    Hint("Le ticket est public. Noms, adresses et positions sont retirés, mais relis avant d'envoyer.")
+    if (bug && join) Hint("S'il est trop long, seules les dernières lignes sont jointes. Le ticket entier est alors copié : colle-le dans GitHub à la place.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({
+            val (url, whole) = Report.link(bug, title, text, facts, lines, config)
+            if (!whole) copy(context, Report.body(bug, text, facts, lines, config))
+            if (runCatching { browser.openUri(url) }.isSuccess) dismiss() else closed = true
+        }, enabled = title.isNotBlank()) { Text("Ouvrir GitHub") }
+        OutlinedButton(dismiss) { Text("Annuler") }
+    }
+    if (closed) Text("Aucun navigateur sur ce téléphone.", color = MaterialTheme.colorScheme.error)
+    TextButton({ show = !show }) { Text(if (show) "Masquer ce qui part" else "Voir ce qui part") }
+    if (show) {
+        val whole = remember(text, join) { Report.body(bug, text, facts, lines, config) }
+        Text(whole, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    }
+}
+
+internal fun copy(context: Context, text: String) {
     val clip = ClipData.newPlainText("Journal OBD2HA", text)
     if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)

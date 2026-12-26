@@ -7,13 +7,14 @@ from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, Se
 from homeassistant.const import EntityCategory
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
-from . import Obd2haConfigEntry, Vehicle, unused_trim
+from . import Hub, Obd2haConfigEntry, Vehicle, unused_trim
 from .const import (
     DOMAIN,
     DTC,
@@ -21,7 +22,9 @@ from .const import (
     KEY_GPS_SPEED,
     MAX_SENSORS,
     POSITION_KEYS,
+    SHARED,
     SIGNAL_CAMERA,
+    SIGNAL_DANGERS,
     SIGNAL_DESCRIBE,
     SIGNAL_LINK,
     SIGNAL_NEW_VEHICLE,
@@ -49,12 +52,23 @@ UNIT_CLASS = {
     "min": SensorDeviceClass.DURATION,
     "L": SensorDeviceClass.VOLUME_STORAGE,
 }
-PRECISION = {"tr/min": 0, "km": 0, "s": 0, "min": 0, "V": 2, "bar": 2}
+# Comme un tableau de bord : pas de virgule pour un régime, une vitesse ou une température
+PRECISION = {
+    **dict.fromkeys(("tr/min", "rpm", "km/h", "°C", "km", "min", "j", "mbar", "hPa", "kPa", "Nm", "W", "Ohm", "Ω", "µs", "μs", "mm"), 0),
+    **dict.fromkeys(("V", "bar", "ms", "€"), 2),
+}
+# Rapport engagé, ratés, états 0/1, secondes : un entier s'affiche en entier, le reste garde ses décimales
+FREE = ("", "s")
+
+
+def _plain(number: float | None) -> float | int | None:
+    return int(number) if isinstance(number, float) and number.is_integer() else number
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     """Capteurs déjà connus, puis ceux que l'application fait découvrir."""
     registry = er.async_get(hass)
+    async_add_entities([DangerCount(entry.runtime_data)])
 
     @callback
     def attach(vehicle: Vehicle) -> None:
@@ -84,6 +98,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
         async_add_entities(restored)
         attach(vehicle)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
+
+
+UNSET = "unset"
+
+
+class DangerCount(SensorEntity):
+    """Dangers signalés depuis les voitures, avec leur position."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = None  # porte le nom de son appareil
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, SHARED)}, translation_key="dangers", manufacturer="OBD2HA", entry_type=DeviceEntryType.SERVICE)
+    _attr_unique_id = f"{DOMAIN}_dangers"
+    _attr_icon = "mdi:alert-octagon"
+    _unrecorded_attributes = frozenset({"dangers"})
+
+    def __init__(self, hub: Hub) -> None:
+        self._hub = hub
+        self.entity_id = f"sensor.{DOMAIN}_dangers_signales"
+
+    @property
+    def native_value(self) -> int:
+        return len(self._hub.dangers.known)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, list[dict[str, str | float]]]:
+        return {"dangers": [{"voiture": d.car, "heure": d.at.isoformat(), "latitude": d.lat, "longitude": d.lon} for d in self._hub.dangers.known.values()]}
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_DANGERS, self._changed))
+
+    @callback
+    def _changed(self) -> None:
+        self.async_write_ha_state()
 
 
 class StatusSensor(SensorEntity):
@@ -220,7 +268,9 @@ class ObdSensor(RestoreSensor):
     def _set_unit(self, unit: str) -> None:
         self._attr_native_unit_of_measurement = unit or None
         self._attr_device_class = UNIT_CLASS.get(unit)
-        self._attr_suggested_display_precision = PRECISION.get(unit, 1)
+        self._attr_suggested_display_precision = None if unit in FREE else PRECISION.get(unit, 1)
+        if unit == "km" and "trajet" in str(self._attr_name).lower():
+            self._attr_suggested_display_precision = 1
         self._attr_icon = None
         if self._attr_device_class is None:
             self._attr_icon = "mdi:engine" if unit == "tr/min" else "mdi:car-info"
@@ -231,7 +281,7 @@ class ObdSensor(RestoreSensor):
             number = float(value)  # type: ignore[arg-type]
         except (TypeError, ValueError):
             return None
-        return number if math.isfinite(number) else None
+        return _plain(number) if math.isfinite(number) else None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -241,7 +291,7 @@ class ObdSensor(RestoreSensor):
                 self._vehicle.sensors.discard(self._key)
                 self.hass.loop.call_soon(er.async_get(self.hass).async_remove, self.entity_id)
                 return
-            self._attr_native_value = last.native_value
+            self._attr_native_value = _plain(last.native_value)
             # Le registre peut contenir l'unité d'affichage choisie par l'utilisateur
             if last.native_unit_of_measurement:
                 self._set_unit(last.native_unit_of_measurement)
@@ -274,8 +324,10 @@ class ObdSensor(RestoreSensor):
 
     @callback
     def _update(self, values: dict[str, str]) -> None:
-        value = self._parse(values.get(self._key))
-        if value is not None and value != self._attr_native_value:
+        sent = values.get(self._key)
+        value = self._parse(sent)
+        # « unset » : la voiture dit que rien n'est réglé (régulateur), l'ancienne valeur ne doit pas rester
+        if (value is not None or sent == UNSET) and value != self._attr_native_value:
             self._attr_native_value = value
             self.async_write_ha_state()
 

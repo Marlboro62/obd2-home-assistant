@@ -26,12 +26,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Les tracés des logos de voitures (`logos.txt`) viennent de [Simple Icons](https://github.com/simple-icons/simple-icons) 11.0.0, sous licence CC0 1.0. Les noms et logos restent des marques de leurs propriétaires : ils servent seulement à reconnaître sa propre voiture. OBD2HA n'est lié à aucun constructeur.
-
 Les zones de danger sont calculées à partir de la [liste des radars fixes en France](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france) du ministère de l'Intérieur, sous [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 
-Les limitations de vitesse viennent d'[OpenStreetMap](https://www.openstreetmap.org/copyright), © contributeurs OpenStreetMap, sous licence ODbL, par le service [Valhalla](https://github.com/valhalla/valhalla) de l'association [FOSSGIS](https://www.fossgis.de/). La distinction entre ville et campagne vient de la [BD TOPO](https://geoservices.ign.fr/bdtopo) de l'IGN, sous Licence Ouverte 2.0.
+Elles sont complétées par les lieux ajoutés ou modifiés depuis dans [OpenStreetMap](https://www.openstreetmap.org/copyright), © contributeurs OpenStreetMap, sous licence [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Le fichier `zones_osm.csv` en est un extrait, sous la même licence.
 
-La dashcam utilise [CameraX](https://developer.android.com/jetpack/androidx/releases/camera) et l'envoi des vidéos [OkHttp](https://github.com/square/okhttp), sous licence [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). La connexion à Google Drive utilise la bibliothèque des services Google Play, sous [licence du SDK Android](https://developer.android.com/studio/terms).
+Les accidents, obstacles et travaux en direct viennent des [événements routiers du réseau national non concédé](https://www.data.gouv.fr/datasets/evenements-routiers-sur-le-reseau-routier-national-non-concede) (Bison Futé), sous Licence Ouverte 2.0.
+
+Le fond de carte vient d'[OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://www.openmaptiles.org/), données © contributeurs OpenStreetMap, sous licence ODbL. Il est affiché par [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 6.23.1, sous licence [BSD 3-Clause](app/src/main/assets/carte/maplibre-LICENSE.txt). Les styles `jour.json` et `nuit.json` sont adaptés de Liberty et Fiord, des [styles d'OpenFreeMap](https://github.com/hyperknot/openfreemap-styles) (code BSD, dessin [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) : commerces et bâtiments en relief retirés, noms en français. Les pictogrammes sont dessinés pour OBD2HA.
 
 Le QR code est lu avec [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) et [ZXing](https://github.com/zxing/zxing), sous licence [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).

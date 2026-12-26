@@ -4,7 +4,7 @@ package io.github.marlboro62.obd2ha.core
 object StandardPids {
     // Clé sans zéro de tête (« kc », « k5 »).
     private fun p(code: String, name: String, eq: String, unit: String, slow: Boolean = false, key: String = "k" + code.toInt(16).toString(16)) =
-        Pid(key, name, name, "01$code", eq, unit, slow = slow, custom = false)
+        Pid(key, name, "01$code", eq, unit, slow)
 
     val ALL: List<Pid> = buildList {
         add(p("0C", "Régime moteur", "(A*256+B)/4", "tr/min"))

@@ -47,6 +47,7 @@ from .const import (
     O2_UNUSED,
     POSITION_KEYS,
     READING_SECONDS,
+    SHARED,
     SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
     SIGNAL_LINK,
@@ -55,13 +56,13 @@ from .const import (
     VALID_KEY,
     VALID_LINK,
 )
-from . import crash
+from . import crash, danger
 from .counters import Counters
 from .fills import pending
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.DEVICE_TRACKER]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.DEVICE_TRACKER, Platform.GEO_LOCATION]
 
 
 @dataclass
@@ -108,6 +109,7 @@ class Hub:
     warned: bool = False
     # Accidents déjà signalés : numéro -> « alert » ou « fine »
     crashes: dict[str, str] = field(default_factory=dict)
+    dangers: danger.Dangers = field(default_factory=danger.Dangers)
 
 
 type Obd2haConfigEntry = ConfigEntry[Hub]
@@ -147,7 +149,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
     await hub.counters.async_load()
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
         for domain, slug in device.identifiers:
-            if domain == DOMAIN:
+            if domain == DOMAIN and slug != SHARED:
                 hub.vehicles[slug] = Vehicle(slug, device.name or slug, device.model == MODEL_DEMO)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -205,6 +207,8 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     hub = entry.runtime_data
     if "crash" in data:
         return crash.receive(hass, entry, hub, slug, name, data)
+    if data.get("dangers", "rev") != "rev":
+        return danger.receive(hass, hub, name, data)
     # Démonstration : « new » la crée, « 1 » envoie ses valeurs, « delete » la retire
     demo = data.get("demo", "")
     if demo:
@@ -290,6 +294,9 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     if "alert" in data:
         # L'application affiche s'il y a quelqu'un à prévenir en cas d'accident
         status.append("heard" if entry.options.get(crash.CONF_ALERT) else "nobody")
+    if "dangers" in data:
+        # L'application relit la liste des dangers quand ce numéro change
+        status.append(f"r{hub.dangers.revision}")
     answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
@@ -297,12 +304,15 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
 
 async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
     """Arrêt de l'intégration."""
+    entry.runtime_data.dangers.cancel()
     await entry.runtime_data.counters.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_config_entry_device(hass: HomeAssistant, entry: Obd2haConfigEntry, device: DeviceEntry) -> bool:
     """Une voiture se supprime depuis sa page ; elle reviendra si l'application l'envoie encore."""
+    if (DOMAIN, SHARED) in device.identifiers:
+        return False  # commun à toutes les voitures
     for domain, slug in device.identifiers:
         if domain == DOMAIN:
             _forget(entry.runtime_data, slug)

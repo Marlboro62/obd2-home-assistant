@@ -9,6 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -19,15 +22,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.github.marlboro62.obd2ha.core.Board
 import io.github.marlboro62.obd2ha.core.HaSender
@@ -53,20 +55,28 @@ fun bluetoothPermissions() = if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.pe
 /** De quoi démarrer : un adaptateur, ou au moins une position à envoyer. */
 fun usable(v: Vehicle, config: Config) = v.ready || (v.named && config.gps && HaSender.problem(config.url) == null)
 
-/** Démarrage sans question possible : une seule voiture prête et les autorisations déjà données. Avec plusieurs, c'est au conducteur de choisir. */
+/** Démarrage sans question possible : la voiture est prête et les autorisations déjà données. */
 fun canStart(c: Context, config: Config) = config.vehicles.filter { usable(it, config) }.singleOrNull()?.let { it.link != LinkType.DEMO && (config.selected.isEmpty() || it.id == config.selected) } == true &&
     (!config.gps || c.granted(Manifest.permission.ACCESS_FINE_LOCATION)) &&
     (config.vehicles.none { it.link == LinkType.CLASSIC || it.link == LinkType.BLE } || bluetoothPermissions().all(c::granted))
 
-fun display(v: Double): String = when {
-    !v.isFinite() -> "—"
-    v % 1.0 == 0.0 || kotlin.math.abs(v) >= 1000 -> String.format(Locale.FRANCE, "%.0f", v)
-    kotlin.math.abs(v) >= 10 -> String.format(Locale.FRANCE, "%.1f", v)
-    else -> String.format(Locale.FRANCE, "%.2f", v)
+/** Autant de décimales qu'un vrai tableau de bord : aucune pour un régime ou une température, deux pour une pression de pneu. */
+fun display(v: Double, unit: String = ""): String {
+    if (!v.isFinite()) return "—"
+    val decimals = when {
+        v % 1.0 == 0.0 || kotlin.math.abs(v) >= 1000 || unit in WHOLE -> 0
+        unit in TENTHS -> 1
+        unit in HUNDREDTHS || kotlin.math.abs(v) < 10 -> 2
+        else -> 1
+    }
+    return String.format(Locale.FRANCE, "%.${decimals}f", v).let { if (it == "-0") "0" else it }
 }
+private val WHOLE = setOf("rpm", "tr/min", "km/h", "mph", "°C", "°F", "mbar", "hPa", "kPa", "Nm", "W", "Ohm", "Ω", "µs", "μs", "min", "j", "mm")
+private val TENTHS = setOf("%", "km", "mi", "L", "L/h", "L/min", "L/100 km", "kg/h", "g/s", "mg/cp", "°", "°vil", "psi")
+private val HUNDREDTHS = setOf("V", "bar", "ms", "€")
 
 @Composable
-fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, details: Boolean, goTo: (Int) -> Unit, headUp: () -> Unit, open: (String) -> Unit) {
+fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, details: Boolean, goTo: (Int) -> Unit, quit: () -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
     var explainGps by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -86,18 +96,19 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     if (explainGps) AlertDialog(
         onDismissRequest = { explainGps = false },
         title = { Text("Position du véhicule") },
-        text = { Text("${Edition.name} recueille la position de ton téléphone, même quand l'appli est fermée, que tu ne l'utilises pas ou que l'écran est éteint, entre Démarrer et Arrêter.\n\nElle sert à situer la voiture dans ton Home Assistant, à signaler les zones de danger, et à détecter un accident puis dire où il a eu lieu." + (if (Edition.lite) "" else " Si tu actives les limitations de vitesse, elle part aussi au service qui les donne.") + "\n\nElle est envoyée à ton Home Assistant et à personne d'autre pendant le trajet" + (if (Edition.lite) "." else ", sauf ces limitations.") + " L'envoi s'arrête quand tu appuies sur Arrêter.") },
+        text = { Text("${Edition.NAME} recueille la position de ton téléphone, même quand l'appli est fermée, que tu ne l'utilises pas ou que l'écran est éteint, entre Démarrer et Arrêter.\n\nElle sert à situer la voiture dans ton Home Assistant, à signaler les zones de danger, les accidents et les travaux sur ta route, et à détecter un accident puis dire où il a eu lieu.\n\nElle est envoyée à ton Home Assistant et à personne d'autre pendant le trajet, sauf si tu ouvres la carte : le service qui la dessine voit la zone affichée. L'envoi s'arrête quand tu appuies sur Arrêter.") },
         confirmButton = { TextButton({ explainGps = false; launch() }) { Text("Continuer") } },
         dismissButton = { TextButton({ explainGps = false; store.update { it.copy(gps = false) }; ObdService.start(context) }) { Text("Sans position") } },
     )
 
+    var journal by rememberSaveable { mutableStateOf(false) }
+    if (journal) Journal { journal = false }
     val tick = ticker(status.running)
     val pids: List<Pid> = remember(status.groups) { if (status.groups.isEmpty()) emptyList() else status.groups.flatMap { it.pids } + Reader.VOLTAGE }
     val board = remember(pids, car?.pinned) { Board(pids, car?.pinned.orEmpty()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     pids.find { Readings.id(it) == opened }?.let { p -> Detail(p, board, config, car, tick, { opened = null }) { ids -> store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == car?.id) it.copy(pinned = ids) else it }) } } }
 
-    val look = LocalLook.current
     LazyVerticalGrid(
         GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -108,8 +119,6 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Text("Zone de danger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("Prudence, adapte ta vitesse", style = MaterialTheme.typography.bodyLarge)
                 }
-                if (status.speeding == null) status.road?.let { RoadCard(it) }
-                if (config.limits == null && config.gps && config.zones && config.vehicles.any { usable(it, config) }) AskLimits { on -> store.update { it.copy(limits = on) } }
                 val ready = config.vehicles.filter { usable(it, config) }
                 val incomplete = config.vehicles.firstOrNull { !it.ready }
                 if (ready.isEmpty() && incomplete != null) {
@@ -119,68 +128,45 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Hint("Ajoute une voiture et son adaptateur OBD2 pour commencer.")
                     Button({ goTo(1) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
                 } else {
-                    if (!status.running && ready.size > 1) Text("Quelle voiture prends-tu ?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    if (!status.running) Garage(ready, config.selected) { id -> if (id != null) store.update { it.copy(selected = id) }; start() }
-                    if (config.vehicles.count { it.named } > 1 && config.selected.isEmpty()) Hint("En automatique, la position part une fois la voiture reconnue. Choisis une voiture pour l'envoyer tout de suite.")
-                    // Une voiture choisie : le manque d'une autre ne la concerne pas
-                    val missing = if (config.selected.isEmpty()) incomplete else config.vehicles.find { it.id == config.selected && !it.ready }
-                    if (missing != null && missing.named) {
-                        Hint("${missing.name} n'a pas encore d'adaptateur : seule sa position sera envoyée.")
-                        OutlinedButton({ open(missing.id) }) { Text("Choisir l'adaptateur") }
+                    if (!status.running) CarTile(ready[0].name) { start() }
+                    if (incomplete != null && incomplete.named) {
+                        Hint("${incomplete.name} n'a pas encore d'adaptateur : seule sa position sera envoyée.")
+                        OutlinedButton({ open(incomplete.id) }) { Text("Choisir l'adaptateur") }
                     }
                     if (!status.running && config.url.isBlank()) {
                         Hint("Home Assistant n'est pas encore relié : les mesures resteront sur le téléphone.")
                         OutlinedButton({ goTo(2) }) { Text("Relier Home Assistant") }
                     }
-                    if (!status.running) Button({ start() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Démarrer") }
                 }
-                if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, car, tick)
-                if (status.running) Trip(pids, config, tick, headUp) { ObdService.stop(context) }
+                if (!status.running) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ready.isNotEmpty()) Command("Démarrer", Color(0xFF2E7D32), Modifier.weight(1f)) { start() }
+                    Command("Quitter", Color(0xFFC62828), Modifier.weight(1f), quit)
+                    Command("Journal", Color(0xFF1565C0), Modifier.weight(1f)) { journal = true }
+                }
+                if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, tick)
+                if (status.running) Trip(pids, config, tick) { ObdService.stop(context) }
+                if (status.running) Command("Journal en direct", Color(0xFF1565C0), Modifier.fillMaxWidth()) { journal = true }
+                val app = context.applicationContext as io.github.marlboro62.obd2ha.App
+                if (status.running && config.gps && app.canReport) Button({ app.reportDanger() }, Modifier.fillMaxWidth().heightIn(min = 64.dp), colors = ButtonDefaults.buttonColors(Color(0xFFFFB300), Color.Black)) { Text("Signaler un danger", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                ReportNote(app)
                 if (status.running && car?.link == LinkType.DEMO) DemoCrash { tryAlert(context.applicationContext as io.github.marlboro62.obd2ha.App) }
                 if (!status.running && !config.crashSeen && config.crash && ready.isNotEmpty()) CrashIntro({ goTo(2) }) { store.update { it.copy(crashSeen = true) } }
-                if (status.running && config.cam) CamBar(store, config, tick)
-                UploadBar(card = true)
-                val vpn by (context.applicationContext as io.github.marlboro62.obd2ha.App).vpn.state.collectAsStateWithLifecycle()
-                val lines = listOf(status.adapter, status.car, status.ha, status.gps, vpn)
+                val lines = listOf(status.adapter, status.car, status.ha, status.gps)
                 if ((status.running && details) || lines.any { it.light == Light.WAIT || it.light == Light.ERROR }) Card(Modifier.fillMaxWidth(), shape = CARD) {
                     Column(Modifier.padding(16.dp)) {
                         StateLine("Adaptateur", status.adapter)
                         StateLine("Voiture", status.car)
                         StateLine("Home Assistant", status.ha)
                         StateLine("Position", status.gps)
-                        if (vpn.text.isNotEmpty()) StateLine("VPN", vpn)
                         if (status.sent > 0) Hint("Envois réussis : ${status.sent}")
                     }
                 }
             }
         }
-        fun scaled(p: Pid) = Scale.of(p.name, p.unit) != null
-        val tyre = board.wheels.isNotEmpty()
-        // Mesures montrées dans une rangée à part ou en cadran, pour ne pas les répéter plus bas
-        val apart = when (look) {
-            Look.NIGHT -> board.top.filter { scaled(it) && Kind.of(it) != Kind.FUEL }.take(3)
-            Look.DIALS -> board.top.filter(::scaled).let { d ->
-                // Avec la vitesse, les cadrans vont par deux
-                val odd = (d.size + if (board.rpm != null && board.speed != null) 1 else 0) % 2 == 1
-                if (odd) d + listOfNotNull(board.groups.values.flatten().firstOrNull(::scaled)) else d
-            }
-            else -> emptyList()
-        }
-        val top = board.top - apart.toSet()
-        if (look == Look.NIGHT && apart.isNotEmpty()) item(key = "jauges", span = { GridItemSpan(maxLineSpan) }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (p in apart) Tile(p, board, config, tick, Shape.MINI, Modifier.weight(1f)) { opened = Readings.id(p) } }
-        }
-        if (look == Look.DIALS) {
-            if (board.rpm != null) board.speed?.let { p -> item(key = "vitesse") { Tile(p, board, config, tick) { opened = Readings.id(p) } } }
-            items(apart, key = { Readings.id(it) }) { p -> Tile(p, board, config, tick) { opened = Readings.id(p) } }
-        }
-        val full = look == Look.DIALS
-        items(top, key = { Readings.id(it) }, span = { p -> GridItemSpan(if (full || look == Look.NIGHT && !tyre && p === top.last() && top.size % 2 == 1) maxLineSpan else 1) }) { p -> Tile(p, board, config, tick) { opened = Readings.id(p) } }
-        if (tyre) item(key = "pneus", span = { GridItemSpan(if (full || look == Look.NIGHT && top.size % 2 == 0) maxLineSpan else 1) }) { TyreTile(board, config, tick) { goTo(3) } }
-        for ((kind, all) in board.groups) {
-            val list = all - apart.toSet(); if (list.isEmpty()) continue
+        items(board.top, key = { Readings.id(it) }) { p -> Tile(p, config, tick) { opened = Readings.id(p) } }
+        for ((kind, list) in board.groups) {
             item(key = kind.name, span = { GridItemSpan(maxLineSpan) }) { Section(kind.label) }
-            items(list, key = { Readings.id(it) }, span = { GridItemSpan(if (full) maxLineSpan else 1) }) { p -> Tile(p, board, config, tick, if (full) Shape.LINE else Shape.TILE) { opened = Readings.id(p) } }
+            items(list, key = { Readings.id(it) }) { p -> Tile(p, config, tick) { opened = Readings.id(p) } }
         }
     }
 }
@@ -199,57 +185,63 @@ private fun CrashIntro(settings: () -> Unit, seen: () -> Unit) = Card(Modifier.f
     }
 }
 
-/** Vitesse et régime en grand, dans l'habillage choisi. */
+/** Vitesse et régime en grand. */
 @Composable
-private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) {
-    fun gauge(p: Pid, label: String, max: Double, red: Double?): Gauge {
+private fun Hero(board: Board, config: Config, tick: Long) {
+    fun gauge(p: Pid, label: String, max: Double): Gauge {
         val r = Live.readings.get(p)
         val (v, u) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-        return Gauge(label, v, u, config.units.convert(max, p.unit).first, r == null || tick - r.at > 30_000, red)
+        return Gauge(label, v, u, config.units.convert(max, p.unit).first, r == null || tick - r.at > 30_000)
     }
-    val limit = car?.profile?.maxRpm
-    Hero(LocalLook.current, config.accent, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", limit?.let { m -> kotlin.math.ceil(m / 1000) * 1000 } ?: 7000.0, limit?.times(0.9)) })
+    Hero(config.accent, board.speed?.let { gauge(it, "Vitesse", 240.0) }, board.rpm?.let { gauge(it, "Régime", 7000.0) })
 }
 
 @Composable
-private fun Trip(pids: List<Pid>, config: Config, tick: Long, headUp: () -> Unit, stop: () -> Unit) = Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+private fun Trip(pids: List<Pid>, config: Config, tick: Long, stop: () -> Unit) = Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val p = pids.find { it.key == TripComputer.TRIP_KM.key }
         val (v, u) = config.units.convert(tick.let { p?.let { Live.readings.get(it) }?.value ?: 0.0 }, "km")
-        Column(Modifier.weight(1f)) { Hint("Trajet en cours"); if (p != null) Text("${display(v)} $u", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        Column(Modifier.weight(1f)) { Hint("Trajet en cours"); if (p != null) Text("${display(v, u)} $u", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
         var locked by remember { mutableStateOf(false) }
         if (locked) LockedDialog("Tête haute", "La vitesse en grand et en miroir, à lire dans le reflet du pare-brise, téléphone posé sur la planche de bord.") { locked = false }
-        TextButton({ if (Edition.lite) locked = true else headUp() }) { Text(if (Edition.lite) "🔒 Tête haute" else "Tête haute") }
-        Button(stop, Modifier.heightIn(min = 52.dp), colors = when (LocalLook.current) {
-            Look.NIGHT -> ButtonDefaults.buttonColors(Color(0xFFD92F3E), Color.White)
-            Look.DIALS -> ButtonDefaults.buttonColors()
-            else -> ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)
-        }) { Text("Arrêter") }
+        TextButton({ locked = true }) { Text("🔒 Tête haute") }
+        Button(stop, Modifier.heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)) { Text("Arrêter") }
     }
 }
 
-private enum class Shape { TILE, MINI, LINE }
+@Composable
+private fun Command(text: String, color: Color, modifier: Modifier, action: () -> Unit) =
+    Button(action, modifier.heightIn(min = 56.dp), colors = ButtonDefaults.buttonColors(color, Color.White), contentPadding = PaddingValues(horizontal = 8.dp)) { Text(text, fontWeight = FontWeight.Bold, maxLines = 1) }
+
+/** Échanges avec la voiture, qui défilent au fur et à mesure. Remonter dans la liste met le défilement en pause. */
+@Composable
+private fun Journal(dismiss: () -> Unit) = Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+    val lines by Live.journal.collectAsStateWithLifecycle()
+    val list = rememberLazyListState(); val context = LocalContext.current
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) follow = false else if (!list.canScrollForward) follow = true }
+    LaunchedEffect(lines, follow) { if (follow && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex) }
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0F14), contentColor = Color(0xFFD7E3EE)) {
+        Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Journal en direct", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (follow) "Défilement automatique" else "En pause : redescends tout en bas pour reprendre", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF8FA3B5))
+            if (lines.isEmpty()) Text("Rien pour l'instant. Appuie sur Démarrer, puis mets le contact.", Modifier.weight(1f))
+            else LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) { items(lines) { line ->
+                Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = if (" > " in line) Color(0xFF8FD18F) else Color(0xFFFFC766))
+            } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Command("Fermer", Color(0xFF1565C0), Modifier.weight(1f), dismiss)
+                if (lines.isNotEmpty()) Command("Copier", Color(0xFF455A64), Modifier.weight(1f)) { copy(context, lines.joinToString("\n")) }
+            }
+        }
+    }
+}
 
 @Composable
-private fun Tile(p: Pid, board: Board, config: Config, tick: Long, shape: Shape = Shape.TILE, modifier: Modifier = Modifier, open: () -> Unit) {
+private fun Tile(p: Pid, config: Config, tick: Long, open: () -> Unit) {
     val r = tick.let { Live.readings.get(p) }
     val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    val old = r == null || tick - r.at > 30_000; val past = Live.readings.history(p); val name = board.name(p)
-    val scale = (if (p === board.speed) Scale(0.0, 240.0) else Scale.of(p.name, p.unit))?.convert(config.units, p.unit)
-    when {
-        shape == Shape.MINI && scale != null -> NightMini(name, Kind.of(p), value, unit, old, scale, modifier, open)
-        shape == Shape.LINE -> SegmentLine(name, value, unit, old, past, scale, open)
-        else -> ValueTile(LocalLook.current, if (p === board.speed) "Vitesse" else name, Kind.of(p), value, unit, old, past, scale, open)
-    }
-}
-
-@Composable
-private fun TyreTile(board: Board, config: Config, tick: Long, open: () -> Unit) {
-    val low = tick.let { bars(board.wheels) }.minByOrNull { it.value }?.key
-    val p = low?.pressure ?: board.wheels.firstNotNullOf { it.pressure }
-    val r = Live.readings.get(p)
-    val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    ValueTile(LocalLook.current, "Pneu le plus bas", Kind.AIR, value, unit, r == null || tick - r.at > 120_000, Live.readings.history(p), null, open)
+    ValueTile(p.name, Kind.of(p), value, unit, r == null || tick - r.at > 30_000, Live.readings.history(p), open)
 }
 
 /** Une mesure en grand, avec de quoi l'épingler en haut de l'écran. */
@@ -257,8 +249,8 @@ private fun TyreTile(board: Board, config: Config, tick: Long, open: () -> Unit)
 private fun Detail(p: Pid, board: Board, config: Config, car: Vehicle?, tick: Long, dismiss: () -> Unit, pin: (List<String>) -> Unit) {
     val id = Readings.id(p); val pinned = car?.pinned.orEmpty()
     val past = tick.let { Live.readings.history(p) }
-    fun text(v: Double) = config.units.convert(v, p.unit).let { (n, u) -> "${display(n)} $u".trim() }
-    AlertDialog(dismiss, { TextButton(dismiss) { Text("Fermer") } }, title = { Text(board.name(p)) }, text = {
+    fun text(v: Double) = config.units.convert(v, p.unit).let { (n, u) -> "${display(n, u)} $u".trim() }
+    AlertDialog(dismiss, { TextButton(dismiss) { Text("Fermer") } }, title = { Text(p.name) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text(Live.readings.get(p)?.value ?: Double.NaN), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Kind.of(p).colors().second)
             Spark(past, Kind.of(p).colors().second, Modifier.fillMaxWidth().height(110.dp))

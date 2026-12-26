@@ -124,24 +124,20 @@ class Emergency(private val app: App, private val scope: CoroutineScope) {
     /** Envoie jusqu'à ce que Home Assistant réponde, et dit ce qu'il en est. */
     private suspend fun send(form: List<Pair<String, String>>, forMs: Long, answered: (HaSender) -> String): String {
         val end = System.currentTimeMillis() + forMs
-        app.vpn.hold("accident")
-        try {
-            while (true) {
-                val url = app.store.config.value.url
-                if (HaSender.problem(url) != null) return "Home Assistant n'est pas relié : personne n'a été prévenu. Appelle toi-même."
-                app.vpn.await()
-                val ha = HaSender(url)
-                when (val r = ha.send(form)) {
-                    HaSender.Result.Ok -> { if (ha.crash) app.alertReady.value = ha.told; return if (ha.crash) answered(ha) else OLD }
-                    HaSender.Result.UnknownWebhook -> return HaSender.UNKNOWN
-                    is HaSender.Result.Failed -> {
-                        if (System.currentTimeMillis() > end) return "Alerte non envoyée : ${r.reason}"
-                        state.update { it?.copy(note = "${r.reason}. Nouvel essai…") }
-                    }
+        while (true) {
+            val url = app.store.config.value.url
+            if (HaSender.problem(url) != null) return "Home Assistant n'est pas relié : personne n'a été prévenu. Appelle toi-même."
+            val ha = HaSender(url)
+            when (val r = ha.send(form)) {
+                HaSender.Result.Ok -> { if (ha.crash) app.alertReady.value = ha.told; return if (ha.crash) answered(ha) else OLD }
+                HaSender.Result.UnknownWebhook -> return HaSender.UNKNOWN
+                is HaSender.Result.Failed -> {
+                    if (System.currentTimeMillis() > end) return "Alerte non envoyée : ${r.reason}"
+                    state.update { it?.copy(note = "${r.reason}. Nouvel essai…") }
                 }
-                delay(3_000)
             }
-        } finally { app.vpn.release("accident") }
+            delay(3_000)
+        }
     }
 
     /** Écran d'alerte, même verrouillé. Si Android le refuse, la notification reste. */

@@ -20,17 +20,37 @@ import kotlin.random.Random
  */
 class Zone internal constructor(val lat: Double, val lon: Double, val radius: Double, /** Voie rapide : ignorée depuis une petite route voisine. */ val fast: Boolean)
 
-/** Zones de danger tirées de la liste officielle du ministère de l'Intérieur (data.gouv.fr, Licence Ouverte). */
-class Zones(val list: List<Zone>, /** Jour de publication, AAAA-MM-JJ. */ val day: String) {
+/** Zones de danger : liste officielle du ministère de l'Intérieur (data.gouv.fr, Licence Ouverte), complétée par OpenStreetMap (ODbL). */
+class Zones(val list: List<Zone>, /** Jour de publication, AAAA-MM-JJ. */ val day: String, /** Lieux officiels, pour comparer seulement : ils ne sont jamais montrés. */ private val places: List<Pair<Double, Double>> = emptyList()) {
     /** [margin] évite de sortir et rentrer sans cesse au bord d'une zone. */
     fun around(f: Fix, margin: Double = 0.0) = list.filter { abs(it.lat - f.lat) < 0.06 && Fix(it.lat, it.lon, 0.0, null, null, null, 0).metersTo(f) <= it.radius + margin }
 
+    /** Ajoute les lieux notés dans OpenStreetMap depuis la parution de la liste officielle, s'ils n'y sont pas déjà. */
+    fun with(osm: String): Zones {
+        val official = places.groupBy { cell(it.first) }
+        return Zones(list + osm.lineSequence().mapNotNull { line ->
+            val c = line.trim().split(';')
+            val lat = c.getOrNull(1)?.toDoubleOrNull() ?: return@mapNotNull null; val lon = c.getOrNull(2)?.toDoubleOrNull() ?: return@mapNotNull null
+            // Pas touché depuis : l'officiel l'aurait repris s'il existait encore
+            if (c.size < 5 || c[3].take(10) < day) return@mapNotNull null
+            val here = Fix(lat, lon, 0.0, null, null, null, 0)
+            if ((-1..1).any { d -> official[cell(lat) + d].orEmpty().any { (a, b) -> abs(b - lon) < 0.02 && here.metersTo(here.copy(lat = a, lon = b)) < SAME } }) return@mapNotNull null
+            val limit = c[4].toIntOrNull()
+            zone("osm" + c[0], lat, lon, if (limit != null && limit >= 110) FAST else if (limit != null && limit <= 50) TOWN else ROAD)
+        }, day, places)
+    }
+
     companion object {
+        private const val SAME = 400.0
+        private fun cell(lat: Double) = kotlin.math.floor(lat * 100).toInt()
+
         /** Longueurs annoncées en ville, hors agglomération et sur voie rapide. */
         const val TOWN = 500.0; const val ROAD = 2_000.0; const val FAST = 4_000.0
         private const val SHIFT = 0.6
 
-        fun parse(csv: String, day: String): Zones = Zones(csv.lineSequence().drop(1).mapNotNull { line ->
+        fun parse(csv: String, day: String): Zones {
+            val places = ArrayList<Pair<Double, Double>>()
+            return Zones(csv.lineSequence().drop(1).mapNotNull { line ->
             val c = line.split(';').map { it.trim() }
             val lat = c.getOrNull(4)?.toDoubleOrNull() ?: return@mapNotNull null
             val lon = c.getOrNull(5)?.toDoubleOrNull() ?: return@mapNotNull null
@@ -41,8 +61,10 @@ class Zones(val list: List<Zone>, /** Jour de publication, AAAA-MM-JJ. */ val da
                 limit != null && limit <= 50 || limit == null && c[1] in setOf("ETFR", "ETU") -> TOWN
                 else -> ROAD
             }
+            places += lat to lon
             zone(c[0], lat, lon, length)
-        }.toList(), day)
+            }.toList(), day, places)
+        }
 
         /** Décalage propre à chaque lieu, le même à chaque passage. Même décalée, la zone couvre toute [length] sur la route. */
         private fun zone(id: String, lat: Double, lon: Double, length: Double): Zone {
@@ -77,12 +99,35 @@ class ZoneSource(
     private val bundled: () -> InputStream,
     private val dataset: String = "https://www.data.gouv.fr/api/1/datasets/liste-des-radars-fixes-en-france/",
     private val files: String = "https://static.data.gouv.fr/",
+    private val recent: () -> InputStream = { "".byteInputStream() },
+    private val overpass: String = "https://overpass-api.de/api/interpreter",
 ) {
     private val saved get() = File(dir, "zones.csv")
     private val checked get() = File(dir, "zones.date")
     @Volatile private var current: Zones? = null
 
-    @Synchronized fun zones(): Zones = current ?: (local() ?: Zones.parse(text(bundled()), BUNDLED)).also { current = it }
+    private val osm get() = File(dir, "zones_osm.csv")
+    private val osmChecked get() = File(dir, "zones_osm.date")
+    private var official: Zones? = null
+
+    @Synchronized fun zones(): Zones = current ?: official().with(try { osm.readText() } catch (e: IOException) { text(recent()) }).also { current = it }
+
+    private fun official(): Zones = official ?: (local() ?: Zones.parse(text(bundled()), BUNDLED)).also { official = it }
+
+    /** Lieux ajoutés ou modifiés dans OpenStreetMap depuis la liste officielle, au plus une fois par semaine. */
+    @Synchronized fun refreshRecent(now: Long): Boolean {
+        val last = try { osmChecked.readText().toLong() } catch (e: IOException) { 0L } catch (e: NumberFormatException) { 0L }
+        if (now - last in 0 until WEEK) return false
+        val ask = "[out:csv(::id,::lat,::lon,::timestamp,\"maxspeed\";false;\";\")][timeout:40];area[\"ISO3166-1\"=\"FR\"][admin_level=2]->.f;" +
+            "node[\"highway\"=\"speed_camera\"](area.f)(newer:\"${official().day}T00:00:00Z\");out meta;"
+        val csv = get(overpass + "?data=" + java.net.URLEncoder.encode(ask, "UTF-8"), 2_000_000, 50_000)
+        val lines = csv.lines().filter { it.isNotBlank() }
+        // Un serveur débordé répond par une page d'erreur : elle ne remplace jamais une bonne liste
+        if (lines.any { it.split(';').size != 5 }) throw IOException("Liste OpenStreetMap illisible")
+        if (lines.isNotEmpty()) { val part = File(dir, "zones_osm.part"); part.writeText(csv); osm.delete(); if (!part.renameTo(osm)) throw IOException("Liste non enregistrée"); current = null }
+        osmChecked.writeText(now.toString())
+        return lines.isNotEmpty()
+    }
 
     private fun local(): Zones? = try {
         val t = saved.readText(); val day = t.substringBefore('\n')
@@ -95,14 +140,14 @@ class ZoneSource(
         if (now - last in 0 until WEEK) return false
         val newest = newest(get(dataset, 1_000_000), files)
         var changed = false
-        if (newest != null && newest.second > zones().day) {
+        if (newest != null && newest.second > official().day) {
             val csv = get(newest.first, 3_000_000)
             val z = Zones.parse(csv, newest.second)
             // Un fichier vide ou d'un autre format ne remplace jamais une bonne liste
             if (z.list.size < ENOUGH) throw IOException("Liste des zones illisible")
             val part = File(dir, "zones.part"); part.writeText(newest.second + "\n" + csv)
             if (!part.renameTo(saved)) { saved.delete(); if (!part.renameTo(saved)) throw IOException("Liste des zones non enregistrée") }
-            current = z; changed = true
+            official = z; current = null; changed = true
         }
         checked.writeText(now.toString())
         return changed
@@ -110,10 +155,10 @@ class ZoneSource(
 
     private fun text(s: InputStream) = s.use { it.readBytes() }.toString(Charsets.ISO_8859_1)
 
-    private fun get(url: String, max: Int): String {
+    private fun get(url: String, max: Int, wait: Int = 15_000): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
-            c.connectTimeout = 8_000; c.readTimeout = 15_000; c.setRequestProperty("User-Agent", "OBD2HA")
+            c.connectTimeout = 8_000; c.readTimeout = wait; c.setRequestProperty("User-Agent", "OBD2HA")
             if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
             val out = java.io.ByteArrayOutputStream(); val b = ByteArray(16_384)
             c.inputStream.use { s -> while (true) { val r = s.read(b); if (r < 0) break; out.write(b, 0, r); if (out.size() > max) throw IOException("Réponse trop longue") } }

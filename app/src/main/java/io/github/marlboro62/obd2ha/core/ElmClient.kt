@@ -1,20 +1,26 @@
 package io.github.marlboro62.obd2ha.core
 
 /** Dialogue avec l'adaptateur : initialisation, choix du calculateur, lectures. Un seul appel à la fois. */
-class ElmClient(private val transport: Transport, private val log: (String) -> Unit = {}) {
+class ElmClient(private val transport: Transport, private val settleMs: Long = 500, private val log: (String) -> Unit = {}) {
     var isCan = false; private set
     var protocol = ""; private set
     private var engineHeader = ""
     private var current: String? = null
-    private val receivers = mutableMapOf<String, String>()
     private var timeouts = 0
+    private var version = ""
+    /** Une réponse manque : elle peut encore arriver et passer pour celle de la commande suivante. */
+    private var unsure = false
+    /** Mesures annoncées par la voiture à la connexion. */
+    private var announced = emptyList<IntArray>()
 
     private fun send(command: String, timeoutMs: Long = 3000): List<String> {
-        require(ALLOWED.matches(command) || ElmSetup.ALLOWED.matches(command)) { "Commande refusée : $command" }
+        require(ALLOWED.matches(command)) { "Commande refusée : $command" }
+        if (unsure && version.isNotEmpty()) realign()
         val lines = try {
             ElmReply.lines(transport.exchange(command, timeoutMs), command).also { timeouts = 0 }
         } catch (e: AdapterTimeout) {
             log("> $command : pas de réponse")
+            unsure = true
             if (++timeouts >= 3) throw java.io.IOException("L'adaptateur ne répond plus")
             return emptyList()
         }
@@ -22,19 +28,30 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         return lines
     }
 
+    /** Remet chaque réponse en face de sa question, sinon la tension serait lue comme une mesure du moteur, et inversement. */
+    private fun realign() {
+        fun ask(command: String) = try { ElmReply.lines(transport.exchange(command, 1500), command).firstOrNull() } catch (e: AdapterTimeout) { null }
+        repeat(6) {
+            Thread.sleep(settleMs)
+            // Deux questions différentes : une seule pourrait recevoir la réponse d'un essai précédent
+            if (ask("ATI") == version) { val next = ask("ATRV"); if (next != null && next != version) { unsure = false; return } }
+        }
+        throw java.io.IOException("L'adaptateur ne répond plus")
+    }
+
     /** @param wanted « 0 » automatique approfondi, « F » automatique rapide, sinon un protocole ELM (« 6 » = CAN 11 bits 500 kb/s). */
-    fun start(wanted: String = "0", lastWorking: String = "", setup: List<String> = emptyList(), altHeader: Boolean = false): String {
-        current = null
+    fun start(wanted: String = "0", lastWorking: String = ""): String {
+        current = null; version = ""; unsure = false; announced = emptyList()
         send("ATZ", 6000)
         for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATAL")) send(c) // ATAL : sans lui, une ligne K coupe les réponses à 7 octets
-        val version = send("ATI").firstOrNull() ?: throw java.io.IOException("Cet appareil ne répond pas comme un adaptateur OBD2")
-        for (c in setup) send(c)
+        version = send("ATI").firstOrNull() ?: throw java.io.IOException("Cet appareil ne répond pas comme un adaptateur OBD2")
         val attempts = if (wanted == "F") listOf(lastWorking, "0").filter { it.isNotEmpty() }.distinct()
         else if (wanted != "0") listOf(wanted)
         else (listOf(lastWorking) + "0" + listOf("6", "8", "7", "9", "5", "4", "3")).filter { it.isNotEmpty() }.distinct()
         val found = attempts.any { p ->
             send("ATSP$p")
-            val ok = ElmReply.data(send("0100", if (p == "0") 15000 else 10000), "0100") != null
+            announced = ElmReply.allData(send("0100", if (p == "0") 15000 else 10000), "0100")
+            val ok = announced.isNotEmpty()
             if (!ok) send("ATPC")
             ok
         }
@@ -44,15 +61,8 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         engineHeader = ""
         if (protocol == "6" || protocol == "8") {
             // Interroger directement le moteur évite les réponses mêlées de plusieurs calculateurs
-            if (altHeader) send("ATSH7DF")
-            else {
-                send("ATSH7E0")
-                if (ElmReply.data(send("0100"), "0100") != null) engineHeader = "7E0" else send("ATSH7DF")
-            }
-            current = engineHeader
-        } else if (altHeader && isCan) {
-            send("ATSHDA10F1")
-            if (ElmReply.data(send("0100"), "0100") != null) engineHeader = "DA10F1" else send("ATSHDB33F1")
+            send("ATSH7E0")
+            if (ElmReply.data(send("0100"), "0100") != null) engineHeader = "7E0" else send("ATSH7DF")
             current = engineHeader
         } else current = ""
         return version
@@ -62,7 +72,10 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         val out = mutableSetOf<Int>()
         for (base in 0..0xC0 step 0x20) {
             val request = "01%02X".format(base)
-            val masks = ElmReply.allData(send(request, 5000), request).filter { it.size >= 4 }
+            // Une seule réponse perdue ferait disparaître ces mesures pour tout le trajet
+            var masks = emptyList<IntArray>()
+            for (i in 1..3) { masks = ElmReply.allData(send(request, 5000), request).filter { it.size >= 4 }; if (masks.isNotEmpty()) break }
+            if (masks.isEmpty() && base == 0) masks = announced.filter { it.size >= 4 }
             masks.forEach { out += ElmReply.supported(it, base) }
             if (base + 0x20 !in out) break
         }
@@ -71,7 +84,7 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
 
     fun alive(): Boolean { select(""); return ElmReply.data(send("0100", 5000), "0100") != null }
 
-    fun voltage(): Double? = send("ATRV").firstOrNull()?.removeSuffix("V")?.trim()?.toDoubleOrNull()
+    fun voltage(): Double? = send("ATRV").firstOrNull()?.let { VOLTS.matchEntire(it) }?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it >= 5 }
 
     /** Codes défaut du moteur, et l'état du voyant. */
     fun faults(): FaultReport {
@@ -105,8 +118,8 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
         })
     }
 
-    /** Numéro de série et calculateurs qui répondent. Hors du moteur, seules les adresses normalisées et celles des PID de la voiture sont interrogées. */
-    fun identify(pids: List<Pid>): Identity {
+    /** Numéro de série et calculateurs qui répondent. Seules les adresses normalisées sont interrogées. */
+    fun identify(): Identity {
         select("")
         val vin = Vin.decode(ElmReply.allData(send(VIN, 5000), VIN))
         val found = mutableListOf<Ecu>()
@@ -116,66 +129,33 @@ class ElmClient(private val transport: Transport, private val log: (String) -> U
             val codes = Fault.decode(ElmReply.allData(send("03", 5000), "03"), isCan)
             found += Ecu(address, when (n) { 0 -> "Moteur"; 1 -> "Boîte de vitesses, en général"; else -> "Autre calculateur" }, codes)
         } else found += Ecu("", "Moteur")
-        for ((header, list) in pids.filter { it.problem() == null && it.header.isNotEmpty() }.groupBy { it.header }) {
-            if (found.any { it.address == header.substringBefore('/') }) continue
-            if (list.take(3).any { read(it.request, header, it.startDiagnostic) != null }) found += Ecu(header.substringBefore('/'), "Donne « ${list[0].name} »")
-        }
         select("")
         return Identity(vin, found)
     }
 
-    /** Efface les codes défaut du moteur : la seule commande qui change quelque chose dans la voiture. Renvoie true si elle l'accepte. */
-    fun clearFaults(): Boolean { select(""); return ElmReply.data(send(CLEAR, 8000), CLEAR) != null }
-
     /** Octets de données de la réponse, ou null si la voiture ne donne pas cette mesure. */
-    fun read(request: String, header: String = "", startDiagnostic: String = ""): IntArray? {
+    fun read(request: String): IntArray? {
         require(Pid.REQUEST.matches(request)) { "Lecture refusée : $request" }
-        val tx = header.substringBefore('/')
-        if (!needsReceiver(tx)) {
-            select(tx)
-            if (startDiagnostic.isNotEmpty()) send(startDiagnostic)
-            return ElmReply.data(send(request), request)
-        }
-        val fixed = header.substringAfter('/', "").ifEmpty { receivers[tx].orEmpty() }
-        val candidates = if (fixed.isNotEmpty()) listOf(fixed) else listOf(0x20, 0x08).map { "%03X".format(tx.toInt(16) + it) }
-        for (rx in candidates) {
-            select(tx, rx)
-            if (startDiagnostic.isNotEmpty()) send(startDiagnostic)
-            ElmReply.data(send(request), request)?.let { receivers[tx] = rx; return it }
-        }
-        return null
+        select("")
+        return ElmReply.data(send(request), request)
     }
 
-    /** Hors 7E0-7E7, l'adaptateur ne sait pas seul quelle adresse écouter ni à qui répondre. */
-    private fun needsReceiver(tx: String) = isCan && tx.length == 3 && !tx.startsWith("7E") && tx != "7DF"
-
-    private fun select(tx: String, rx: String = "") {
+    private fun select(tx: String) {
         val target = tx.ifEmpty { engineHeader }
-        val id = if (rx.isEmpty()) target else "$target/$rx"
-        if (id == current) return
-        if (current.orEmpty().contains('/') && rx.isEmpty()) {
-            for (c in listOf("ATFCSM0", "ATCRA", "ATAR")) send(c)
-        }
-        when {
-            // Une adresse CAN n'a pas de sens sur une ligne K, et inversement
-            target.length == 3 && !isCan -> {}
-            target.isEmpty() -> if (protocol == "6" || protocol == "8") send("ATSH7DF") else if (isCan) { send("ATCP18"); send("ATSHDB33F1") }
-            target == engineHeader && target.length == 6 -> { send("ATCP18"); send("ATSH$target") }
-            target.length == 8 -> { send("ATCP" + target.substring(0, 2)); send("ATSH" + target.substring(2)) }
-            else -> send("ATSH$target")
-        }
-        if (rx.isNotEmpty()) for (c in listOf("ATCRA$rx", "ATFCSH$target", "ATFCSD300000", "ATFCSM1")) send(c)
-        current = id
+        if (target == current) return
+        send("ATSH" + target.ifEmpty { "7DF" })
+        current = target
     }
 
     internal companion object {
-        /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur, lectures, et l'effacement des codes défaut, réservé à [clearFaults]. Aucune autre écriture. */
-        const val CLEAR = "04"
+        /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur, et lectures normalisées. Rien n'est écrit dans la voiture. */
         const val VIN = "0902"
+        /** Début coupé (« .8V ») : la vraie tension est inconnue. */
+        val VOLTS = Regex("""^(\d{1,2}(?:\.\d+)?)\s*V?$""")
         val FROZEN = listOf(0x0C, 0x0D, 0x04, 0x05, 0x0F, 0x0B, 0x10, 0x11, 0x06, 0x07, 0x1F, 0x2F, 0x42)
         val ALLOWED = Regex(
-            "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|AR|SH([0-9A-F]{3}|[0-9A-F]{6})|CP[0-9A-F]{2}|CRA([0-9A-F]{3})?" +
-                "|FCSH[0-9A-F]{3}|FCSD300000|FCSM[01])|03|04|07|0A|0902|02[0-9A-F]{2}00|01[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4}|10[0-9A-F]{2})$"
+            "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|SH[0-9A-F]{3})" +
+                "|03|07|0A|0902|02[0-9A-F]{2}00|01[0-9A-F]{2})$"
         )
     }
 }

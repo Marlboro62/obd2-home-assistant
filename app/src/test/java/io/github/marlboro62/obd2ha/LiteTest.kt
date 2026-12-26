@@ -8,9 +8,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import io.github.marlboro62.obd2ha.core.*
+import io.github.marlboro62.obd2ha.data.Backup
 import io.github.marlboro62.obd2ha.data.Json
-import io.github.marlboro62.obd2ha.data.Store
-import io.github.marlboro62.obd2ha.service.Diagnostic
 import io.github.marlboro62.obd2ha.service.Light
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.ObdService
@@ -36,8 +35,6 @@ import kotlin.concurrent.thread
 @Config(sdk = [34], qualifiers = "fr-w400dp-h860dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LiteTest {
-    init { Edition.lite = true }
-
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val app get() = ApplicationProvider.getApplicationContext<App>()
     private val sockets = CopyOnWriteArrayList<AutoCloseable>()
@@ -46,7 +43,7 @@ class LiteTest {
     private fun service() = Robolectric.buildService(ObdService::class.java, Intent()).also { services += it }
 
     // Un test en échec ne laisse pas son service déranger les suivants
-    @After fun end() { Edition.lite = BuildConfig.LITE; services.forEach { runCatching { it.destroy() } }; sockets.forEach { runCatching { it.close() } }; Live.set { io.github.marlboro62.obd2ha.service.Status() } }
+    @After fun end() { services.forEach { runCatching { it.destroy() } }; sockets.forEach { runCatching { it.close() } }; Live.set { io.github.marlboro62.obd2ha.service.Status() } }
 
     private fun shot(name: String) {
         ui.waitForIdle()
@@ -75,7 +72,7 @@ class LiteTest {
 
     private val received = CopyOnWriteArrayList<String>()
     @Volatile private var haDown = false
-    private fun homeAssistant(status: String = "existing", fill: String = "") = serve { c ->
+    private fun homeAssistant(status: String = "existing") = serve { c ->
         val r = c.getInputStream().bufferedReader()
         val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
         val n = head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt()
@@ -84,9 +81,8 @@ class LiteTest {
         if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         else {
             received += String(body)
-            val asked = String(body).split('&').any { it == "fill=" }
             val status = when { "demo=delete" in String(body) -> "deleted"; "demo=" in String(body) -> "$status+demo"; else -> status }
-            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length + if (asked) fill.length else 0}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault${if (asked) fill else ""}".toByteArray())
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault".toByteArray())
         }
         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
     }
@@ -98,8 +94,6 @@ class LiteTest {
 
     private val demo = DemoAdapter()
 
-    private val pid = TorqueCsv.parse("Name,ShortName,ModeAndPID,Equation,Min Value,Max Value,Units,Header\nPneu AVG,PAVG,2176,(A*256+B)*0.000375,0,5,bar,745\n").pids
-
     @Test fun limites() {
         fun locked(title: String, scroll: Boolean = true) {
             val n = ui.onNodeWithText("🔒 $title"); if (scroll) n.performScrollTo()
@@ -108,14 +102,12 @@ class LiteTest {
             ui.onNodeWithText("Fermer").performClick(); ui.waitForIdle()
         }
         // Comme une sauvegarde de la version complète reprise ici
-        app.store.update { it.copy(selected = "m", cam = true, limits = true, logTrips = true, look = "nuit", nightLook = "nuit",
-            vpn = true, vpnTunnel = "maison", vpnTunnel2 = "secours", vpnWifi = true,
-            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi", pids = pid), Vehicle("m", "Mercedes"))) }
+        val full = """{"app":"obd2ha","backup":1,"config":{"format":2,"selected":"m","cam":true,"limits":true,"logTrips":true,"look":"nuit","nightLook":"nuit","vpn":true,"vpnTunnel":"maison","theme":"sombre",
+            "vehicles":[{"id":"r","name":"Renault","link":"WIFI","address":"127.0.0.1:1","adapterName":"Wi-Fi","brand":"audi","profile":{"tankL":60},"pids":[{"key":"k2176","name":"Pneu","request":"2176","equation":"A"}]},{"id":"m","name":"Mercedes"}]}}"""
+        app.store.update { Backup.restore(it, Backup.read(full)!!) }
         val c = app.store.config.value
-        assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertTrue(c.vehicles[0].pids.isEmpty())
-        assertEquals("", c.selected); assertEquals("couleurs", c.look); assertEquals("", c.nightLook)
-        assertFalse(c.vpn); assertEquals("", c.vpnTunnel + c.vpnTunnel2); assertFalse(c.vpnWifi)
-        assertFalse(c.cam); assertFalse(c.logTrips); assertEquals(false, c.limits)
+        assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertEquals("127.0.0.1:1", c.vehicles[0].address)
+        assertEquals("", c.selected); assertEquals("sombre", c.theme); app.store.update { it.copy(theme = "auto") }
 
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Ajouter une voiture").assertDoesNotExist(); ui.onNodeWithText("Ajouter une voiture de démonstration").assertDoesNotExist()
@@ -151,7 +143,7 @@ class LiteTest {
 
     @Test fun lectureEtEnvoi() {
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = false,
-            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", profile = Profile(tankL = 60.0, weightKg = 1500.0, fuel = Fuel.SP95)))) }
+            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
         val service = service().create().startCommand(0, 1)
         waitFor("trois envois") { received.count { "kc=" in it } >= 3 && Live.status.value.ha.light == Light.OK }
         ui.mainClock.autoAdvance = false
@@ -163,9 +155,7 @@ class LiteTest {
         ui.onNodeWithText("Codes").performClick()
         shown("P0420"); ui.onNodeWithText("Effacer les codes").assertDoesNotExist()
         ui.onNodeWithText("🔒 Effacer les codes").assertExists(); shot("lite_6_codes")
-        // Même demandé autrement, rien n'est effacé
-        Diagnostic.ask(Diagnostic.Ask.CLEAR); assertFalse(Diagnostic.waiting)
-        val computed = Live.status.value.groups.flatMap { it.pids }.filter { it in TripComputer.ALL }
+        val computed = Live.status.value.groups.flatMap { it.pids }.filter { it.key.startsWith("kcalc_") && it != TripComputer.FAULTS }
         assertEquals(listOf(TripComputer.TRIP_KM), computed)
         service.destroy(); Thread.sleep(500)
         val names = received.flatMap { r -> r.split('&').map { it.substringBefore('=') } }.toSet()
@@ -188,6 +178,17 @@ class LiteTest {
         ui.onNodeWithText("Politique de confidentialité").performScrollTo().performClick(); ui.waitForIdle()
         generateSequence { shadowOf(ui.activity).nextStartedActivity }.toList().let { l -> assertTrue("$l", l.any { it.dataString == Edition.PRIVACY }) }
         shot("lite_13_aide")
+        ui.onNodeWithText("Signaler un bug").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Ouvrir GitHub").assertIsNotEnabled()
+        ui.onNodeWithText("Titre").performTextInput("Mesures figées"); ui.waitForIdle()
+        ui.onNodeWithText("Voir ce qui part").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("- OBD2HA Lite", substring = true).assertExists()
+        shot("lite_14_bug")
+        ui.onNodeWithText("Ouvrir GitHub").performScrollTo().performClick(); ui.waitForIdle()
+        generateSequence { shadowOf(ui.activity).nextStartedActivity }.toList().let { l -> assertTrue("$l", l.any { it.dataString.orEmpty().startsWith(io.github.marlboro62.obd2ha.data.Report.NEW + "?title=%5Bbug%5D+Mesures+fig") }) }
+        ui.onNodeWithText("Proposer une idée").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Joindre le journal").assertDoesNotExist()
+        ui.onNodeWithText("Annuler").performClick(); ui.waitForIdle()
     }
 
     /** La démo crée ses capteurs dans Home Assistant ; supprimée ici, elle en est retirée, même après une coupure. */

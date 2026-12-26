@@ -1,0 +1,5 @@
+• Carte du monde avec les accidents, obstacles et travaux des routes nationales françaises
+• Signaler un danger à vos autres téléphones, par votre Home Assistant
+• Zones de danger complétées par OpenStreetMap
+• Signaler un bug ou proposer une idée depuis l'application
+• Logiciel libre, sous licence GPL-3.0

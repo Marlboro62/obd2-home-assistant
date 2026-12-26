@@ -1,11 +1,9 @@
 package io.github.marlboro62.obd2ha.data
 
-import io.github.marlboro62.obd2ha.core.Vehicle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /** Modifications en attente : rien n'est appliqué avant [commit]. */
 class Draft(private val store: Store) : ConfigStore {
@@ -16,7 +14,6 @@ class Draft(private val store: Store) : ConfigStore {
     val dirty: StateFlow<Boolean> = changed
     /** Change à chaque annulation, pour que les champs de saisie reprennent les valeurs enregistrées. */
     val revision = MutableStateFlow(0)
-    override val trips: File get() = store.trips
     var onCommit: () -> Unit = {}
     var onDelete: () -> Unit = {}
 

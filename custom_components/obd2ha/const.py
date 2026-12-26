@@ -57,4 +57,11 @@ O2_TRIMS: Final = frozenset(f"k{n:x}" for n in range(0x14, 0x1C))
 O2_UNUSED: Final = 99.21875
 READING_SECONDS: Final = 300  # la position d'un autre téléphone est ignorée pendant qu'un premier lit la voiture
 
+SIGNAL_DANGERS: Final = f"{DOMAIN}_dangers"
+# Appareil commun « Dangers signalés » : aucun nom de voiture ne peut donner cet identifiant
+SHARED: Final = "+dangers"
+DANGER_SECONDS: Final = 3_600  # un danger signalé disparaît tout seul
+MAX_DANGERS: Final = 30
+SAME_METERS: Final = 150
+
 VALID_KEY: Final = re.compile(r"^k[0-9a-z_]{1,60}$")

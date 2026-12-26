@@ -30,7 +30,7 @@ fun Section(text: String) = Text(text, style = MaterialTheme.typography.titleMed
 @Composable
 fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** Édition Lite : une fonction de la version complète reste visible, avec un cadenas ; l'appui dit ce qu'elle fait. */
+/** Une fonction de la version complète reste visible, avec un cadenas ; l'appui dit ce qu'elle fait. */
 @Composable
 fun Locked(title: String, text: String) {
     var open by remember { mutableStateOf(false) }
@@ -115,11 +115,14 @@ fun TabIcon(tab: Int, size: Dp = 24.dp) {
                 line(5f, 12f, 7.5f, 6f); line(7.5f, 6f, 16.5f, 6f); line(16.5f, 6f, 19f, 12f)
                 drawCircle(color, 2 * u, Offset(7.5f * u, 18f * u)); drawCircle(color, 2 * u, Offset(16.5f * u, 18f * u))
             }
-            3 -> { drawCircle(color, 8.5f * u, Offset(12 * u, 12 * u), style = stroke); drawCircle(color, 3 * u, Offset(12 * u, 12 * u), style = stroke) }
             4 -> {
                 val p = listOf(5f to 9f, 8f to 9f, 10f to 7f, 15f to 7f, 15f to 10f, 18f to 10f, 20f to 12f, 20f to 17f, 16f to 17f, 14f to 19f, 9f to 19f, 7f to 16f, 5f to 16f)
                 p.forEachIndexed { i, (x, y) -> val (a, b) = p[(i + 1) % p.size]; line(x, y, a, b) }
                 line(2.5f, 10f, 2.5f, 15f); line(10f, 4f, 15f, 4f)
+            }
+            5 -> {
+                val pin = Path().apply { moveTo(12 * u, 21 * u); cubicTo(8 * u, 16 * u, 5 * u, 13 * u, 5 * u, 9.5f * u); cubicTo(5 * u, 0.8f * u, 19 * u, 0.8f * u, 19 * u, 9.5f * u); cubicTo(19 * u, 13 * u, 16 * u, 16 * u, 12 * u, 21 * u); close() }
+                drawPath(pin, color, style = stroke); drawCircle(color, 2.4f * u, Offset(12 * u, 9.6f * u))
             }
             else -> for ((y, x) in listOf(6f to 15f, 12f to 8f, 18f to 13f)) { line(3f, y, 21f, y); drawCircle(color, 3 * u, Offset(x * u, y * u)) }
         }

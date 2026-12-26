@@ -60,11 +60,11 @@ class WarmWatch {
     private var since = 0L
     private var warned = Long.MIN_VALUE / 2
 
-    fun step(temp: Double?, rpm: Double?, limit: Double, now: Long): Event? {
+    fun step(temp: Double?, rpm: Double?, now: Long): Event? {
         if (temp == null) { since = 0; return null }
         if (temp < COLD) cold = true
         if (cold && temp >= WARM) { cold = false; since = 0; return Event.WARM }
-        if (temp >= COLD || rpm == null || rpm <= limit) { since = 0; return null }
+        if (temp >= COLD || rpm == null || rpm <= LIMIT) { since = 0; return null }
         if (since == 0L) since = now
         if (now - since < 1_500 || now - warned < 120_000) return null
         warned = now
@@ -74,12 +74,10 @@ class WarmWatch {
     companion object {
         const val COLD = 60.0
         const val WARM = 80.0
-
-        fun coolant(pids: List<Pid>): Pid? = pids.find { it.key == "k5" && !it.custom }
-            ?: pids.find { it.unit == "°C" && Board.plain(it.name).let { n -> "refroidissement" in n || Regex("\\beau\\b").containsMatchIn(n) } }
-
         /** Régime à ne pas dépasser moteur froid. */
-        fun limit(p: Profile) = p.maxRpm?.times(0.5) ?: if (p.fuel == Fuel.DIESEL) 2500.0 else 3000.0
+        const val LIMIT = 3000.0
+
+        fun coolant(pids: List<Pid>): Pid? = pids.find { it.key == "k5" }
     }
 }
 
@@ -118,19 +116,5 @@ class Sprint {
         if (up(120.0)) from80?.let { note("80 à 120 km/h", (cross(120.0) - it) / 1000); from80 = null }
         if (v0 >= 100 && v < 100) from100 = cross(100.0) else if (v > v0 + 2) from100 = null
         if (v < 1) from100?.let { note("100 à 0 km/h", (at - it) / 1000); from100 = null }
-    }
-}
-
-/** Position du soleil, pour passer au thème de nuit. */
-object Sun {
-    fun night(lat: Double, lon: Double, at: Long): Boolean {
-        val d = at / 86_400_000.0 - 10_957.5 // jours depuis le 1er janvier 2000 à midi
-        val g = Math.toRadians(357.529 + 0.98560028 * d)
-        val l = Math.toRadians(280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g))
-        val e = Math.toRadians(23.439)
-        val ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)); val dec = Math.asin(Math.sin(e) * Math.sin(l))
-        val h = Math.toRadians((280.46061837 + 360.98564736629 * d + lon) % 360) - ra
-        val phi = Math.toRadians(lat)
-        return Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(h) < Math.sin(Math.toRadians(-0.8))
     }
 }

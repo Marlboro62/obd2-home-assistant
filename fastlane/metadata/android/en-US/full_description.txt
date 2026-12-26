@@ -1,0 +1,24 @@
+OBD2HA Lite connects your car to your own Home Assistant and watches over your trips. The interface is in French only.
+
+WITHOUT AN ADAPTER
+• Danger zones in France: banner and voice announcement
+• Crash detection: after an impact followed by a stop, the phone rings and shows SOS, your contact and "I'm fine". With no answer within 30 seconds, your Home Assistant can alert your relatives
+• Car position in Home Assistant
+• Map with accidents and roadworks on French national roads
+• Demo car to try everything
+
+WITH AN OBD2 ADAPTER (ELM327 Bluetooth, Bluetooth Low Energy or Wi-Fi)
+• Standard readings: speed, engine speed, temperatures, fuel, voltage
+• Engine fault codes with their meaning
+• Alarms on the readings you choose
+• Timers, for closed circuits only
+
+GOOD TO KNOW
+• The OBD2HA integration must be installed in your Home Assistant
+• The position is collected between "Démarrer" and "Arrêter", even when the app is closed. A notification stays visible meanwhile. You can refuse
+• Crash detection is an aid, not an emergency system: an accident may go unnoticed and false alarms are possible. The app never calls emergency services by itself
+• This edition handles one car. Features marked with a padlock are not available in the Lite edition
+• No account, no ads, no analytics
+
+Independent app, not affiliated with Home Assistant or any car maker.
+Danger zones: French Ministry of the Interior, data.gouv.fr, Licence Ouverte 2.0, completed by OpenStreetMap (ODbL). Accidents and roadworks: Bison Futé, Licence Ouverte 2.0. Map: OpenFreeMap, © OpenMapTiles, OpenStreetMap data.

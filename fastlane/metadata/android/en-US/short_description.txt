@@ -1,0 +1,1 @@
+Your car in Home Assistant: OBD2 readings, danger zones and SOS

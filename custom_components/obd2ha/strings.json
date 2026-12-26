@@ -108,5 +108,10 @@
         }
       }
     }
+  },
+  "device": {
+    "dangers": {
+      "name": "Reported dangers"
+    }
   }
 }

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<!-- La page ne parle qu'au serveur des fonds de carte. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org">
+<meta name="referrer" content="no-referrer">
+<title>Carte</title>
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>html,body,#fond{margin:0;height:100%;overflow:hidden;background:#f2efe9;-webkit-user-select:none;user-select:none}.nuit,.nuit body,.nuit #fond{background:#45516e}</style>
+</head>
+<body><div id="fond"></div><script type="module" src="carte.js"></script></body>
+</html>

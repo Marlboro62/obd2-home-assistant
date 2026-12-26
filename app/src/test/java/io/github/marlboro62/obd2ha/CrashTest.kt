@@ -89,7 +89,9 @@ class CrashTest {
         thread(isDaemon = true) { runCatching { while (true) s.accept().use { c ->
             val r = c.getInputStream().bufferedReader(); val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
             val n = head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt(); val body = String(CharArray(n) { r.read().toChar() })
-            received += body.split('&').associate { java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+            val form = body.split('&').associate { java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+            // Réponse perdue : l'appli renvoie la même alerte, et Home Assistant la reconnaît à son identifiant (crash.py)
+            if ("crash_id" !in form || form !in received) received += form
             val text = "OBD2HA $answer:Renault"
             c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${text.length}\r\nConnection: close\r\n\r\n$text".toByteArray())
             c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
@@ -213,6 +215,6 @@ class CrashTest {
         assertEquals(c, Json.read(Json.write(c))); assertTrue(Json.read("{}").crash)
         for (address in listOf(true, false)) { val text = Backup.write(c, address); assertFalse("Camille" in text || "0600000000" in text) }
         val back = Backup.restore(c, Backup.read(Backup.write(io.github.marlboro62.obd2ha.data.Config(), true))!!); assertEquals("Camille" to "0600000000", back.sosName to back.sosNumber)
-        Edition.lite = true; try { assertTrue(Edition.allowed(io.github.marlboro62.obd2ha.data.Config()).crash); assertEquals("0600000000", Edition.allowed(c).sosNumber) } finally { Edition.lite = BuildConfig.LITE }
+        assertTrue(Edition.allowed(io.github.marlboro62.obd2ha.data.Config()).crash); assertEquals("0600000000", Edition.allowed(c).sosNumber)
     }
 }

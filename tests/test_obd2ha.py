@@ -58,7 +58,7 @@ async def post(hass, entry, hass_client_no_auth):
 
 
 def devices(hass, entry):
-    return sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
+    return sorted(d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) if (DOMAIN, "+dangers") not in d.identifiers)
 
 
 def qr(result) -> str:
@@ -218,14 +218,20 @@ async def test_real_payload_and_restart(hass, entry, post) -> None:
     assert await post(names) == "OBD2HA existing:Renault"
     assert await post(values) == "OBD2HA existing:Renault"
 
+    # Le fichier de la version complète contient aussi des PID constructeur
+    full = "name.k222006_odo" in dict(names)
+
     def check():
-        s = hass.states.get("sensor.obd2ha_renault_kilometrage_total")
-        assert float(s.state) == 182254 and s.attributes["unit_of_measurement"] == "km"
-        assert float(hass.states.get("sensor.obd2ha_renault_pression_pneu_avg").state) == pytest.approx(2.39025)
-        assert float(hass.states.get("sensor.obd2ha_renault_pression_pneu_ard").state) == pytest.approx(2.406)
-        assert hass.states.get("sensor.obd2ha_renault_jauge_l").attributes["unit_of_measurement"] == "L"
+        s = hass.states.get("sensor.obd2ha_renault_temperature_du_liquide_de_refroidissement")
+        assert float(s.state) == 89 and s.attributes["unit_of_measurement"] == "°C"
         assert hass.states.get("sensor.obd2ha_renault_regime_moteur").attributes["unit_of_measurement"] == "tr/min"
         assert hass.states.get("sensor.obd2ha_renault_tension_adaptateur_obd").state == "14.1"
+        if full:
+            s = hass.states.get("sensor.obd2ha_renault_kilometrage_total")
+            assert float(s.state) == 182254 and s.attributes["unit_of_measurement"] == "km"
+            assert float(hass.states.get("sensor.obd2ha_renault_pression_pneu_avg").state) == pytest.approx(2.39025)
+            assert float(hass.states.get("sensor.obd2ha_renault_pression_pneu_ard").state) == pytest.approx(2.406)
+            assert hass.states.get("sensor.obd2ha_renault_jauge_l").attributes["unit_of_measurement"] == "L"
 
     check()
     sensors = [e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)]
@@ -236,7 +242,7 @@ async def test_real_payload_and_restart(hass, entry, post) -> None:
     check()
     # Voiture supprimée dans Home Assistant : elle revient avec le prochain envoi
     reg = dr.async_get(hass)
-    device = dr.async_entries_for_config_entry(reg, entry.entry_id)[0]
+    [device] = [d for d in dr.async_entries_for_config_entry(reg, entry.entry_id) if (DOMAIN, "+dangers") not in d.identifiers]
     assert await async_remove_config_entry_device(hass, entry, device)
     reg.async_remove_device(device.id)
     await hass.async_block_till_done()
@@ -287,6 +293,41 @@ async def test_fills(hass, entry, post) -> None:
     assert (await ask("Mercedes"))["price"] is None
     await options("fills", {})
     assert await ask("Mercedes") is None
+
+
+async def test_digits(hass, entry, post) -> None:
+    """Un rapport engagé s'affiche 3 et non 3,0, un régime sans virgule ; l'ancien réglage d'une décimale disparaît."""
+    from homeassistant.helpers import entity_registry as er
+
+    units = {"kgear": ("Rapport engage", ""), "kraw": ("Remplissage", ""), "krpm": ("Regime", "rpm"), "ktyre": ("Pneu", "bar"), "ktrip": ("Distance du trajet", "km"), "kodo": ("Kilometrage", "km")}
+    names = {f"{k}.{key}": v[i] for key, v in units.items() for i, k in enumerate(("name", "unit"))}
+    await post(profileName="Renault", **names, kgear="3.0", kraw="0.2109", krpm="780.5", ktyre="2.29", ktrip="3.42", kodo="182257.0")
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    def digits(name): return (registry.async_get(f"sensor.obd2ha_renault_{name}").options.get("sensor") or {}).get("suggested_display_precision")
+    assert hass.states.get("sensor.obd2ha_renault_rapport_engage").state == "3"
+    assert hass.states.get("sensor.obd2ha_renault_remplissage").state == "0.2109"
+    assert [digits(n) for n in ("rapport_engage", "regime", "pneu", "distance_du_trajet", "kilometrage")] == [None, 0, 2, 1, 0]
+    registry.async_update_entity_options("sensor.obd2ha_renault_rapport_engage", "sensor", {"suggested_display_precision": 1})
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert digits("rapport_engage") is None and hass.states.get("sensor.obd2ha_renault_rapport_engage").state == "3"
+    await post(profileName="Renault", kgear="4.0")
+    assert hass.states.get("sensor.obd2ha_renault_rapport_engage").state == "4"
+
+
+async def test_cruise_not_set(hass, entry, post) -> None:
+    """Régulateur sans vitesse : l'ancienne valeur s'efface ; une valeur invalide, elle, ne change rien."""
+    cruise = "sensor.obd2ha_renault_consigne_regulateur"
+    await post(profileName="Renault", **{"name.k222035": "Consigne regulateur", "unit.k222035": "km/h"}, k222035="90.0")
+    await hass.async_block_till_done()
+    assert float(hass.states.get(cruise).state) == 90
+    await post(profileName="Renault", kd="50", k222035="NaN")
+    assert float(hass.states.get(cruise).state) == 90
+    await post(profileName="Renault", kd="50", k222035="unset")
+    assert hass.states.get(cruise).state == "unknown"
+    await post(profileName="Renault", k222035="110.0")
+    assert float(hass.states.get(cruise).state) == 110
 
 
 async def test_sensors_before_any_value(hass, entry, post) -> None:
@@ -538,7 +579,7 @@ async def test_demo_comes_and_goes(hass, entry, post) -> None:
     assert await post(profileName="Démo", demo="delete") == "OBD2HA deleted:Démo"
     assert devices(hass, entry) == []
     assert hass.states.get(rpm) is None
-    assert not er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert [e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)] == ["obd2ha_dangers"]
     # Un envoi en retard ne la recrée pas, une seconde suppression ne gêne pas
     assert await post(profileName="Démo", demo="1", kc="800", **names) == "OBD2HA gone"
     assert await post(profileName="Démo", demo="delete") == "OBD2HA deleted:Démo"
@@ -675,3 +716,69 @@ async def test_crash_kept_after_restart(hass, entry, post) -> None:
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(hours=25))
     await hass.async_block_till_done()
     assert hass.states.get(sensor).state == "off"
+
+
+def state(hass, entity):
+    return hass.states.get(entity).state
+
+
+def listed(answer):
+    head, _, body = answer.partition(":")
+    return int(head.split("+r")[1]), [d.split(",") for d in body.split(";") if d]
+
+
+async def test_shared_dangers(hass, entry, post) -> None:
+    sensor = "sensor.obd2ha_dangers_signales"
+    first, none = listed(await post(profileName="Ma voiture", dangers="list"))
+    assert none == [] and state(hass, sensor) == "0"
+    a = {"profileName": "Ma voiture", "dangers": "add", "id": "0123456789ab", "lat": "48.85", "lon": "2.35"}
+    revision, found = listed(await post(**a))
+    assert revision > first and found[0][:3] == ["0123456789ab", "48.85000", "2.35000"] and 3590 < int(found[0][3]) <= 3600
+    assert listed(await post(**a))[0] == revision  # renvoi : rien de neuf
+    assert devices(hass, entry) == []  # signaler ne crée pas de voiture
+    # L'autre téléphone voit que la liste a changé
+    assert await post(profileName="Autre voiture", kff1001="50", dangers="rev") == f"OBD2HA created+r{revision}:Autre voiture"
+    assert "+r" not in await post(profileName="Autre voiture", kff1001="51")  # une ancienne application ne demande rien
+    # À 50 m : même danger, signalé de nouveau. Plus loin : un second
+    _, found = listed(await post(**{**a, "id": "bbbbbbbbbbbb", "lat": "48.85045"}))
+    assert [d[0] for d in found] == ["bbbbbbbbbbbb"]
+    await post(**{**a, "id": "cccccccccccc", "lat": "48.9"})
+    assert state(hass, sensor) == "2" and hass.states.get(sensor).attributes["dangers"][1]["voiture"] == "Ma voiture"
+    revision, found = listed(await post(profileName="Autre voiture", dangers="clear", id="cccccccccccc"))
+    assert len(found) == 1 and state(hass, sensor) == "1"
+    for bad in ({"dangers": "x"}, {"id": "?"}, {"lat": "999", "id": "dddddddddddd"}):
+        assert await post(**{**a, **bad}) == "OBD2HA invalid"
+    for n in range(40):
+        await post(**{**a, "id": f"{n:012x}", "lat": str(10 + n)})
+    assert state(hass, sensor) == "30"
+    later = dt_util.utcnow() + timedelta(seconds=3700)
+    with patch("custom_components.obd2ha.danger.dt_util.utcnow", return_value=later):
+        async_fire_time_changed(hass, later)
+        await hass.async_block_till_done()
+    assert state(hass, sensor) == "0"
+
+
+def points(hass):
+    return [s for s in hass.states.async_all("geo_location") if s.attributes["source"] == DOMAIN]
+
+
+async def test_dangers_device_and_map(hass, entry, post) -> None:
+    [shared] = [d for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) if (DOMAIN, "+dangers") in d.identifiers]
+    assert hass.states.get("sensor.obd2ha_dangers_signales").name == shared.name
+    assert points(hass) == []
+    a = {"profileName": "Ma voiture", "dangers": "add", "id": "0123-4567-89ab", "lat": "48.85", "lon": "2.35"}
+    await post(**a)
+    await post(**{**a, "id": "cccccccccccc", "lat": "48.9"})
+    await hass.async_block_till_done()
+    assert sorted(s.attributes["latitude"] for s in points(hass)) == [48.85, 48.9]
+    assert points(hass)[0].name == "Danger signalé par Ma voiture" and float(points(hass)[0].state) > 0
+    await post(profileName="Autre voiture", dangers="clear", id="cccccccccccc")
+    await hass.async_block_till_done()
+    assert [s.attributes["latitude"] for s in points(hass)] == [48.85]
+    # Rien dans le registre : les points passés ne s'accumulent pas
+    assert not [e for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) if e.domain == "geo_location"]
+    # Au rechargement, l'appareil commun n'est pas pris pour une voiture, et la carte est vide
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.vehicles == {} and points(hass) == []
+    assert not await async_remove_config_entry_device(hass, entry, shared)

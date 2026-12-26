@@ -20,15 +20,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.marlboro62.obd2ha.App
-import io.github.marlboro62.obd2ha.core.Board
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.ObdService
 import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
-    /** Une clé USB branchée depuis la dernière fois reçoit ses copies. */
-    override fun onStart() { super.onStart(); (application as App).run { planUploads(); vpn.watch() } }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -36,13 +32,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Le thème choisi se voit avant d'être enregistré
             val config by app.draft.config.collectAsStateWithLifecycle()
-            val night = nightNow(config.nightLook.isNotEmpty())
-            AppTheme(if (night) "sombre" else config.theme, config.accent, Look.of(if (night) config.nightLook else config.look)) { Root(app) }
+            AppTheme(config.theme, config.accent) { Root(app) }
         }
     }
 }
 
-private val TABS = listOf("Direct", "Voitures", "Réglages", "Pneus", "Codes")
+private val TABS = linkedMapOf(0 to "Direct", 5 to "Carte", 4 to "Codes", 1 to "Voitures", 2 to "Réglages")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,11 +54,6 @@ private fun Root(app: App) {
     val vehicle = draft.vehicles.find { it.id == editing }
     // Voiture affichée : celle qui est lue, sinon celle qui est choisie
     val shownCar = config.vehicles.find { status.running && it.name == status.vehicle } ?: config.vehicles.find { it.id == config.selected } ?: config.vehicles.singleOrNull()
-    val wheels = remember(shownCar?.pids) { Board.wheels(shownCar?.pids.orEmpty().filter { it.enabled }) }
-    val tabs = if (wheels.isEmpty()) listOf(0, 4, 1, 2) else listOf(0, 3, 4, 1, 2)
-    LaunchedEffect(tabs) { if (tab !in tabs) tab = 0 }
-    var headUp by rememberSaveable { mutableStateOf(false) }
-    if (headUp && !status.running) headUp = false
     var details by rememberSaveable { mutableStateOf(false) }
 
     val window = (androidx.activity.compose.LocalActivity.current)?.window
@@ -86,8 +76,7 @@ private fun Root(app: App) {
     }, title = { Text("Modifications non enregistrées") }, text = { Text("Veux-tu les garder avant de quitter ?") }, dismissButton = {
         TextButton({ app.draft.discard(); quit() }) { Text("Quitter sans enregistrer") }
     })
-    // À chaque retour dans l'appli : un plein a pu être noté entre-temps
-    LifecycleResumeEffect(Unit) { app.register(fills = true); onPauseOrDispose { } }
+    LifecycleResumeEffect(Unit) { app.register(); onPauseOrDispose { } }
     var autoDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // Une seule fois par ouverture : « Arrêter » n'est pas suivi d'un redémarrage
@@ -99,21 +88,20 @@ private fun Root(app: App) {
     val alert by app.emergency.state.collectAsStateWithLifecycle()
     LaunchedEffect(alert?.crash?.id) { if (alert != null) activity?.startActivity(android.content.Intent(activity, EmergencyActivity::class.java)) }
 
-    if (headUp) { HeadUp(status, config) { headUp = false }; return }
-    val look = LocalLook.current
     Scaffold(
-        Modifier.backdrop(look), containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
+        containerColor = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
-                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: Edition.name else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS[tab] else TABS[tab], maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
+                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: Edition.NAME else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS.getValue(tab) else TABS.getValue(tab), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
                     if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }
                 },
                 actions = {
                     if (status.running && tab !in 1..2) StatePill(status) { tab = 0; details = !details }
-                    if (vehicle == null && page == null || tab == 0) TextButton({ if (dirty) quitting = true else quit() }) { Text("Quitter") }
+                    // À l'accueil, « Quitter » est un des trois grands boutons
+                    if (if (tab == 0) status.running else vehicle == null && page == null) TextButton({ if (dirty) quitting = true else quit() }) { Text("Quitter") }
                 },
             )
         },
@@ -126,19 +114,19 @@ private fun Root(app: App) {
                     Button({ app.draft.commit() }) { Text("Enregistrer") }
                 }
             }
-            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); else -> NavigationBarDefaults.containerColor }) {
-                tabs.forEach { i ->
-                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(TABS[i], maxLines = 1) })
+            NavigationBar {
+                TABS.forEach { (i, label) ->
+                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(label, maxLines = 1) })
                 }
             }
             }
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            status.speeding?.let { SpeedingBanner(it) }
+            status.ahead?.let { a -> HazardBanner(a) { app.clearDanger(a.hazard.id) } }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
-                tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }, { headUp = true }) { editing = it; tab = 1 }
-                tab == 3 -> TyreScreen(wheels, config.units, status.running)
+                tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }, { if (dirty) quitting = true else quit() }) { editing = it; tab = 1 }
+                tab == 5 -> MapPage(app, config, status)
                 tab == 4 -> FaultScreen(status, config.units)
                 tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, close = { editing = null }) }
                 tab == 1 -> VehiclesScreen(app.draft, draft) { editing = it }

@@ -15,14 +15,10 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     /** Réponse à une demande de création : [name] est la voiture dans Home Assistant, ou null. */
-    data class Registration(val name: String?, val message: String, val removed: Boolean = false)
+    data class Registration(val name: String?, val message: String)
 
     /** Home Assistant ne connaît pas encore le nom de certaines mesures du dernier envoi. */
     var namesWanted = false; private set
-    /** Plein joint à la dernière réponse. */
-    var fill: Fill? = null; private set
-    /** Ce que les autres téléphones ont compté pour cette voiture. */
-    var others: Counters? = null; private set
     /** Position laissée de côté : un autre téléphone lit la voiture en ce moment. */
     val readElsewhere: Boolean get() = "elsewhere" in status.split('+')
     /** Démo inconnue de Home Assistant : elle est à annoncer avant d'envoyer ses valeurs. */
@@ -33,21 +29,23 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     val told: Boolean get() = "told" in said
     /** Quelqu'un est choisi dans Home Assistant en cas d'accident ; null si l'intégration ne le dit pas. */
     val heard: Boolean? get() = if ("heard" in said) true else if ("nobody" in said) false else null
+    /** Numéro de la liste des dangers signalés ; null si l'intégration est trop ancienne pour les partager. */
+    val revision: Long? get() = said.firstNotNullOfOrNull { s -> s.takeIf { it.startsWith("r") }?.drop(1)?.toLongOrNull() }
+    /** Ce qui suit l'état dans la réponse : nom de la voiture, ou liste des dangers. */
+    val details: String get() = car
     private var status = ""
     private var car = ""
 
-    /** Crée la voiture dans Home Assistant si elle n'y est pas, et y reporte ses noms et ses retraits, sans attendre de mesure. */
+    /** Crée la voiture dans Home Assistant si elle n'y est pas, sans attendre de mesure. */
     fun register(v: Vehicle): Registration = when (val r = sendPatiently(Payload.sync(v))) {
         is Result.Failed -> Registration(null, r.reason)
         Result.UnknownWebhook -> Registration(null, UNKNOWN)
         Result.Ok -> {
-            val removed = "removed" in status.split('+')
             if (v.link == LinkType.DEMO && "demo" !in status.split('+')) return Registration(null, "Mets à jour l'intégration OBD2HA dans Home Assistant pour y voir la démo")
             Registration(car, when {
-                v.removed.isNotEmpty() && !removed -> "Mets à jour l'intégration OBD2HA dans Home Assistant pour y retirer les capteurs supprimés"
                 status.startsWith("created") -> "Créée dans Home Assistant"
                 else -> "À jour dans Home Assistant"
-            }, removed)
+            })
         }
     }
 
@@ -66,10 +64,9 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     fun send(form: List<Pair<String, String>>): Result {
-        fill = null; others = null; status = ""
+        status = ""; car = ""
         val r = request(form) { text ->
             val answer = text.removePrefix(PREFIX).substringBefore('\n')
-            for (line in text.lines().drop(1)) if (line.startsWith(OTHERS)) others = Counters.parse(line.removePrefix(OTHERS)) else if (line.isNotEmpty()) fill = Fill.parse(line)
             status = answer.substringBefore(':'); car = answer.substringAfter(':', "")
             namesWanted = "names" in status.split('+')
         }
@@ -100,7 +97,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
             c.outputStream.use { it.write(body) }
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.use { s ->
-                val buffer = ByteArray(1024); var n = 0
+                val buffer = ByteArray(8_192); var n = 0
                 while (n < buffer.size) { val r = s.read(buffer, n, buffer.size - n); if (r < 0) break; n += r }
                 String(buffer, 0, n)
             }.orEmpty()
@@ -130,7 +127,6 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
         const val UNREACHABLE = "Connexion impossible"
         const val UNKNOWN = "Adresse inconnue de Home Assistant : recopie-la depuis l'intégration OBD2HA"
         private const val PREFIX = "OBD2HA "
-        private const val OTHERS = "others:"
 
         /** L'intégration n'accepte que les envois signés avec la clé d'association ; la clé elle-même ne circule jamais. */
         fun sign(key: String, body: ByteArray, seconds: Long, nonce: String): Map<String, String> {

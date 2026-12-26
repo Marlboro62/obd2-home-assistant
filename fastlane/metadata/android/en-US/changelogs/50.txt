@@ -1,0 +1,5 @@
+• World map with accidents, obstacles and roadworks on French national roads
+• Report a hazard to your other phones, through your own Home Assistant
+• Danger zones completed with OpenStreetMap data
+• Report a bug or suggest an idea from the app
+• Free software, GPL-3.0 licensed

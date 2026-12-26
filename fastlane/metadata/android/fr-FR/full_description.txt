@@ -1,0 +1,37 @@
+OBD2HA Lite relie votre voiture à votre Home Assistant et veille sur vos trajets.
+
+SANS ADAPTATEUR
+• Zones de danger : un bandeau et une annonce vocale à l'entrée de chaque zone, en France
+• Détection d'accident : après un choc suivi d'un arrêt, le téléphone sonne et affiche SOS, votre contact et « Je vais bien »
+• Sans réponse en 30 secondes, votre Home Assistant peut prévenir vos proches avec l'heure et la position
+• Position de la voiture dans Home Assistant, pour savoir si elle est à la maison
+• Carte du monde avec les accidents et travaux des routes nationales françaises, et les dangers signalés par vos autres téléphones
+• Voiture de démonstration pour tout essayer
+
+AVEC UN ADAPTATEUR OBD2 (ELM327 Bluetooth, Bluetooth basse consommation ou Wi-Fi)
+• Vitesse, régime, températures, carburant, tension : les mesures standard que donne votre voiture
+• Codes défaut du moteur, avec leur signification
+• Alarmes sur les mesures de votre choix, à l'écran et à voix haute
+• Chronos : 0 à 100, reprises, freinage, sur circuit fermé uniquement
+
+DANS HOME ASSISTANT
+• Un capteur par mesure, créé automatiquement
+• Association par QR code
+• L'intégration OBD2HA doit être installée dans votre Home Assistant
+
+VOS DONNÉES RESTENT CHEZ VOUS
+• Pas de compte, pas de publicité, pas de statistiques
+• Les données vont à votre propre Home Assistant, jamais à l'éditeur
+
+POSITION, MÊME APPLICATION FERMÉE
+OBD2HA Lite recueille la position entre « Démarrer » et « Arrêter », même quand l'application est fermée ou l'écran éteint, pour situer la voiture, signaler les zones de danger et détecter un accident. Une notification reste visible pendant ce temps. Vous pouvez refuser.
+
+À SAVOIR
+• La détection d'accident est une aide, pas un système de secours : un accident peut passer inaperçu et une fausse alerte est possible
+• L'application n'appelle jamais les secours toute seule
+• Des zones de danger peuvent manquer : respectez toujours les limitations
+• Cette édition gère une voiture. Les fonctions marquées d'un cadenas ne sont pas disponibles dans l'édition Lite
+• Ne manipulez pas le téléphone en conduisant
+
+Application indépendante, sans lien avec Home Assistant ni avec un constructeur automobile.
+Zones calculées à partir des données du ministère de l'Intérieur, data.gouv.fr, Licence Ouverte 2.0, complétées par OpenStreetMap (ODbL). Accidents et travaux : Bison Futé, Licence Ouverte 2.0. Carte : OpenFreeMap, © OpenMapTiles, données OpenStreetMap. OBD2HA n'est pas une application officielle de l'État.
