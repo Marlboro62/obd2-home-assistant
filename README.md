@@ -65,7 +65,6 @@ Toutes les valeurs sont inventées : voiture de démonstration dans Home Assista
 </tr>
 <tr>
 <td align="center" valign="top"><img src="docs/images/ha_accident.webp" width="400" alt="Qui prévenir en cas d'accident"><br>Qui prévenir en cas d'accident</td>
-<td align="center" valign="top"><img src="docs/images/ha_pleins.webp" width="400" alt="Recevoir les pleins"><br>Recevoir les pleins</td>
 </tr>
 </table>
 
@@ -153,7 +152,7 @@ Toutes les valeurs sont inventées : voiture de démonstration dans Home Assista
 <table>
 <tr>
 <td align="center" valign="top"><img src="docs/images/app_voitures_lite.webp" width="200" alt="Une seule voiture"><br>Une seule voiture</td>
-<td align="center" valign="top"><img src="docs/images/app_demo_lite.webp" width="200" alt="Voiture de démonstration"><br>Voiture de démonstration</td>
+<td align="center" valign="top"><img src="docs/images/app_reserve_lite.webp" width="200" alt="Réservé à la version complète"><br>Réservé à la version complète</td>
 </tr>
 </table>
 
