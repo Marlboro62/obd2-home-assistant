@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -359,6 +360,10 @@ private fun Help() {
     Section("À propos")
     Hint("${Edition.name} ${BuildConfig.VERSION_NAME}. Application non officielle, sans lien avec Home Assistant ni Torque. Elle lit la voiture et n'y modifie rien, sauf l'effacement des codes défaut quand tu le confirmes. Bluetooth basse consommation adapté d'OBD2 Reader (licence MIT, © 2026 zakwakian).")
     Hint("Ne manipule pas le téléphone en conduisant.")
+    val browser = LocalUriHandler.current
+    var closed by remember { mutableStateOf(false) }
+    OutlinedButton({ closed = runCatching { browser.openUri(Edition.PRIVACY) }.isFailure }) { Text("Politique de confidentialité") }
+    if (closed) Hint("Aucun navigateur sur ce téléphone. Adresse : ${Edition.PRIVACY}")
 }
 
 private fun copy(context: Context, text: String) {

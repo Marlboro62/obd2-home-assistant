@@ -1,22 +1,79 @@
-# Confidentialité
+# Politique de confidentialité d'OBD2HA et OBD2HA Lite
 
-OBD2HA n'a ni compte, ni publicité, ni statistiques, ni serveur.
+Mise à jour : 26 décembre 2026
 
-- **Données lues** : mesures de la voiture et, si vous l'activez, position du téléphone, uniquement entre **Démarrer** et **Arrêter**, écran éteint compris. La position part même si aucun adaptateur n'est connecté. Par défaut, le démarrage se fait à l'ouverture de l'application, une fois les autorisations données ; ce réglage se désactive.
-- **Destination** : seulement l'adresse Home Assistant que vous avez saisie, sauf la recherche de stations, les limitations de vitesse, le fond de carte et les vidéos, décrits plus bas. En `http://`, ces données circulent en clair ; préférez `https://` ou un VPN.
-- **Sur le téléphone** : les réglages, l'adresse privée et les PID restent dans l'espace privé de l'application et sont exclus des sauvegardes Android. Désinstaller l'application les efface.
+Cette politique de confidentialité concerne les applications Android **OBD2HA** et **OBD2HA Lite**, éditées par **M62 Apps**.
+Contact : **m62apps@proton.me**
+
+## En bref
+
+- Pas de compte, pas de publicité, pas de statistiques, pas de revente de données.
+- M62 Apps n'a aucun serveur et **ne reçoit aucune de vos données**.
+- Les mesures de la voiture et la position vont à **votre propre Home Assistant**, à l'adresse que vous avez saisie.
+- Quelques fonctions interrogent des services publics. Ils sont tous cités plus bas.
+
+## Données utilisées et raisons
+
+| Donnée | Pourquoi | Où elle va |
+|---|---|---|
+| **Position précise du téléphone** | Situer la voiture, signaler les zones de danger, détecter un accident et dire où il a eu lieu | Votre Home Assistant |
+| **Mesures de la voiture** (vitesse, régime, températures…) | Les afficher et les transmettre | Votre Home Assistant |
+| **Codes défaut et voyant moteur**, si la surveillance est activée | Vous prévenir | Votre Home Assistant |
+| **Mouvements du téléphone** (accéléromètre) | Détecter un choc | Restent sur le téléphone. En cas d'alerte, seule la force du choc est envoyée |
+| **Contact à appeler en cas d'accident** (nom et numéro) | Afficher un bouton d'appel | Reste sur le téléphone. Seul le contact que vous choisissez est lu, pas le répertoire |
+| **Appareil photo** | Lire le QR code d'association | L'image est lue sur le téléphone, ni enregistrée ni envoyée |
+| **Nom donné à la voiture** | La reconnaître dans Home Assistant | Votre Home Assistant |
+
+### Position, même quand l'application est fermée
+
+La position est recueillie **entre Démarrer et Arrêter seulement**, y compris quand l'application est fermée, qu'elle n'est pas utilisée ou que l'écran est éteint. Une notification reste visible pendant tout ce temps. La position part même si aucun adaptateur n'est connecté.
+
+L'application explique cet usage avant de demander l'autorisation. Vous pouvez refuser, choisir « Sans position », ou désactiver l'envoi dans **Réglages > Position GPS**. Par défaut, la lecture commence à l'ouverture de l'application une fois les autorisations données ; ce réglage se désactive dans **Réglages > Général**.
+
+### Accident et SOS
+
+Si un choc est détecté et que vous ne répondez pas en 30 secondes, l'heure, la vitesse, la force du choc et la position sont envoyées à votre Home Assistant, qui prévient les personnes que vous y avez choisies. Le bouton SOS et le bouton de votre contact passent par le téléphone d'Android. Cette fonction se désactive dans **Réglages > Accident et SOS**.
+
+## Services extérieurs
+
+- **Zones de danger** : la position est comparée à une liste gardée sur le téléphone. Chaque semaine, si la fonction est activée, l'application demande à `data.gouv.fr` s'il existe une nouvelle liste, **sans envoyer de position**.
+
+Comme pour toute connexion à Internet, ce service voit l'adresse IP du téléphone. C'est le seul service extérieur interrogé par OBD2HA Lite.
+
+### Édition complète seulement
+
+- **Prix des carburants** : quand vous appuyez sur **Prix des stations proches**, la position arrondie à une centaine de mètres est envoyée à `data.economie.gouv.fr`, et les numéros des stations trouvées à `prix-carburants.gouv.fr`.
+- **Limitations de vitesse** : si vous activez la fonction, et pendant le trajet, les cinq derniers points GPS au plus sont envoyés toutes les 4 secondes environ à `valhalla1.openstreetmap.de` (association FOSSGIS, Allemagne) pour reconnaître la route. Si sa limitation est inconnue, un carré d'environ 80 m autour de la position est demandé à `data.geopf.fr` (IGN). Aucun nom, aucune voiture, aucun identifiant n'est joint.
+- **Fond de carte des trajets** : si vous l'avez accepté, et quand vous ouvrez un trajet, les carreaux de carte de sa zone sont demandés à `data.geopf.fr` (IGN), qui connaît donc cette zone. Le tracé et les mesures ne sont pas envoyés.
 - **Trajets** : si vous activez leur enregistrement, un fichier CSV par trajet (mesures et position) reste dans l'espace privé de l'application, jusqu'à ce que vous l'exportiez ou le supprimiez.
-- **Journal** : échanges avec l'adaptateur, en mémoire seulement, sans l'adresse privée ni la position. Il n'est copié que si vous le demandez.
-- **Prix des carburants** : seulement quand vous appuyez sur **Prix des stations proches**, la position arrondie à une centaine de mètres est envoyée à `data.economie.gouv.fr`, et les numéros des stations trouvées à `prix-carburants.gouv.fr` pour obtenir leur nom.
-- **Limitations de vitesse** : seulement si vous activez la fonction, et pendant le trajet, les cinq derniers points GPS au plus sont envoyés toutes les 4 secondes environ à `valhalla1.openstreetmap.de` (association FOSSGIS, Allemagne) pour reconnaître la route. Si sa limitation est inconnue, un carré d'environ 80 m autour de la position est demandé à `data.geopf.fr` (IGN). Aucun nom, aucune voiture, aucun identifiant n'est joint.
-- **Zones de danger** : la position est comparée à une liste gardée sur le téléphone. Chaque semaine, si la fonction est activée, l'application demande à `data.gouv.fr` s'il existe une nouvelle liste, sans envoyer de position.
-- **Fond de carte des trajets** : seulement si vous l'avez accepté, et quand vous ouvrez un trajet, les carreaux de carte de sa zone sont demandés à `data.geopf.fr` (IGN), qui connaît donc cette zone. Ils sont gardés sur le téléphone. Le tracé et les mesures ne sont pas envoyés.
-- **Codes défaut** : si la surveillance est activée, les codes du moteur et l'état du voyant partent vers votre Home Assistant.
-- **Numéro de série de la voiture** : lu seulement à votre demande, affiché à l'écran, ni enregistré, ni envoyé, ni noté dans le journal.
-- **Sauvegarde** : le fichier est créé à l'endroit que vous choisissez. Il contient vos voitures et réglages ; l'adresse privée de Home Assistant et le mot de passe d'envoi des vidéos n'y figurent que si vous le demandez.
-- **Appareil photo** : utilisé quand vous appuyez sur **Scanner le QR code** (l'image est lue sur le téléphone, ni enregistrée ni envoyée), et par la dashcam si vous l'activez.
-- **Plusieurs téléphones** : chaque installation tire un numéro au hasard et l'envoie à votre Home Assistant avec ses compteurs, pour additionner ceux d'une même voiture. Il ne vient ni du téléphone ni de votre compte.
 - **Dashcam** : désactivée d'office. Les vidéos restent dans l'espace de l'application, hors de la galerie, et disparaissent avec elle. Le micro n'est ouvert que si vous activez le son.
-- **Envoi des vidéos** : seulement si vous le configurez, et directement vers le serveur ou le service que vous avez choisi. Le mot de passe ou la clé reste dans l'espace privé de l'application et n'est pas mis dans la sauvegarde, sauf si vous le demandez. Avec Google Drive, l'application n'accède qu'aux fichiers qu'elle a créés et ne voit pas votre mot de passe ; la connexion passe par les services Google Play du téléphone.
+- **Envoi des vidéos** : seulement si vous le configurez, et directement vers le serveur ou le service que vous avez choisi. Avec Google Drive, l'application n'accède qu'aux fichiers qu'elle a créés et ne voit pas votre mot de passe ; la connexion passe par les services Google Play du téléphone.
+- **Plusieurs téléphones** : chaque installation tire un numéro au hasard et l'envoie à votre Home Assistant avec ses compteurs, pour additionner ceux d'une même voiture. Il ne vient ni du téléphone ni de votre compte.
 - **VPN** : si vous activez l'option, l'application demande à l'appli WireGuard d'allumer ou de couper le tunnel dont vous avez donné le nom. Elle n'a accès ni à ses clés, ni à sa configuration.
-- **Signature** : chaque envoi est signé avec la clé d'association. La clé elle-même n'est jamais transmise, et aucun identifiant du téléphone n'est envoyé.
+
+## Partage
+
+Aucune donnée n'est vendue, ni transmise à des annonceurs ou à M62 Apps. Hormis les services cités ci-dessus, le seul destinataire est le Home Assistant dont vous avez saisi l'adresse.
+
+## Sécurité
+
+- Avec une adresse `https://`, les données sont chiffrées pendant l'envoi. En `http://`, elles circulent en clair : l'application vous en avertit, réservez ce choix à votre réseau local ou à un VPN.
+- Chaque envoi est signé avec la clé d'association, qui n'est jamais transmise.
+- Les réglages et l'adresse privée restent dans l'espace privé de l'application et sont exclus des sauvegardes Android.
+- Le journal de dépannage reste en mémoire, sans l'adresse privée ni la position. Il n'est copié que si vous le demandez.
+- Le numéro de série de la voiture est lu seulement à votre demande et affiché à l'écran. Il n'est ni enregistré, ni envoyé.
+- Le fichier de sauvegarde est créé à l'endroit que vous choisissez. L'adresse privée de Home Assistant et les mots de passe n'y figurent que si vous le demandez.
+
+## Conservation et suppression
+
+- **Sur le téléphone** : les données restent jusqu'à ce que vous les supprimiez. Désinstaller l'application, ou effacer ses données dans Android, supprime tout.
+- **Dans votre Home Assistant** : vous seul décidez de la durée de conservation. Supprimer la voiture dans l'intégration OBD2HA retire ses capteurs.
+- **Chez M62 Apps** : rien n'est conservé, puisque rien n'est reçu. Si vous écrivez à l'adresse de contact, votre message sert seulement à vous répondre ; vous pouvez demander sa suppression.
+
+## Enfants
+
+L'application s'adresse aux conducteurs et n'est pas destinée aux enfants.
+
+## Vos droits et modifications
+
+Pour toute question ou pour exercer vos droits sur vos données personnelles, écrivez à **m62apps@proton.me**. Si cette politique change, la nouvelle version est publiée sur cette page avec sa date.

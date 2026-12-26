@@ -86,7 +86,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     if (explainGps) AlertDialog(
         onDismissRequest = { explainGps = false },
         title = { Text("Position du véhicule") },
-        text = { Text("OBD2HA envoie la position du téléphone à ton Home Assistant dès le démarrage, même sans adaptateur et écran éteint. Home Assistant sait ainsi si la voiture est à la maison ou en déplacement. Si tu actives les limitations de vitesse, elle part aussi au service qui les donne. Rien d'autre ne la reçoit pendant le trajet, et l'envoi s'arrête quand tu appuies sur Arrêter.") },
+        text = { Text("${Edition.name} recueille la position de ton téléphone, même quand l'appli est fermée, que tu ne l'utilises pas ou que l'écran est éteint, entre Démarrer et Arrêter.\n\nElle sert à situer la voiture dans ton Home Assistant, à signaler les zones de danger, et à détecter un accident puis dire où il a eu lieu." + (if (Edition.lite) "" else " Si tu actives les limitations de vitesse, elle part aussi au service qui les donne.") + "\n\nElle est envoyée à ton Home Assistant et à personne d'autre pendant le trajet" + (if (Edition.lite) "." else ", sauf ces limitations.") + " L'envoi s'arrête quand tu appuies sur Arrêter.") },
         confirmButton = { TextButton({ explainGps = false; launch() }) { Text("Continuer") } },
         dismissButton = { TextButton({ explainGps = false; store.update { it.copy(gps = false) }; ObdService.start(context) }) { Text("Sans position") } },
     )

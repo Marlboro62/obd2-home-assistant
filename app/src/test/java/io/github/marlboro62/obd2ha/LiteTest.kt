@@ -173,6 +173,23 @@ class LiteTest {
         assertEquals(emptySet<String>(), names intersect setOf("fill", "phone", "own", "cam", "cam_on", "mic", "backup", "host"))
     }
 
+    /** Google Play l'exige : dire à quoi sert la position avant de la demander, et mener à la politique de confidentialité. */
+    @Test fun confidentialite() {
+        app.store.update { it.copy(url = "http://127.0.0.1:1/api/webhook/0123456789abcdef#$KEY", autoStart = false, vehicles = listOf(Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi"))) }
+        ui.waitForIdle(); ui.onNodeWithText("Démarrer").performScrollTo().performClick(); ui.waitForIdle()
+        for (t in listOf("recueille la position", "même quand l'appli est fermée", "signaler les zones de danger", "détecter un accident", "à personne d'autre")) ui.onNodeWithText(t, substring = true).assertExists()
+        ui.onNodeWithText("limitations", substring = true).assertDoesNotExist()
+        shot("lite_12_position")
+        assertNull(shadowOf(app).nextStartedService)
+        ui.onNodeWithText("Continuer").performClick(); ui.waitForIdle()
+        assertTrue(shadowOf(ui.activity).lastRequestedPermission.requestedPermissions.contains(Manifest.permission.ACCESS_FINE_LOCATION))
+        ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Aide et à propos").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Politique de confidentialité").performScrollTo().performClick(); ui.waitForIdle()
+        generateSequence { shadowOf(ui.activity).nextStartedActivity }.toList().let { l -> assertTrue("$l", l.any { it.dataString == Edition.PRIVACY }) }
+        shot("lite_13_aide")
+    }
+
     /** La démo crée ses capteurs dans Home Assistant ; supprimée ici, elle en est retirée, même après une coupure. */
     @Test fun demo() {
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = false) }
