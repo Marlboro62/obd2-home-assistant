@@ -12,11 +12,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
@@ -107,6 +112,7 @@ class ObdService : Service(), LocationListener {
         launch { presence() }
         launch { zones() }
         launch { limits() }
+        launch { crashes() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {
             val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO || config.vehicles.size == 1) }
@@ -274,6 +280,37 @@ class ObdService : Service(), LocationListener {
                 delay(1_000)
             }
         } finally { danger(false) }
+    }
+
+    /** Accident : choc du téléphone, puis arrêt, d'après la voiture et le GPS. */
+    private suspend fun crashes() {
+        val sensors = getSystemService(SensorManager::class.java)
+        val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: run { Live.log("Détection d'accident impossible : pas d'accéléromètre"); return }
+        // Certains capteurs plafonnent à 4 g : un choc y reste juste en dessous
+        val watch = CrashWatch(minOf(CrashWatch.LIMIT, sensor.maximumRange / 9.81 * 0.7).coerceAtLeast(1.4))
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) = watch.shake(e.values[0].toDouble(), e.values[1].toDouble(), e.values[2].toDouble(), System.currentTimeMillis())
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+        }
+        val speed = StandardPids.ALL.first { it.key == "kd" }
+        var on = false
+        try {
+            while (currentCoroutineContext().isActive) {
+                val c = config
+                if (c.crash != on) { on = c.crash; if (on) sensors.registerListener(listener, sensor, 10_000, Handler(Looper.getMainLooper())) else sensors.unregisterListener(listener) }
+                if (on) {
+                    if (reading) Live.readings.get(speed)?.let { watch.speed(true, it.at, it.value) }
+                    Live.gps?.let { (at, v) -> watch.speed(false, at, v) }
+                    val now = System.currentTimeMillis()
+                    watch.step(now)?.let { i ->
+                        val v = c.vehicles.find { it.id == (if (reading) lastRead else c.selected) } ?: c.vehicles.find { it.id == lastRead } ?: c.vehicles.singleOrNull()
+                        val f = fix?.takeIf { now - it.at < 300_000 }
+                        (application as App).emergency.raise(Crash(java.util.UUID.randomUUID().toString(), v?.name?.ifBlank { null } ?: "Voiture", v == null || v.link == LinkType.DEMO, false, i.at, i.speed, i.g, f?.lat, f?.lon))
+                    }
+                }
+                delay(200)
+            }
+        } finally { sensors.unregisterListener(listener) }
     }
 
     private fun danger(on: Boolean) {

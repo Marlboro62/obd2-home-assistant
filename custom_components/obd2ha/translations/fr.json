@@ -27,6 +27,7 @@
         "title": "OBD2HA",
         "menu_options": {
           "address": "Afficher le QR code",
+          "alert": "Prévenir en cas d'accident",
           "fills": "Recevoir les pleins",
           "new_address": "Créer une nouvelle adresse"
         }
@@ -45,13 +46,22 @@
       "fills": {
         "title": "Recevoir les pleins",
         "description": "Pour chaque voiture, choisis l'entité qui garde son dernier plein, par exemple `input_text.plein_laguna_dernier`. L'application reçoit les pleins faits à partir de maintenant."
+      },
+      "alert": {
+        "title": "Prévenir en cas d'accident",
+        "description": "Si l'application détecte un accident et que la personne au volant ne répond pas en 30 secondes, ces téléphones reçoivent une alerte avec l'heure, la vitesse et la position.\n\nSeuls les téléphones qui ont l'application Home Assistant sont proposés. C'est une aide en plus, pas un système de secours.",
+        "data": {
+          "alert": "Téléphones à prévenir",
+          "test": "Envoyer un essai maintenant"
+        }
       }
     },
     "error": {
       "not_a_fill": "Cette entité ne contient pas un plein reconnu."
     },
     "abort": {
-      "no_vehicle": "Aucune voiture : ajoute-la d'abord dans l'application."
+      "no_vehicle": "Aucune voiture : ajoute-la d'abord dans l'application.",
+      "no_phone": "Aucun téléphone à prévenir : installe d'abord l'application Home Assistant et relie-la."
     }
   },
   "entity": {
@@ -71,6 +81,30 @@
           "amazon_s3": "Amazon S3",
           "s3": "Compatible S3",
           "usb": "Clé USB"
+        }
+      }
+    }
+  },
+  "issues": {
+    "who_to_alert": {
+      "title": "OBD2HA : qui prévenir en cas d'accident ?",
+      "fix_flow": {
+        "step": {
+          "phones": {
+            "title": "OBD2HA : qui prévenir en cas d'accident ?",
+            "description": "Si l'application détecte un accident et que la personne au volant ne répond pas en 30 secondes, ces téléphones reçoivent une alerte avec l'heure, la vitesse et la position.\n\nSeuls les téléphones qui ont l'application Home Assistant sont proposés. C'est une aide en plus, pas un système de secours.",
+            "data": {
+              "alert": "Téléphones à prévenir",
+              "test": "Envoyer un essai maintenant"
+            }
+          }
+        },
+        "error": {
+          "nobody": "Choisis au moins un téléphone."
+        },
+        "abort": {
+          "no_phone": "Aucun téléphone à prévenir : installe d'abord l'application Home Assistant et relie-la.",
+          "no_entry": "L'intégration OBD2HA n'est plus installée."
         }
       }
     }

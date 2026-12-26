@@ -136,6 +136,8 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                 }
                 if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, car, tick)
                 if (status.running) Trip(pids, config, tick, headUp) { ObdService.stop(context) }
+                if (status.running && car?.link == LinkType.DEMO) DemoCrash { tryAlert(context.applicationContext as io.github.marlboro62.obd2ha.App) }
+                if (!status.running && !config.crashSeen && config.crash && ready.isNotEmpty()) CrashIntro({ goTo(2) }) { store.update { it.copy(crashSeen = true) } }
                 if (status.running && config.cam) CamBar(store, config, tick)
                 UploadBar(card = true)
                 val vpn by (context.applicationContext as io.github.marlboro62.obd2ha.App).vpn.state.collectAsStateWithLifecycle()
@@ -180,6 +182,20 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
             item(key = kind.name, span = { GridItemSpan(maxLineSpan) }) { Section(kind.label) }
             items(list, key = { Readings.id(it) }, span = { GridItemSpan(if (full) maxLineSpan else 1) }) { p -> Tile(p, board, config, tick, if (full) Shape.LINE else Shape.TILE) { opened = Readings.id(p) } }
         }
+    }
+}
+
+/** La démo d'urgence : l'écran d'alerte complet, sans accident. Un seul bouton, pour laisser la place aux mesures. */
+@Composable
+private fun DemoCrash(start: () -> Unit) = Button(start, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(Color(0xFFD50000), Color.White)) { Text("Démo d'urgence : simuler un accident") }
+
+/** Montré une fois : la détection est active d'office. */
+@Composable
+private fun CrashIntro(settings: () -> Unit, seen: () -> Unit) = Card(Modifier.fillMaxWidth(), shape = CARD) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Détection d'accident active", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Hint("Après un choc suivi d'un arrêt, le téléphone affiche SOS. Sans réponse en 30 secondes, Home Assistant prévient tes proches avec la position. Choisis ton contact, ou coupe la détection, dans Réglages > Accident et SOS. C'est une aide en plus, pas un système de secours.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton({ seen(); settings() }) { Text("Ouvrir les réglages") }; TextButton(seen) { Text("Compris") } }
     }
 }
 

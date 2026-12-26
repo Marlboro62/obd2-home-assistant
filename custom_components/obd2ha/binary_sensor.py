@@ -1,7 +1,9 @@
-"""« Connectée » (l'application envoie), « En déplacement » (la voiture roule), dashcam, micro et réglages des vidéos."""
+"""« Connectée » (l'application envoie), « En déplacement » (la voiture roule), dashcam, micro et réglages des vidéos, accident."""
 from __future__ import annotations
 
+from datetime import timedelta
 import time
+from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
@@ -10,18 +12,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 
 from . import Obd2haConfigEntry, Vehicle
-from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, READING_SECONDS, SIGNAL_CAMERA, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
+from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, READING_SECONDS, SIGNAL_CAMERA, SIGNAL_CRASH, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    """Six capteurs par voiture, dès sa création."""
+    """Sept capteurs par voiture, dès sa création."""
 
     @callback
     def attach(vehicle: Vehicle) -> None:
-        async_add_entities([Connected(vehicle), Moving(vehicle), Dashcam(vehicle), Microphone(vehicle), Recording(vehicle), Backup(vehicle)])
+        async_add_entities([Connected(vehicle), Moving(vehicle), Dashcam(vehicle), Microphone(vehicle), Recording(vehicle), Backup(vehicle), Accident(vehicle)])
 
     for vehicle in entry.runtime_data.vehicles.values():
         attach(vehicle)
@@ -203,3 +205,59 @@ class Backup(_Setting):
     _key = "backup"
     _attr_name = "Sauvegarde vidéos activée"
     _attr_icon = "mdi:cloud-upload"
+
+
+class Accident(RestoreEntity, BinarySensorEntity):
+    """Accident signalé par l'application, sans réponse de la personne au volant. S'éteint sur « Je vais bien », sinon au bout d'un jour."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Accident"
+    _attr_device_class = BinarySensorDeviceClass.SAFETY
+    _attr_is_on = False
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._slug = vehicle.slug
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_accident"
+        self._attr_device_info = vehicle.device_info
+        self._attr_extra_state_attributes: dict[str, Any] = {}
+        self.entity_id = f"binary_sensor.obd2ha_{vehicle.slug}_accident"
+        self._timer: CALLBACK_TYPE | None = None
+
+    @property
+    def icon(self) -> str:
+        return "mdi:car-emergency" if self._attr_is_on else "mdi:shield-car"
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None and last.state == "on":
+            self._show({k: last.attributes[k] for k in ("heure", "vitesse", "force_g", "latitude", "longitude", "essai") if k in last.attributes})
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_CRASH.format(self._slug), self._crash))
+        self.async_on_remove(self._cancel)
+
+    @callback
+    def _cancel(self) -> None:
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
+
+    @callback
+    def _show(self, details: dict[str, Any] | None) -> None:
+        self._cancel()
+        self._attr_is_on, self._attr_extra_state_attributes = False, details or {}
+        if details is None or (at := dt_util.parse_datetime(str(details.get("heure", "")))) is None:
+            return
+        left = at + timedelta(seconds=TIMEOUT_SECONDS if details.get("essai") else 86_400) - dt_util.utcnow()
+        if left.total_seconds() > 0:
+            self._attr_is_on = True
+            self._timer = async_call_later(self.hass, left.total_seconds(), self._expired)
+
+    @callback
+    def _crash(self, details: dict[str, Any] | None) -> None:
+        self._show(details)
+        self.async_write_ha_state()
+
+    @callback
+    def _expired(self, _now: object) -> None:
+        self._timer = None
+        self._attr_is_on = False
+        self.async_write_ha_state()

@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.40, première version d'essai.
+> Version 0.2.41, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -40,6 +40,22 @@ Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement d
 - **Conditions** : si la voiture les a gardées, les mesures au moment du défaut (régime, vitesse, température…) sont affichées.
 - **Avant le contrôle technique** : la page indique les contrôles antipollution que la voiture n'a pas encore refaits depuis le dernier effacement. C'est une indication, pas un résultat.
 - **Numéro de série et calculateurs** : lus à la demande, et montrés seulement à l'écran.
+
+## Accident et SOS
+
+Active d'office, dans les deux éditions, et réglable dans **Réglages > Accident et SOS**.
+
+Pendant la lecture, un choc fort alors que la voiture roulait à plus de 25 km/h, suivi de dix secondes sans mouvement, ouvre un écran d'alerte avec sonnerie, vibreur et voix :
+
+- **SOS** ouvre le téléphone avec le 112 composé ; Android n'autorise aucune application ordinaire à l'appeler toute seule ;
+- **Appeler** joint la personne choisie dans le répertoire ; son nom et son numéro restent sur le téléphone ;
+- **Je vais bien** arrête tout.
+
+Sans réponse en 30 secondes, Home Assistant prévient les téléphones choisis avec l'heure, la vitesse et la position, et le capteur `binary_sensor.obd2ha_<voiture>_accident` s'allume. Le choix des téléphones est demandé dans **Paramètres**, puis se modifie dans **OBD2HA > Configurer > Prévenir en cas d'accident**. Ils doivent avoir l'application Home Assistant.
+
+Un essai complet se lance depuis cette page ou depuis la voiture de démonstration : les messages commencent par « ESSAI », et l'attribut `essai` du capteur vaut `true`.
+
+**C'est une aide en plus, pas un système de secours** : un accident peut passer inaperçu (petit choc, téléphone cassé, pas de réseau), et un gros freinage avec un téléphone qui tombe peut déclencher une fausse alerte.
 
 ## Mise en route
 

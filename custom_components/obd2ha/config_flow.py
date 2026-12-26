@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from . import new_credentials, pairing_url
 from .const import DOMAIN
+from .crash import CONF_ALERT, CONF_TEST, phones, schema, send_test
 from .fills import CONF_ENTITY, CONF_FILLS, CONF_SINCE, EMPTY, parse
 
 
@@ -64,12 +65,24 @@ class Obd2haOptionsFlow(OptionsFlow):
     """Revoir l'adresse, ou en changer si elle a fuité."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["address", "fills", "new_address"])
+        return self.async_show_menu(step_id="init", menu_options=["address", "alert", "fills", "new_address"])
 
     async def async_step_address(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is None:
             return self.async_show_form(step_id="address", **pairing_form(self.hass, self.config_entry.data))
         return self.async_create_entry(data=dict(self.config_entry.options))
+
+    async def async_step_alert(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Qui prévenir en cas d'accident."""
+        chosen = self.config_entry.options.get(CONF_ALERT, [])
+        if user_input is not None:
+            wanted = user_input.get(CONF_ALERT, [])
+            if user_input.get(CONF_TEST):
+                send_test(self.hass, wanted)
+            return self.async_create_entry(data={**self.config_entry.options, CONF_ALERT: wanted})
+        if not chosen and not phones(self.hass):
+            return self.async_abort(reason="no_phone")
+        return self.async_show_form(step_id="alert", data_schema=schema(self.hass, chosen))
 
     async def async_step_fills(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Quelle entité garde le dernier plein de chaque voiture."""

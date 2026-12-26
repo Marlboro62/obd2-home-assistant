@@ -27,6 +27,7 @@
         "title": "OBD2HA",
         "menu_options": {
           "address": "Show the QR code",
+          "alert": "Who to alert after a crash",
           "fills": "Receive fill-ups",
           "new_address": "Create a new address"
         }
@@ -45,13 +46,22 @@
       "fills": {
         "title": "Receive fill-ups",
         "description": "For each car, choose the entity that keeps its last fill-up, for example `input_text.last_fill`. The app receives fill-ups made from now on."
+      },
+      "alert": {
+        "title": "Who to alert after a crash",
+        "description": "If the app detects a crash and the driver does not answer within 30 seconds, these phones receive an alert with the time, speed and position.\n\nOnly phones with the Home Assistant app are listed. This is an extra help, not an emergency system.",
+        "data": {
+          "alert": "Phones to alert",
+          "test": "Send a test now"
+        }
       }
     },
     "error": {
       "not_a_fill": "This entity does not hold a recognised fill-up."
     },
     "abort": {
-      "no_vehicle": "No car yet: add it in the app first."
+      "no_vehicle": "No car yet: add it in the app first.",
+      "no_phone": "No phone to alert: install the Home Assistant app and connect it first."
     }
   },
   "entity": {
@@ -71,6 +81,30 @@
           "amazon_s3": "Amazon S3",
           "s3": "S3 compatible",
           "usb": "USB drive"
+        }
+      }
+    }
+  },
+  "issues": {
+    "who_to_alert": {
+      "title": "OBD2HA: who should be alerted after a crash?",
+      "fix_flow": {
+        "step": {
+          "phones": {
+            "title": "OBD2HA: who should be alerted after a crash?",
+            "description": "If the app detects a crash and the driver does not answer within 30 seconds, these phones receive an alert with the time, speed and position.\n\nOnly phones with the Home Assistant app are listed. This is an extra help, not an emergency system.",
+            "data": {
+              "alert": "Phones to alert",
+              "test": "Send a test now"
+            }
+          }
+        },
+        "error": {
+          "nobody": "Choose at least one phone."
+        },
+        "abort": {
+          "no_phone": "No phone to alert: install the Home Assistant app and connect it first.",
+          "no_entry": "The OBD2HA integration is no longer installed."
         }
       }
     }

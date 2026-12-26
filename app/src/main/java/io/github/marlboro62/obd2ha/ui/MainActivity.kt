@@ -95,6 +95,10 @@ private fun Root(app: App) {
         autoDone = true
     }
 
+    // Android n'ouvre pas toujours l'écran d'alerte lui-même quand l'appli est déjà affichée
+    val alert by app.emergency.state.collectAsStateWithLifecycle()
+    LaunchedEffect(alert?.crash?.id) { if (alert != null) activity?.startActivity(android.content.Intent(activity, EmergencyActivity::class.java)) }
+
     if (headUp) { HeadUp(status, config) { headUp = false }; return }
     val look = LocalLook.current
     Scaffold(

@@ -23,7 +23,7 @@ from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_WEBHOOK_ID, Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util, slugify
@@ -55,6 +55,7 @@ from .const import (
     VALID_KEY,
     VALID_LINK,
 )
+from . import crash
 from .counters import Counters
 from .fills import pending
 
@@ -105,6 +106,8 @@ class Hub:
     # Envois déjà acceptés : un envoi recopié ne passe pas deux fois
     nonces: dict[str, float] = field(default_factory=dict)
     warned: bool = False
+    # Accidents déjà signalés : numéro -> « alert » ou « fine »
+    crashes: dict[str, str] = field(default_factory=dict)
 
 
 type Obd2haConfigEntry = ConfigEntry[Hub]
@@ -149,6 +152,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    entry.async_on_unload(entry.add_update_listener(_options_changed))
+    crash.ask(hass, entry, hub)
+
     async def handle(hass: HomeAssistant, _hook: str, request: web.Request) -> web.Response:
         body = await request.text()
         refused = _check(hub, entry.data[CONF_KEY], request.headers, body)
@@ -165,6 +171,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
     webhook.async_register(hass, DOMAIN, "OBD2HA", entry.data[CONF_WEBHOOK_ID], handle, allowed_methods=["POST"])
     entry.async_on_unload(lambda: webhook.async_unregister(hass, entry.data[CONF_WEBHOOK_ID]))
     return True
+
+
+async def _options_changed(hass: HomeAssistant, entry: Obd2haConfigEntry) -> None:
+    crash.ask(hass, entry, entry.runtime_data)
 
 
 def unused_trim(key: str, value: str) -> bool:
@@ -193,6 +203,8 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         return "invalid"
 
     hub = entry.runtime_data
+    if "crash" in data:
+        return crash.receive(hass, entry, hub, slug, name, data)
     # Démonstration : « new » la crée, « 1 » envoie ses valeurs, « delete » la retire
     demo = data.get("demo", "")
     if demo:
@@ -206,6 +218,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
                 for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
                     if (DOMAIN, slug) in device.identifiers:
                         devices.async_remove_device(device.id)
+                crash.ask(hass, entry, hub)
             return f"deleted:{name}"
         if known is None and demo != "new":
             return "gone"  # un envoi en retard ne recrée pas une démo supprimée
@@ -216,6 +229,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         vehicle = hub.vehicles[slug] = Vehicle(slug, name, bool(demo))
         vehicle.register(hass, entry)
         async_dispatcher_send(hass, SIGNAL_NEW_VEHICLE, vehicle)
+        crash.ask(hass, entry, hub)
         _LOGGER.info("Nouvelle voiture : %s", name)
     elif vehicle.demo and not demo:
         # La démo est devenue une vraie voiture : l'application ne peut plus la retirer
@@ -273,6 +287,9 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         async_dispatcher_send(hass, SIGNAL_LINK.format(slug), link)
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
     status = ["created" if created else "existing", *["demo"] * bool(demo), *["removed"] * bool(gone), *["names"] * missing, *["elsewhere"] * elsewhere]
+    if "alert" in data:
+        # L'application affiche s'il y a quelqu'un à prévenir en cas d'accident
+        status.append("heard" if entry.options.get(crash.CONF_ALERT) else "nobody")
     answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
@@ -289,9 +306,11 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: Obd2haCon
     for domain, slug in device.identifiers:
         if domain == DOMAIN:
             _forget(entry.runtime_data, slug)
+    crash.ask(hass, entry, entry.runtime_data)
     return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> None:
     """Intégration supprimée : les compteurs partagés aussi ; chaque téléphone garde les siens."""
+    ir.async_delete_issue(hass, DOMAIN, crash.ISSUE)
     await Counters(hass).async_remove()

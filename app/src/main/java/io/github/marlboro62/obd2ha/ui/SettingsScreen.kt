@@ -45,6 +45,7 @@ import java.util.UUID
 
 enum class Page(val title: String, val hint: String) {
     GENERAL("Général", "Écran allumé, démarrage automatique"),
+    CRASH("Accident et SOS", "Détection d'accident, contact à appeler, essai"),
     THEME("Thème", "Cockpit de nuit, cadrans, sport, clair, sombre, couleur"),
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
@@ -133,6 +134,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     Section("Température"); Choice(listOf(false to "°C", true to "°F"), u.fahrenheit) { set(u.copy(fahrenheit = it)) }
                     Section("Pression"); Choice(listOf("" to "D'origine", "bar" to "bar", "kPa" to "kPa", "psi" to "psi"), u.pressure) { set(u.copy(pressure = it)) }
                 }
+                Page.CRASH -> CrashPage(config)
                 Page.UPLOAD -> Upload(store, config)
                 Page.VPN -> VpnPage(store, config)
                 Page.TRIPS -> {

@@ -47,6 +47,10 @@ class App : Application() {
     private val lock = Mutex()
     val vpn by lazy { io.github.marlboro62.obd2ha.service.Vpn(this, scope) { store.config.value } }
 
+    val emergency by lazy { io.github.marlboro62.obd2ha.service.Emergency(this, scope) }
+    /** Quelqu'un est choisi dans Home Assistant en cas d'accident ; null tant qu'il ne l'a pas dit. */
+    val alertReady = MutableStateFlow<Boolean?>(null)
+
     /** Dernière réponse de Home Assistant, par voiture. */
     val registrations = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -86,7 +90,8 @@ class App : Application() {
                         Live.log("$name : retirée de Home Assistant")
                     }
                     for (v in cars) {
-                    val r = HaSender(c.url).register(v)
+                    val ha = HaSender(c.url); val r = ha.register(v)
+                    ha.heard?.let { alertReady.value = it }
                     registrations.update { it + (v.id to r.message) }
                     Live.log("${v.name} : ${r.message}")
                     // Le nom a pu changer pendant l'échange

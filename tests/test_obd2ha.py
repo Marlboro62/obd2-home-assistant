@@ -13,9 +13,10 @@ from urllib.parse import urlencode
 
 import pytest
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed, async_mock_service
 
 from custom_components.obd2ha import async_remove_config_entry_device
 from custom_components.obd2ha.const import DOMAIN
@@ -562,3 +563,115 @@ async def test_demo_never_touches_a_real_car(hass, entry, post) -> None:
     await hass.async_block_till_done()
     assert await post(profileName="Démo", demo="delete") == "OBD2HA taken"
     assert devices(hass, entry) == ["Démo", "Mercedes"]
+
+
+ALERT = {"crash": "alert", "crash_id": "0123456789ab", "crash_speed": "78", "crash_g": "9.5", "crash_lat": "48.85", "crash_lon": "2.35"}
+
+
+@pytest.fixture
+def two_phones(hass):
+    """Un Android et un iPhone reliés ; renvoie ce qu'ils reçoivent."""
+    for name, maker in (("Tel A", "Google"), ("Tel B", "Apple")):
+        MockConfigEntry(domain="mobile_app", title=name, data={"device_name": name, "manufacturer": maker}).add_to_hass(hass)
+    return async_mock_service(hass, "notify", "mobile_app_tel_a"), async_mock_service(hass, "notify", "mobile_app_tel_b")
+
+
+def issue(hass):
+    return ir.async_get(hass).async_get_issue(DOMAIN, "who_to_alert")
+
+
+async def test_crash_asks_who_to_alert(hass, entry, post, two_phones, hass_client) -> None:
+    assert issue(hass) is None  # sans voiture, rien à demander
+    assert await post(profileName="Renault", alert="1") == "OBD2HA created+nobody:Renault"
+    assert issue(hass).is_fixable
+    assert await async_setup_component(hass, "repairs", {})
+    client = await hass_client()
+    r = await (await client.post("/api/repairs/issues/fix", json={"handler": DOMAIN, "issue_id": "who_to_alert"})).json()
+    assert r["step_id"] == "phones"
+    options = r["data_schema"][0]["selector"]["select"]["options"]
+    assert [(o["value"], o["label"]) for o in options] == [("mobile_app_tel_a", "Tel A"), ("mobile_app_tel_b", "Tel B")]
+    url = f"/api/repairs/issues/fix/{r['flow_id']}"
+    r = await (await client.post(url, json={"alert": []})).json()
+    assert r["errors"] == {"base": "nobody"}
+    r = await (await client.post(url, json={"alert": ["mobile_app_tel_a"], "test": True})).json()
+    assert r["type"] == "create_entry"
+    await hass.async_block_till_done()
+    a, b = two_phones
+    assert len(a) == 1 and a[0].data["title"].startswith("ESSAI") and not b
+    assert issue(hass) is None and entry.options["alert"] == ["mobile_app_tel_a"]
+    assert await post(profileName="Renault", alert="1") == "OBD2HA existing+heard:Renault"
+    # Modifiable ensuite, sans perdre les autres réglages ; plus personne : la question revient
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "fills": {}})
+    o = await hass.config_entries.options.async_init(entry.entry_id)
+    o = await hass.config_entries.options.async_configure(o["flow_id"], {"next_step_id": "alert"})
+    await hass.config_entries.options.async_configure(o["flow_id"], {"alert": []})
+    await hass.async_block_till_done()
+    assert entry.options == {"alert": [], "fills": {}} and issue(hass) is not None
+
+
+async def test_crash_alert_and_fine(hass, entry, post, two_phones) -> None:
+    a, b = two_phones
+    await post(profileName="Renault")
+    sensor = "binary_sensor.obd2ha_renault_accident"
+    assert hass.states.get(sensor).state == "off"
+    # Personne à prévenir : l'application le sait, et un nouvel essai prévient dès que quelqu'un est choisi
+    assert await post(profileName="Renault", **ALERT) == "OBD2HA crash:Renault"
+    assert hass.states.get(sensor).state == "on" and not a
+    hass.config_entries.async_update_entry(entry, options={"alert": ["mobile_app_tel_a", "mobile_app_tel_b", "mobile_app_disparu"]})
+    for _ in range(2):  # réponse perdue puis renvoi : une seule alerte
+        assert await post(profileName="Renault", **ALERT) == "OBD2HA crash+told:Renault"
+    assert len(a) == len(b) == 1
+    sent = a[0].data
+    assert sent["title"] == "🚨 Accident possible : Renault" and "78 km/h" in sent["message"]
+    assert sent["data"]["channel"] == "alarm_stream" and sent["data"]["ttl"] == 0 and sent["data"]["priority"] == "high"
+    assert [x["uri"] for x in sent["data"]["actions"]] == ["https://www.google.com/maps/search/?api=1&query=48.85,2.35", "deep-link://tel:112"]
+    assert b[0].data["data"]["actions"][1]["uri"] == "tel:112" and b[0].data["data"]["push"]["sound"]["critical"] == 1
+    state = hass.states.get(sensor)
+    assert state.attributes["vitesse"] == 78 and state.attributes["latitude"] == 48.85 and state.attributes["essai"] is False
+    assert await post(profileName="Renault", crash="fine", crash_id=ALERT["crash_id"]) == "OBD2HA crash+told:Renault"
+    assert len(a) == 2 and "tout va bien" in a[1].data["title"] and a[1].data["data"]["tag"] == sent["data"]["tag"]
+    assert "channel" not in a[1].data["data"] and hass.states.get(sensor).state == "off"
+    # L'alerte n'était jamais partie : personne à rassurer. Après un redémarrage, l'application s'en souvient
+    assert await post(profileName="Renault", crash="fine", crash_id="aaaaaaaaaaaa") == "OBD2HA crash:Renault"
+    assert await post(profileName="Renault", crash="fine", crash_id="bbbbbbbbbbbb", crash_sent="1") == "OBD2HA crash+told:Renault"
+    assert len(a) == 3
+    for bad in ({"crash": "x", "crash_id": "0123456789ab"}, {"crash": "alert", "crash_id": "?"}, {"crash": "alert"}):
+        assert await post(profileName="Renault", **bad) == "OBD2HA invalid"
+
+
+async def test_crash_test_demo_and_odd_values(hass, entry, post, two_phones) -> None:
+    a, _ = two_phones
+    hass.config_entries.async_update_entry(entry, options={"alert": ["mobile_app_tel_a"]})
+    # Démo inconnue de Home Assistant : prévenir sans rien créer
+    assert await post(profileName="Démo", demo="1", crash_test="1", **ALERT) == "OBD2HA crash+told:Démo"
+    assert devices(hass, entry) == []
+    sent = a[0].data
+    assert sent["title"].startswith("ESSAI") and "essai" in sent["message"] and "channel" not in sent["data"]
+    assert [x["title"] for x in sent["data"]["actions"]] == ["Voir sur la carte"]
+    # Une démo du même nom ne touche pas au capteur d'une vraie voiture
+    await post(profileName="Renault")
+    sensor = "binary_sensor.obd2ha_renault_accident"
+    await post(profileName="Renault", demo="1", crash_test="1", **{**ALERT, "crash_id": "cccccccccccc"})
+    assert hass.states.get(sensor).state == "off"
+    await post(profileName="Renault", crash="alert", crash_id="dddddddddddd", crash_test="1", crash_lat="999", crash_lon="nan", crash_speed="x", crash_at="5")
+    assert "Position inconnue" in a[2].data["message"] and "km/h" not in a[2].data["message"]
+    state = hass.states.get(sensor)
+    assert state.state == "on" and state.attributes["essai"] is True and "latitude" not in state.attributes
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=130))
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "off"
+
+
+async def test_crash_kept_after_restart(hass, entry, post) -> None:
+    await post(profileName="Renault", **ALERT)  # voiture inconnue : pas créée par un accident
+    assert devices(hass, entry) == []
+    await post(profileName="Renault")
+    await post(profileName="Renault", **ALERT)
+    sensor = "binary_sensor.obd2ha_renault_accident"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    state = hass.states.get(sensor)
+    assert state.state == "on" and state.attributes["force_g"] == 9.5
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(hours=25))
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "off"

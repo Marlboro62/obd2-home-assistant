@@ -27,6 +27,12 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     val readElsewhere: Boolean get() = "elsewhere" in status.split('+')
     /** Démo inconnue de Home Assistant : elle est à annoncer avant d'envoyer ses valeurs. */
     val missing: Boolean get() = status == "gone"
+    private val said: List<String> get() = status.split('+')
+    /** L'intégration connaît l'alerte accident ; [told] : quelqu'un a été prévenu. */
+    val crash: Boolean get() = "crash" in said
+    val told: Boolean get() = "told" in said
+    /** Quelqu'un est choisi dans Home Assistant en cas d'accident ; null si l'intégration ne le dit pas. */
+    val heard: Boolean? get() = if ("heard" in said) true else if ("nobody" in said) false else null
     private var status = ""
     private var car = ""
 

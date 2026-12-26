@@ -34,6 +34,13 @@
     <!-- Exigée par le type connectedDevice pour un adaptateur Wi-Fi -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
+    <!-- Alerte accident : écran sur téléphone verrouillé, vibreur, et appel du contact en un appui si l'utilisateur l'autorise -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
     <!-- Allumer et couper un tunnel de l'appli WireGuard, si l'option VPN est choisie -->
     <uses-permission android:name="com.wireguard.android.permission.CONTROL_TUNNELS" />
 
@@ -64,6 +71,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.EmergencyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true"
+            tools:targetApi="27" />
 
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
