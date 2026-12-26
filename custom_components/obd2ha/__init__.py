@@ -78,11 +78,22 @@ class Vehicle:
     reader: tuple[str, float] | None = None
     # Codes défaut et voyant, en attributs du capteur « Codes défaut »
     faults: dict[str, Any] | None = None
+    # code -> signification, vide avec une application plus ancienne
+    meanings: dict[str, str] | None = None
     add_sensors: Callable[[dict[str, str]], None] | None = None
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(identifiers={(DOMAIN, self.slug)}, name=self.name, manufacturer="OBD2HA", model=MODEL_DEMO if self.demo else MODEL)
+        return DeviceInfo(**self._device)
+
+    @property
+    def _device(self) -> dict[str, Any]:
+        return dict(identifiers={(DOMAIN, self.slug)}, name=self.name, manufacturer="OBD2HA", model=MODEL_DEMO if self.demo else MODEL)
+
+    @callback
+    def register(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Crée l'appareil, ou met à jour son modèle."""
+        dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **self._device)
 
 
 @dataclass
@@ -202,13 +213,13 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         if len(hub.vehicles) >= MAX_VEHICLES:
             return "limit"
         vehicle = hub.vehicles[slug] = Vehicle(slug, name, bool(demo))
-        dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **vehicle.device_info)
+        vehicle.register(hass, entry)
         async_dispatcher_send(hass, SIGNAL_NEW_VEHICLE, vehicle)
         _LOGGER.info("Nouvelle voiture : %s", name)
     elif vehicle.demo and not demo:
         # La démo est devenue une vraie voiture : l'application ne peut plus la retirer
         vehicle.demo = False
-        dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **vehicle.device_info)
+        vehicle.register(hass, entry)
 
     described: dict[str, tuple[str, str]] = {}
     for key, value in data.items():
@@ -235,6 +246,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     if "codes" in data:
         codes = [code for code in data["codes"].split(",") if DTC.match(code)][:50]
         vehicle.faults = {"codes": codes, "voyant_moteur": {"1": True, "0": False}.get(data.get("lamp", ""))}
+        vehicle.meanings = {code: data.get(f"fault.{code}", "")[:120] for code in codes}
 
     values = {key: value for key, value in data.items() if VALID_KEY.match(key) and not unused_trim(key, value)}
     missing = elsewhere = False

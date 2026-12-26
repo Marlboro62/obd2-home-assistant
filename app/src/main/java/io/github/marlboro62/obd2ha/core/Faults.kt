@@ -4,6 +4,8 @@ data class Fault(val code: String, val kind: Kind) {
     enum class Kind(val mode: String, val label: String) { STORED("03", "Confirmé"), PENDING("07", "En attente"), PERMANENT("0A", "Permanent") }
 
     val text: String get() = TEXTS[code] ?: if (maker) "Code propre au constructeur" else "Description non disponible"
+    /** Signification envoyée à Home Assistant ; un code qui n'est pas confirmé le dit. */
+    val meaning: String get() = text + if (kind == Kind.STORED) "" else " (${kind.label.lowercase()})"
     private val maker: Boolean get() = when (code[0]) {
         'P' -> code[1] == '1' || code[1] == '3' && code[2] < '4'
         else -> code[1] == '1' || code[1] == '2'

@@ -16,6 +16,7 @@ from homeassistant.util import slugify
 from . import Obd2haConfigEntry, Vehicle, unused_trim
 from .const import (
     DOMAIN,
+    DTC,
     KEY_CODES,
     KEY_GPS_SPEED,
     MAX_SENSORS,
@@ -62,6 +63,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             fresh = [k for k in values if k not in vehicle.sensors][: max(0, MAX_SENSORS - len(vehicle.sensors))]
             vehicle.sensors.update(fresh)
             async_add_entities([_kind(k)(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
+            if KEY_CODES in fresh:
+                async_add_entities([FaultDetailSensor(vehicle)])
 
         vehicle.add_sensors = add
         async_add_entities([StatusSensor(vehicle), LinkSensor(vehicle), *(VideoHostSensor(vehicle, rank) for rank in (1, 2, 3))])
@@ -76,6 +79,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
                 vehicle.described[key] = (reg.original_name or key, unit)
                 vehicle.sensors.add(key)
                 restored.append(_kind(key)(vehicle, key, *vehicle.described[key], None))
+        if KEY_CODES in vehicle.sensors:
+            restored.append(FaultDetailSensor(vehicle))
         async_add_entities(restored)
         attach(vehicle)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
@@ -298,6 +303,45 @@ class FaultSensor(ObdSensor):
                 self._attr_native_value = value
             self.async_write_ha_state()
         super()._update(values)
+
+
+class FaultDetailSensor(RestoreEntity, SensorEntity):
+    """Les codes défaut en clair : « P0420 : Catalyseur… », ou « Aucun » ; un attribut par code."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Détail des codes défaut"
+    _attr_icon = "mdi:engine-outline"
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._vehicle = vehicle
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_fault_detail"
+        self._attr_device_info = vehicle.device_info
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_detail_des_codes_defaut"
+
+    async def async_added_to_hass(self) -> None:
+        if self._vehicle.meanings is None and (last := await self.async_get_last_state()) is not None and last.state not in ("unknown", "unavailable"):
+            self._attr_native_value = last.state
+            self._attr_extra_state_attributes = {k: v for k, v in last.attributes.items() if DTC.match(k)}
+        self._read()
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE.format(self._vehicle.slug), self._update))
+
+    def _read(self) -> bool:
+        if (meanings := self._vehicle.meanings) is None:
+            return False
+        full = " ; ".join(f"{code} : {text}" if text else code for code, text in meanings.items())
+        # Home Assistant refuse un état de plus de 255 caractères : les codes seuls, le reste est en attributs
+        value = (full if len(full) <= 255 else ", ".join(meanings)[:255]) or "Aucun"
+        if value == self._attr_native_value and meanings == getattr(self, "_attr_extra_state_attributes", None):
+            return False
+        self._attr_native_value = value
+        self._attr_extra_state_attributes = dict(meanings)
+        return True
+
+    @callback
+    def _update(self, _values: dict[str, str]) -> None:
+        if self._read():
+            self.async_write_ha_state()
 
 
 def _kind(key: str) -> type[ObdSensor]:

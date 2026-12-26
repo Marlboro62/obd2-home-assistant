@@ -8,7 +8,7 @@ Elle fonctionne avec sa propre intégration Home Assistant, **OBD2HA** (dossier 
 
 L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec une clé créée à l'installation. Torque et les autres applications sont refusées.
 
-> Version 0.2.38, première version d'essai.
+> Version 0.2.39, première version d'essai.
 
 ## Ce qu'elle fait
 
@@ -36,7 +36,7 @@ Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement d
 
 ## Codes défaut
 
-- **Surveillance** : les codes du moteur sont relus toutes les 3 minutes. Un nouveau code est annoncé une seule fois. Dans Home Assistant, `sensor.obd2ha_<voiture>_codes_defaut` donne leur nombre, avec la liste (`codes`) et l'état du voyant (`voyant_moteur`) en attributs.
+- **Surveillance** : les codes du moteur sont relus toutes les 3 minutes. Un nouveau code est annoncé une seule fois. Dans Home Assistant, `sensor.obd2ha_<voiture>_codes_defaut` donne leur nombre, avec la liste (`codes`) et l'état du voyant (`voyant_moteur`) en attributs. `sensor.obd2ha_<voiture>_detail_des_codes_defaut` les donne en clair, par exemple « P0420 : Catalyseur : efficacité insuffisante », ou « Aucun ».
 - **Conditions** : si la voiture les a gardées, les mesures au moment du défaut (régime, vitesse, température…) sont affichées.
 - **Avant le contrôle technique** : la page indique les contrôles antipollution que la voiture n'a pas encore refaits depuis le dernier effacement. C'est une indication, pas un résultat.
 - **Numéro de série et calculateurs** : lus à la demande, et montrés seulement à l'écran.

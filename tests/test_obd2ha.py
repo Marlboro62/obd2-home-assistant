@@ -340,6 +340,31 @@ async def test_fault_codes(hass, entry, post) -> None:
     assert float(state.state) == 0 and state.attributes["codes"] == [] and state.attributes["voyant_moteur"] is False
 
 
+async def test_fault_details(hass, entry, post) -> None:
+    """Codes et significations lisibles sans ouvrir les attributs."""
+    names = {"name.kcalc_codes": "Codes défaut", "unit.kcalc_codes": ""}
+    sensor = "sensor.obd2ha_renault_detail_des_codes_defaut"
+    form = [("fault.P0420", "Catalyseur : efficacité insuffisante"), ("fault.P0171", "Mélange trop pauvre (en attente)"), ("fault.<b>", "x")]
+    await post(form, profileName="Renault", **names, kcalc_codes="2", codes="P0420,P0171,<b>")
+    state = hass.states.get(sensor)
+    assert state.state == "P0420 : Catalyseur : efficacité insuffisante ; P0171 : Mélange trop pauvre (en attente)"
+    assert state.attributes["P0420"] == "Catalyseur : efficacité insuffisante" and "<b>" not in state.attributes
+    # Gardé après un redémarrage, et par un envoi sans codes
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await post(profileName="Renault", kcalc_codes="2")
+    assert hass.states.get(sensor).state == state.state and hass.states.get(sensor).attributes["P0171"]
+    # Ancienne application : les codes seuls
+    await post(profileName="Renault", kcalc_codes="1", codes="U0100")
+    assert hass.states.get(sensor).state == "U0100"
+    many = [f"P0{n}" for n in range(300, 312)]
+    await post([(f"fault.{c}", "Ratés d'allumage sur un cylindre") for c in many], profileName="Renault", kcalc_codes="12", codes=",".join(many))
+    assert hass.states.get(sensor).state == ", ".join(many) and hass.states.get(sensor).attributes["P0311"]
+    await post(profileName="Renault", kcalc_codes="0", codes="", lamp="0")
+    state = hass.states.get(sensor)
+    assert state.state == "Aucun" and "P0311" not in state.attributes
+
+
 async def test_two_phones(hass, entry, post) -> None:
     """Deux téléphones, une seule voiture : mêmes capteurs, compteurs additionnés, position de celui qui la lit."""
     me, her = "11111111-aaaa", "22222222-bbbb"

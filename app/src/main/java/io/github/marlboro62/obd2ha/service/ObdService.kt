@@ -471,7 +471,7 @@ class ObdService : Service(), LocationListener {
     }
 
     /** Détail des codes, joint au capteur « Codes défaut » par l'intégration. */
-    private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) }.orEmpty()
+    private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) + r.all.distinctBy { it.code }.map { "fault.${it.code}" to it.meaning } }.orEmpty()
 
     /** Voiture dont Home Assistant a reçu l'état de la dashcam. */
     @Volatile private var told: String? = null

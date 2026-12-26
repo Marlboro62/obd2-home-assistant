@@ -590,6 +590,8 @@ class AppTest {
         val before = announced()
         val first = service().create().startCommand(0, 1)
         waitFor("codes envoyés", 60_000) { received.any { "kcalc_codes=3" in it && "codes=P0133%2CP0420%2CP0171" in it && "lamp=1" in it } }
+        val sent = received.last { "codes=P0133" in it }.split('&').associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        assertEquals("Catalyseur : efficacité insuffisante", sent["fault.P0420"]); assertTrue(sent["fault.P0171"]!!.endsWith("(en attente)"))
         assertEquals(before + 1, announced())
         assertTrue(Live.journal.value.last { "Nouveaux codes défaut" in it }.endsWith("P0420, P0171"))
         assertNotNull(notes.getNotification(5))
