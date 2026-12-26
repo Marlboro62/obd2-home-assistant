@@ -34,6 +34,131 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 
 Elle lit la voiture et n'y modifie rien, à une exception près : l'effacement des codes défaut du moteur, que vous confirmez à chaque fois. Pendant la lecture, la page **Codes** les affiche ; l'effacement est refusé si le moteur tourne.
 
+## Captures d'écran
+
+Toutes les valeurs sont inventées : voiture de démonstration dans Home Assistant, données d'exemple dans l'application (écrans produits par ses tests automatiques).
+
+### Dans Home Assistant
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_integration.webp" width="420" alt="L'intégration et ses voitures"><br>L'intégration et ses voitures</td>
+<td align="center" valign="top"><img src="docs/images/ha_voiture.webp" width="420" alt="Une voiture et ses capteurs"><br>Une voiture et ses capteurs</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Diagnostic, historique, codes défaut et réglages</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_diagnostic.webp" width="400" alt="Diagnostic : connexion, dashcam, hébergeurs"><br>Diagnostic : connexion, dashcam, hébergeurs</td>
+<td align="center" valign="top"><img src="docs/images/ha_historique.webp" width="400" alt="Historique des mesures"><br>Historique des mesures</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_regime.webp" width="400" alt="Une mesure en détail"><br>Une mesure en détail</td>
+<td align="center" valign="top"><img src="docs/images/ha_codes.webp" width="400" alt="Nombre de codes défaut"><br>Nombre de codes défaut</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_capteur_accident.webp" width="400" alt="Capteur « Accident »"><br>Capteur « Accident »</td>
+<td align="center" valign="top"><img src="docs/images/ha_configurer.webp" width="400" alt="Configurer"><br>Configurer</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_accident.webp" width="400" alt="Qui prévenir en cas d'accident"><br>Qui prévenir en cas d'accident</td>
+<td align="center" valign="top"><img src="docs/images/ha_pleins.webp" width="400" alt="Recevoir les pleins"><br>Recevoir les pleins</td>
+</tr>
+</table>
+
+</details>
+
+### Dans l'application
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_couleurs.webp" width="200" alt="Clair et coloré"><br>Clair et coloré</td>
+<td align="center" valign="top"><img src="docs/images/app_nuit.webp" width="200" alt="Cockpit de nuit"><br>Cockpit de nuit</td>
+<td align="center" valign="top"><img src="docs/images/app_cadrans.webp" width="200" alt="Cadrans à aiguilles"><br>Cadrans à aiguilles</td>
+<td align="center" valign="top"><img src="docs/images/app_sport.webp" width="200" alt="Sport"><br>Sport</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Conduite : voitures, mesures, pneus, alertes</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_tuiles.webp" width="200" alt="Choix de la voiture"><br>Choix de la voiture</td>
+<td align="center" valign="top"><img src="docs/images/app_sobre.webp" width="200" alt="Tableau de bord sobre"><br>Tableau de bord sobre</td>
+<td align="center" valign="top"><img src="docs/images/app_detail.webp" width="200" alt="Mesures par famille"><br>Mesures par famille</td>
+<td align="center" valign="top"><img src="docs/images/app_pneus.webp" width="200" alt="Pression des pneus"><br>Pression des pneus</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_exces.webp" width="200" alt="Excès de vitesse"><br>Excès de vitesse</td>
+<td align="center" valign="top"><img src="docs/images/app_zone.webp" width="200" alt="Zone de danger"><br>Zone de danger</td>
+<td align="center" valign="top"><img src="docs/images/app_tete_haute.webp" width="200" alt="Tête haute (reflet)"><br>Tête haute (reflet)</td>
+<td align="center" valign="top"><img src="docs/images/app_chronos.webp" width="200" alt="Chronos, sur circuit"><br>Chronos, sur circuit</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Accident et SOS</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_alerte_sos.webp" width="200" alt="L'alerte"><br>L'alerte</td>
+<td align="center" valign="top"><img src="docs/images/app_essai_sos.webp" width="200" alt="Un essai"><br>Un essai</td>
+<td align="center" valign="top"><img src="docs/images/app_reglages_sos.webp" width="200" alt="Les réglages"><br>Les réglages</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Codes défaut et trajets</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_codes.webp" width="200" alt="Codes et conditions"><br>Codes et conditions</td>
+<td align="center" valign="top"><img src="docs/images/app_identite.webp" width="200" alt="Effacement des codes"><br>Effacement des codes</td>
+<td align="center" valign="top"><img src="docs/images/app_courbe.webp" width="200" alt="Trajet : tracé et courbe"><br>Trajet : tracé et courbe</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Dashcam, envois et réglages</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_dashcam.webp" width="200" alt="Dashcam"><br>Dashcam</td>
+<td align="center" valign="top"><img src="docs/images/app_destinations.webp" width="200" alt="Envoi des vidéos"><br>Envoi des vidéos</td>
+<td align="center" valign="top"><img src="docs/images/app_progression_direct.webp" width="200" alt="Avancement de l'envoi"><br>Avancement de l'envoi</td>
+<td align="center" valign="top"><img src="docs/images/app_vpn.webp" width="200" alt="VPN WireGuard"><br>VPN WireGuard</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_pids.webp" width="200" alt="PID constructeur"><br>PID constructeur</td>
+<td align="center" valign="top"><img src="docs/images/app_prix.webp" width="200" alt="Carburants et prix"><br>Carburants et prix</td>
+<td align="center" valign="top"><img src="docs/images/app_upload.webp" width="200" alt="Lien avec Home Assistant"><br>Lien avec Home Assistant</td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>Édition Lite</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_voitures_lite.webp" width="200" alt="Une seule voiture"><br>Une seule voiture</td>
+<td align="center" valign="top"><img src="docs/images/app_demo_lite.webp" width="200" alt="Voiture de démonstration"><br>Voiture de démonstration</td>
+</tr>
+</table>
+
+</details>
+
 ## Codes défaut
 
 - **Surveillance** : les codes du moteur sont relus toutes les 3 minutes. Un nouveau code est annoncé une seule fois. Dans Home Assistant, `sensor.obd2ha_<voiture>_codes_defaut` donne leur nombre, avec la liste (`codes`) et l'état du voyant (`voyant_moteur`) en attributs. `sensor.obd2ha_<voiture>_detail_des_codes_defaut` les donne en clair, par exemple « P0420 : Catalyseur : efficacité insuffisante », ou « Aucun ».
