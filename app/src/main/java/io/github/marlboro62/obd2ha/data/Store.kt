@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.core.Counters
+import io.github.marlboro62.obd2ha.core.LinkType
 import io.github.marlboro62.obd2ha.core.Payload
 import io.github.marlboro62.obd2ha.core.Vehicle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,10 +58,14 @@ class Store(context: Context) : ConfigStore {
         return Edition.allowed(read)
     }
 
+    /** Une démo créée dans Home Assistant n'y reste pas une fois supprimée ou renommée ici. Avec une autre adresse, il n'y a rien à y retirer. */
+    private fun gone(old: Config, c: Config): Set<String> = if (old.url != c.url) emptySet() else c.gone +
+        old.vehicles.filter { v -> v.link == LinkType.DEMO && v.haName.isNotEmpty() && c.vehicles.none { it.id == v.id && it.name == v.name } }.map { it.name }
+
     @Synchronized
     override fun update(change: (Config) -> Config) {
         val old = state.value.vehicles.associateBy { it.id }
-        val next = Edition.allowed(change(state.value)).let { c -> c.copy(vehicles = c.vehicles.map { Counters.follow(old[it.id], it) }) }
+        val next = Edition.allowed(change(state.value)).let { c -> c.copy(vehicles = c.vehicles.map { Counters.follow(old[it.id], it) }, gone = gone(state.value, c)) }
         if (next == state.value) return
         val out = file.startWrite()
         try {

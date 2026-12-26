@@ -1,5 +1,7 @@
 package io.github.marlboro62.obd2ha.core
 
+import io.github.marlboro62.obd2ha.Edition
+
 enum class LinkType { CLASSIC, BLE, WIFI, DEMO }
 
 data class Vehicle(
@@ -42,8 +44,8 @@ data class Vehicle(
     /** Variation du niveau du réservoir notée ici, pleins exclus. */
     val drift: Double = 0.0,
 ) {
-    /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. */
-    val named: Boolean get() = name.isNotBlank() && link != LinkType.DEMO
+    /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. La Lite y montre aussi sa démo. */
+    val named: Boolean get() = name.isNotBlank() && (link != LinkType.DEMO || Edition.lite)
     /** Mauvais adaptateur : la voiture garde tout le reste. */
     fun unplugged() = copy(link = LinkType.CLASSIC, address = "", adapterName = "", lastProtocol = "")
     val ready: Boolean get() = name.isNotBlank() && (link == LinkType.DEMO || address.isNotBlank())

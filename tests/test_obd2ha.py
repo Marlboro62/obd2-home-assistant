@@ -493,3 +493,46 @@ async def test_link_and_diagnostics(hass, entry, post) -> None:
     registry = er.async_get(hass)
     for entity in (link, "sensor.obd2ha_mercedes_etat", "binary_sensor.obd2ha_mercedes_dashcam", "binary_sensor.obd2ha_mercedes_micro_dashcam"):
         assert registry.async_get(entity).entity_category == "diagnostic"
+
+
+async def test_demo_comes_and_goes(hass, entry, post) -> None:
+    """La démo de la Lite crée ses capteurs et les retire, sans jamais toucher à une vraie voiture."""
+    names = {"name.kc": "Régime moteur", "unit.kc": "tr/min"}
+    rpm = "sensor.obd2ha_demo_regime_moteur"
+    # Pas annoncée : ses valeurs ne créent rien
+    assert await post(profileName="Démo", demo="1", kc="800", **names) == "OBD2HA gone"
+    assert devices(hass, entry) == []
+    assert await post(profileName="Démo", demo="new") == "OBD2HA created+demo:Démo"
+    assert await post(profileName="Démo", demo="1", kc="800", **names) == "OBD2HA existing+demo:Démo"
+    assert float(hass.states.get(rpm).state) == 800
+    # Toujours reconnue comme démo après un redémarrage
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await post(profileName="Démo", demo="delete") == "OBD2HA deleted:Démo"
+    assert devices(hass, entry) == []
+    assert hass.states.get(rpm) is None
+    assert not er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    # Un envoi en retard ne la recrée pas, une seconde suppression ne gêne pas
+    assert await post(profileName="Démo", demo="1", kc="800", **names) == "OBD2HA gone"
+    assert await post(profileName="Démo", demo="delete") == "OBD2HA deleted:Démo"
+    assert devices(hass, entry) == []
+    # Recréée ensuite sous le même nom, elle fonctionne
+    await post(profileName="Démo", demo="new")
+    await post(profileName="Démo", demo="1", kc="900", **names)
+    assert float(hass.states.get(rpm).state) == 900
+
+
+async def test_demo_never_touches_a_real_car(hass, entry, post) -> None:
+    names = {"name.kc": "Régime moteur", "unit.kc": "tr/min"}
+    await post(profileName="Mercedes", kc="800", **names)
+    for demo in ("new", "1", "delete"):
+        assert await post(profileName="Mercedes", demo=demo, kc="5000") == "OBD2HA taken"
+    assert devices(hass, entry) == ["Mercedes"]
+    assert float(hass.states.get("sensor.obd2ha_mercedes_regime_moteur").state) == 800
+    # Une démo devenue vraie voiture n'est plus supprimable par l'application, même après un redémarrage
+    await post(profileName="Démo", demo="new")
+    await post(profileName="Démo", kc="700", **names)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await post(profileName="Démo", demo="delete") == "OBD2HA taken"
+    assert devices(hass, entry) == ["Démo", "Mercedes"]

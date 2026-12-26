@@ -41,6 +41,8 @@ from .const import (
     KEY_GPS_SPEED,
     MAX_NAME,
     MAX_VEHICLES,
+    MODEL,
+    MODEL_DEMO,
     O2_TRIMS,
     O2_UNUSED,
     POSITION_KEYS,
@@ -67,6 +69,7 @@ class Vehicle:
 
     slug: str
     name: str
+    demo: bool = False  # créée par la démonstration de l'application
     # clé -> (nom, unité), annoncés par l'application
     described: dict[str, tuple[str, str]] = field(default_factory=lambda: dict(BUILTIN))
     sensors: set[str] = field(default_factory=set)
@@ -79,7 +82,7 @@ class Vehicle:
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(identifiers={(DOMAIN, self.slug)}, name=self.name, manufacturer="OBD2HA", model="Voiture (OBD2)")
+        return DeviceInfo(identifiers={(DOMAIN, self.slug)}, name=self.name, manufacturer="OBD2HA", model=MODEL_DEMO if self.demo else MODEL)
 
 
 @dataclass
@@ -131,7 +134,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
         for domain, slug in device.identifiers:
             if domain == DOMAIN:
-                hub.vehicles[slug] = Vehicle(slug, device.name or slug)
+                hub.vehicles[slug] = Vehicle(slug, device.name or slug, device.model == MODEL_DEMO)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -162,6 +165,12 @@ def unused_trim(key: str, value: str) -> bool:
 
 
 @callback
+def _forget(hub: Hub, slug: str) -> None:
+    hub.vehicles.pop(slug, None)
+    hub.counters.forget(slug)
+
+
+@callback
 def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]) -> str:
     """Traite un envoi et dit à l'application ce qui en a été fait."""
     name = data.get("profileName", "")
@@ -173,14 +182,33 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         return "invalid"
 
     hub = entry.runtime_data
+    # Démonstration : « new » la crée, « 1 » envoie ses valeurs, « delete » la retire
+    demo = data.get("demo", "")
+    if demo:
+        known = hub.vehicles.get(slug)
+        if known is not None and not known.demo:
+            return "taken"  # jamais de valeurs inventées dans une vraie voiture, ni sa suppression
+        if demo == "delete":
+            if known is not None:
+                _forget(hub, slug)
+                devices = dr.async_get(hass)
+                if device := devices.async_get_device(identifiers={(DOMAIN, slug)}):
+                    devices.async_remove_device(device.id)
+            return f"deleted:{name}"
+        if known is None and demo != "new":
+            return "gone"  # un envoi en retard ne recrée pas une démo supprimée
     created = (vehicle := hub.vehicles.get(slug)) is None
     if vehicle is None:
         if len(hub.vehicles) >= MAX_VEHICLES:
             return "limit"
-        vehicle = hub.vehicles[slug] = Vehicle(slug, name)
+        vehicle = hub.vehicles[slug] = Vehicle(slug, name, bool(demo))
         dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **vehicle.device_info)
         async_dispatcher_send(hass, SIGNAL_NEW_VEHICLE, vehicle)
         _LOGGER.info("Nouvelle voiture : %s", name)
+    elif vehicle.demo and not demo:
+        # La démo est devenue une vraie voiture : l'application ne peut plus la retirer
+        vehicle.demo = False
+        dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **vehicle.device_info)
 
     described: dict[str, tuple[str, str]] = {}
     for key, value in data.items():
@@ -231,7 +259,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     if VALID_LINK.match(link := data.get("via", "")) and (vehicle.reader is None or vehicle.reader[0] == phone or not other):
         async_dispatcher_send(hass, SIGNAL_LINK.format(slug), link)
     # « names » : mesures reçues sans leur nom (capteur supprimé…), l'application les renvoie
-    status = ["created" if created else "existing", *["removed"] * bool(gone), *["names"] * missing, *["elsewhere"] * elsewhere]
+    status = ["created" if created else "existing", *["demo"] * bool(demo), *["removed"] * bool(gone), *["names"] * missing, *["elsewhere"] * elsewhere]
     answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
@@ -247,8 +275,7 @@ async def async_remove_config_entry_device(hass: HomeAssistant, entry: Obd2haCon
     """Une voiture se supprime depuis sa page ; elle reviendra si l'application l'envoie encore."""
     for domain, slug in device.identifiers:
         if domain == DOMAIN:
-            entry.runtime_data.vehicles.pop(slug, None)
-            entry.runtime_data.counters.forget(slug)
+            _forget(entry.runtime_data, slug)
     return True
 
 

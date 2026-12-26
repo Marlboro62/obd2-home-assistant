@@ -85,6 +85,7 @@ class LiteTest {
         else {
             received += String(body)
             val asked = String(body).split('&').any { it == "fill=" }
+            val status = when { "demo=delete" in String(body) -> "deleted"; "demo=" in String(body) -> "$status+demo"; else -> status }
             c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length + if (asked) fill.length else 0}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault${if (asked) fill else ""}".toByteArray())
         }
         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
@@ -170,5 +171,54 @@ class LiteTest {
         val names = received.flatMap { r -> r.split('&').map { it.substringBefore('=') } }.toSet()
         assertTrue("profileName" in names)
         assertEquals(emptySet<String>(), names intersect setOf("fill", "phone", "own", "cam", "cam_on", "mic", "backup", "host"))
+    }
+
+    /** La démo crée ses capteurs dans Home Assistant ; supprimée ici, elle en est retirée, même après une coupure. */
+    @Test fun demo() {
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = false) }
+        ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Ajouter une voiture de démonstration").performClick(); ui.waitForIdle()
+        app.draft.commit()
+        waitFor("démo créée") { app.store.config.value.vehicles.singleOrNull()?.haName == "Renault" }
+        assertTrue(received.any { "demo=new" in it })
+        // Sans l'avoir choisie : c'est la seule voiture
+        val service = service().create().startCommand(0, 1)
+        waitFor("valeurs de la démo") { received.count { "kc=" in it } >= 2 && Live.status.value.ha.light == Light.OK }
+        assertTrue(received.all { "demo=" in it })
+        service.destroy(); Thread.sleep(500)
+
+        ui.onNodeWithText("Démo").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("envoyées à Home Assistant", substring = true).assertExists(); shot("lite_11_demo")
+        haDown = true
+        app.draft.delete(app.store.config.value.vehicles[0].id)
+        assertEquals(setOf("Démo"), app.store.config.value.gone); assertTrue(app.store.config.value.vehicles.isEmpty())
+        Thread.sleep(800); assertEquals(setOf("Démo"), app.store.config.value.gone)
+        assertEquals(setOf("Démo"), Json.read(Json.write(app.store.config.value)).gone)
+        haDown = false; received.clear(); app.register()
+        waitFor("démo retirée") { app.store.config.value.gone.isEmpty() }
+        assertEquals(1, received.size); assertTrue("demo=delete" in received[0])
+
+        // Renommée : l'ancienne est retirée. Devenue vraie voiture : rien n'est retiré
+        app.store.update { it.copy(vehicles = listOf(Vehicle("d", "Démo", LinkType.DEMO, haName = "Démo"))) }
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(name = "Essai", haName = "") }) }
+        assertEquals(setOf("Démo"), app.store.config.value.gone)
+        app.store.update { c -> c.copy(gone = emptySet(), vehicles = c.vehicles.map { it.copy(haName = "Essai") }) }
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(link = LinkType.WIFI, address = "127.0.0.1:1") }) }
+        app.store.update { it.copy(vehicles = emptyList()) }
+        assertTrue(app.store.config.value.gone.isEmpty())
+    }
+
+    /** Une intégration plus ancienne ne reconnaît pas la démo : l'appli le dit et ne lui demandera pas de la supprimer. */
+    @Test fun demoRefusee() {
+        val v = Vehicle("d", "Démo", LinkType.DEMO)
+        fun answer(text: String): HaSender.Registration { val port = serve { c ->
+            val r = c.getInputStream().bufferedReader(); val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+            repeat(head.first { it.startsWith("Content-Length", true) }.substringAfter(':').trim().toInt()) { r.read() }
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${text.length}\r\nConnection: close\r\n\r\n$text".toByteArray())
+            c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
+        }; return HaSender("http://127.0.0.1:$port/api/webhook/0123456789abcdef#$KEY").register(v) }
+        answer("OBD2HA created:Demo").let { assertNull(it.name); assertTrue(it.message.startsWith("Mets à jour")) }
+        answer("OBD2HA taken").let { assertNull(it.name); assertTrue("vraie voiture" in it.message) }
+        answer("OBD2HA created+demo:Demo").let { assertEquals("Demo", it.name) }
     }
 }

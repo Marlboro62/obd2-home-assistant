@@ -25,6 +25,8 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     var others: Counters? = null; private set
     /** Position laissée de côté : un autre téléphone lit la voiture en ce moment. */
     val readElsewhere: Boolean get() = "elsewhere" in status.split('+')
+    /** Démo inconnue de Home Assistant : elle est à annoncer avant d'envoyer ses valeurs. */
+    val missing: Boolean get() = status == "gone"
     private var status = ""
     private var car = ""
 
@@ -34,6 +36,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
         Result.UnknownWebhook -> Registration(null, UNKNOWN)
         Result.Ok -> {
             val removed = "removed" in status.split('+')
+            if (v.link == LinkType.DEMO && "demo" !in status.split('+')) return Registration(null, "Mets à jour l'intégration OBD2HA dans Home Assistant pour y voir la démo")
             Registration(car, when {
                 v.removed.isNotEmpty() && !removed -> "Mets à jour l'intégration OBD2HA dans Home Assistant pour y retirer les capteurs supprimés"
                 status.startsWith("created") -> "Créée dans Home Assistant"
@@ -41,6 +44,9 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
             }, removed)
         }
     }
+
+    /** Retire de Home Assistant une démo supprimée ici ; une vraie voiture du même nom y reste. Renvoie false s'il faut réessayer. */
+    fun forget(name: String): Boolean = sendPatiently(listOf("profileName" to name, "demo" to "delete")) == Result.Ok || status == "taken"
 
     /** Pour un envoi unique : une brève coupure du réseau ne le fait pas échouer. Les envois en boucle, eux, reprennent d'eux-mêmes. */
     fun sendPatiently(form: List<Pair<String, String>>): Result {
@@ -54,7 +60,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     fun send(form: List<Pair<String, String>>): Result {
-        fill = null; others = null
+        fill = null; others = null; status = ""
         val r = request(form) { text ->
             val answer = text.removePrefix(PREFIX).substringBefore('\n')
             for (line in text.lines().drop(1)) if (line.startsWith(OTHERS)) others = Counters.parse(line.removePrefix(OTHERS)) else if (line.isNotEmpty()) fill = Fill.parse(line)
@@ -64,6 +70,8 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
         if (r != Result.Ok) return r
         return when (status) {
             "invalid" -> Result.Failed("Nom de voiture refusé par Home Assistant : 60 caractères au plus, avec des lettres ou des chiffres")
+            "taken" -> Result.Failed("Une vraie voiture porte déjà ce nom dans Home Assistant : renomme la démo")
+            "gone" -> Result.Failed("Démo à créer dans Home Assistant")
             "limit" -> Result.Failed("Trop de voitures dans Home Assistant")
             else -> r
         }

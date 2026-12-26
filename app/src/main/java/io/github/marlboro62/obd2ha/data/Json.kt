@@ -86,6 +86,8 @@ data class Config(
     val vpnWifi: Boolean = false,
     /** Numéro tiré au hasard : distingue les téléphones d'une même voiture. */
     val phone: String = "",
+    /** Démos supprimées ou renommées ici, encore à retirer de Home Assistant. */
+    val gone: Set<String> = emptySet(),
 ) {
     val camLens: Lens get() = if (camFront) camFrontLens else camBackLens
     val clouds: List<Cloud> get() = listOf(cloud, cloud2, cloud3)
@@ -111,7 +113,7 @@ object Json {
         .put("remind", c.remind).put("nightLook", c.nightLook).put("map", c.map)
         .put("vpn", c.vpn).put("vpnTunnel", c.vpnTunnel).put("vpnTunnel2", c.vpnTunnel2).put("vpnWifi", c.vpnWifi)
         .put("cam", c.cam).put("camSound", c.camSound).put("camFront", c.camFront).put("camBackLens", lens(c.camBackLens)).put("camFrontLens", lens(c.camFrontLens)).put("camSport", c.camSport).put("camGb", c.camGb).put("camShock", c.camShock).put("camText", c.camText).put("driver", c.driver).put("camTold", c.camTold)
-        .put("cloud", cloud(c.cloud)).put("cloud2", cloud(c.cloud2)).put("cloud3", cloud(c.cloud3)).put("phone", c.phone)
+        .put("cloud", cloud(c.cloud)).put("cloud2", cloud(c.cloud2)).put("cloud3", cloud(c.cloud3)).put("phone", c.phone).put("gone", JSONArray(c.gone.toList()))
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
 
@@ -136,6 +138,7 @@ object Json {
             camFront = o.optBoolean("camFront"), camBackLens = lens(o.optJSONObject("camBackLens"), if (o.optBoolean("camHd")) Lens(Definition.FHD) else Lens()), camFrontLens = lens(o.optJSONObject("camFrontLens"), Lens()), camSport = o.optBoolean("camSport"),
             camGb = o.optInt("camGb", 5).coerceIn(1, 500),
             camShock = o.optDouble("camShock", 2.0).coerceIn(0.5, 10.0), camText = o.optBoolean("camText", true), driver = o.optString("driver"), camTold = o.optString("camTold"), cloud = o.optJSONObject("cloud")?.let(::cloud) ?: Cloud(), cloud2 = o.optJSONObject("cloud2")?.let(::cloud) ?: Cloud(), cloud3 = o.optJSONObject("cloud3")?.let(::cloud) ?: Cloud(), phone = o.optString("phone"),
+            gone = o.optJSONArray("gone")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         )
     }
 
@@ -231,7 +234,7 @@ object Backup {
     private fun own(now: Cloud, saved: Cloud) = if (saved == now.open()) now else saved
 
     /** Remplace tout, sauf le conducteur : la sauvegarde peut venir du téléphone d'un autre. L'adresse actuelle reste si la sauvegarde n'en contient pas, et les voitures sont annoncées à nouveau. */
-    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, cloud = own(now.cloud, saved.cloud), cloud2 = own(now.cloud2, saved.cloud2), cloud3 = own(now.cloud3, saved.cloud3), phone = Counters.newPhone(), driver = now.driver, camTold = "", vehicles = saved.vehicles.map { Counters.handOver(it).copy(haName = "", synced = "") })
+    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, cloud = own(now.cloud, saved.cloud), cloud2 = own(now.cloud2, saved.cloud2), cloud3 = own(now.cloud3, saved.cloud3), phone = Counters.newPhone(), driver = now.driver, camTold = "", gone = now.gone, vehicles = saved.vehicles.map { Counters.handOver(it).copy(haName = "", synced = "") })
 }
 
 private const val CAM_OFF = "false|false|"

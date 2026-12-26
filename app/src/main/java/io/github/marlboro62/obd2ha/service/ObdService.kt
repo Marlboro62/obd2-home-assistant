@@ -109,7 +109,7 @@ class ObdService : Service(), LocationListener {
         launch { limits() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {
-            val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO) }
+            val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO || config.vehicles.size == 1) }
             if (candidates.isEmpty()) {
                 Live.set { it.copy(adapter = Line(Light.WAIT, "À choisir dans Voitures")) }
                 delay(5_000); continue
@@ -237,13 +237,13 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + ("via" to (application as App).vpn.via()) + camera(v.name) + shared(v))
+            val r = ha.send(payload!!.second.position(f) + Payload.mark(v) + ("via" to (application as App).vpn.via()) + camera(v.name) + shared(v))
             (application as App).receive(v.id, ha)
             currentCoroutineContext().ensureActive()
             when (r) {
                 HaSender.Result.Ok -> { pacer.sent(f, now); Live.set { it.copy(ha = Line(Light.OK, if (ha.readElsewhere) "${v.name} est lue par un autre téléphone" else "Position de ${v.name} reçue"), sent = it.sent + 1) } }
                 HaSender.Result.UnknownWebhook -> { error(HaSender.UNKNOWN); delay(5_000) }
-                is HaSender.Result.Failed -> { error(r.reason); delay(3_000) }
+                is HaSender.Result.Failed -> { error(r.reason); if (ha.missing) (application as App).register(all = true); delay(3_000) }
             }
         }
     }
@@ -431,7 +431,7 @@ class ObdService : Service(), LocationListener {
     private fun say(text: String) { if (speechReady) speech?.speak(text, TextToSpeech.QUEUE_ADD, null, text) }
 
     private suspend fun send(v: Vehicle, groups: List<PidGroup>) {
-        if (v.link == LinkType.DEMO) { Live.set { it.copy(ha = Line(Light.OFF, "Démo : rien n'est envoyé")) }; return }
+        if (v.link == LinkType.DEMO && !Edition.lite) { Live.set { it.copy(ha = Line(Light.OFF, "Démo : rien n'est envoyé")) }; return }
         var pids = v.pids
         var payload = Payload(v.name, pids)
         var named = false
@@ -445,16 +445,17 @@ class ObdService : Service(), LocationListener {
             val ha = HaSender(config.url)
             // Un PID supprimé pendant la lecture ne doit pas recréer son capteur
             val current = config.vehicles.find { it.id == v.id }
+            if (v.link == LinkType.DEMO && current == null) return
             val now = current?.pids ?: emptyList()
             if (now !== pids) { pids = now; payload = Payload(v.name, pids) }
             // Les noms partent avant les valeurs, puis si Home Assistant les redemande
             val names = if (named) null else payload.names(groups)
-            var result: HaSender.Result = names?.let { ha.send(it) } ?: HaSender.Result.Ok
+            var result: HaSender.Result = names?.let { ha.send(it + Payload.mark(v)) } ?: HaSender.Result.Ok
             if (result == HaSender.Result.Ok) {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + codes() + ("via" to (application as App).vpn.via()) + camera(v.name) + shared(current ?: v))
+                result = ha.send(values + Payload.mark(v) + codes() + ("via" to (application as App).vpn.via()) + camera(v.name) + shared(current ?: v))
                 (application as App).receive(v.id, ha)
                 if (ha.namesWanted) named = false
             }
@@ -462,7 +463,7 @@ class ObdService : Service(), LocationListener {
             when (val r = result) {
                 HaSender.Result.Ok -> Live.set { it.copy(ha = Line(Light.OK, "Données reçues"), sent = it.sent + 1) }
                 HaSender.Result.UnknownWebhook -> error(HaSender.UNKNOWN)
-                is HaSender.Result.Failed -> error(r.reason)
+                is HaSender.Result.Failed -> { error(r.reason); if (ha.missing) { named = false; (application as App).register(all = true) } }
             }
             // Pas de rattrapage après une coupure : Home Assistant daterait les anciennes valeurs de maintenant
             delay((config.intervalS * 1000L - (System.currentTimeMillis() - t)).coerceAtLeast(if (result == HaSender.Result.Ok) 200 else 3_000))

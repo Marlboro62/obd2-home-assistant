@@ -24,6 +24,8 @@ HEADER_NONCE: Final = "X-OBD2HA-Nonce"
 HEADER_SIGNATURE: Final = "X-OBD2HA-Signature"
 CLOCK_SECONDS: Final = 600  # écart d'horloge accepté entre le téléphone et Home Assistant
 
+MODEL: Final = "Voiture (OBD2)"
+MODEL_DEMO: Final = "Voiture de démonstration"
 MAX_VEHICLES: Final = 20
 MAX_SENSORS: Final = 500
 MAX_NAME: Final = 60

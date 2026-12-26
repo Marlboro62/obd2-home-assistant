@@ -18,6 +18,7 @@ class Draft(private val store: Store) : ConfigStore {
     val revision = MutableStateFlow(0)
     override val trips: File get() = store.trips
     var onCommit: () -> Unit = {}
+    var onDelete: () -> Unit = {}
 
     init { store.onChange = ::follow }
 
@@ -25,7 +26,7 @@ class Draft(private val store: Store) : ConfigStore {
     override fun update(change: (Config) -> Config) = synchronized(store) { set(change(state.value)) }
 
     /** Supprimer une voiture est déjà confirmé à l'écran : c'est immédiat. */
-    override fun delete(id: String) = synchronized(store) { super.delete(id); store.delete(id) }
+    override fun delete(id: String) { synchronized(store) { super.delete(id); store.delete(id) }; onDelete() }
 
     override fun commit() {
         synchronized(store) {

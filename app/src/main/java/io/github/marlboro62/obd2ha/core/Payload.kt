@@ -77,7 +77,10 @@ class Payload(
 
         /** Voiture à créer ou à mettre à jour dans Home Assistant : noms actuels, capteurs à créer sans attendre de valeur et capteurs à retirer. */
         fun sync(v: Vehicle): List<Pair<String, String>> =
-            listOf("profileName" to v.name) + describe(customKeys(v.pids)) + creates(v) + v.removed.map { "remove.$it" to "1" }
+            listOf("profileName" to v.name) + (if (v.link == LinkType.DEMO) listOf("demo" to "new") else emptyList()) + describe(customKeys(v.pids)) + creates(v) + v.removed.map { "remove.$it" to "1" }
+
+        /** À joindre à chaque envoi : Home Assistant ne mélange jamais une démo et une vraie voiture. */
+        fun mark(v: Vehicle) = if (v.link == LinkType.DEMO) listOf("demo" to "1") else emptyList()
 
         private fun creates(v: Vehicle) = customKeys(v.pids).filterValues { it.enabled && it.problem() == null }.keys.map { "create.$it" to "1" }
 

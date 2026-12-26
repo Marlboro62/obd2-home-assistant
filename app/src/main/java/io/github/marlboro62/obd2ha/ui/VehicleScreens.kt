@@ -32,6 +32,7 @@ import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.Edition
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.data.ConfigStore
+import io.github.marlboro62.obd2ha.service.ObdService
 import java.util.UUID
 
 @Composable
@@ -112,7 +113,10 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
         "adapter" -> AdapterDialog(v, { dialog = "" }) { save(it); dialog = "" }
         "lists" -> ListsDialog(context, { dialog = "" }) { name, text -> dialog = ""; import(name, text, limits = true) }
         "standard" -> StandardDialog(v, { dialog = "" }, ::save)
-        "delete" -> Confirm("Supprimer ${v.name.ifBlank { "cette voiture" }} ?", "Ses réglages et ses PID sont effacés du téléphone. Home Assistant n'est pas touché.", "Supprimer", { dialog = "" }) { store.delete(v.id); close() }
+        "delete" -> Confirm("Supprimer ${v.name.ifBlank { "cette voiture" }} ?", if (v.link == LinkType.DEMO && v.haName.isNotEmpty()) "Elle est effacée du téléphone, et ses capteurs sont retirés de Home Assistant." else "Ses réglages et ses PID sont effacés du téléphone. Home Assistant n'est pas touché.", "Supprimer", { dialog = "" }) {
+            if (running && v.link == LinkType.DEMO) ObdService.stop(context)
+            store.delete(v.id); close()
+        }
         "clear" -> Confirm("Retirer tous les PID constructeur ?", "Les ${v.pids.size} PID de cette voiture sont retirés de l'appli, et leurs capteurs de Home Assistant.", "Retirer", { dialog = "" }) { save(v.copy(pids = emptyList())) }
         "pid" -> PidDialog(v.pids.getOrNull(pidIndex), { dialog = "" }, { p ->
             save(v.copy(pids = if (pidIndex in v.pids.indices) v.pids.toMutableList().also { it[pidIndex] = p } else v.pids + p)); dialog = ""
@@ -145,7 +149,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 } else if (part == Part.ALL) ProfileSection(store, v)
                 if (part != Part.PIDS) {
                 Section("Adaptateur OBD2")
-                if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, rien n'est envoyé. Choisis un adaptateur pour en faire une vraie voiture, tes PID sont gardés.")
+                if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, " + (if (Edition.lite) "envoyées à Home Assistant pour essayer. En la supprimant, tu retires aussi ses capteurs." else "rien n'est envoyé.") + " Choisis un adaptateur pour en faire une vraie voiture, tes PID sont gardés.")
                 if (v.address.isNotBlank()) Text(listOf(v.adapterName, v.address).filter { it.isNotBlank() }.distinct().joinToString(" · "))
                 if (v.address.isBlank()) Button({ dialog = "adapter" }, Modifier.fillMaxWidth()) { Text("Rechercher l'adaptateur") }
                 else {

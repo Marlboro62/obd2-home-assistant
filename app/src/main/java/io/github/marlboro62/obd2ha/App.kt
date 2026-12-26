@@ -55,7 +55,7 @@ class App : Application() {
         store = Store(this)
         zones = ZoneSource(filesDir, { resources.openRawResource(R.raw.zones) })
         kinds = store.config.value.clouds.map { it.kind }
-        draft = Draft(store).apply { onCommit = { register(); tellCamera(); renewed(); planUploads() } }
+        draft = Draft(store).apply { onCommit = { register(); tellCamera(); renewed(); planUploads() }; onDelete = { register() } }
         planUploads()
     }
 
@@ -77,8 +77,15 @@ class App : Application() {
                 val c = store.config.value
                 if (HaSender.problem(c.url) != null) return@withLock
                 val cars = c.vehicles.filter { it.named && (all || it.haName.isEmpty() || it.removed.isNotEmpty() || it.synced != Payload.signature(it)) }
-                if (cars.isNotEmpty()) { vpn.hold("fiche"); vpn.await() }
-                try { for (v in cars) {
+                if (cars.isNotEmpty() || c.gone.isNotEmpty()) { vpn.hold("fiche"); vpn.await() }
+                try {
+                    // D'abord les retraits : une démo recréée sous le même nom ne doit pas disparaître ensuite
+                    for (name in c.gone) {
+                        if (!HaSender(c.url).forget(name)) return@withLock
+                        store.update { if (it.url == c.url) it.copy(gone = it.gone - name) else it }
+                        Live.log("$name : retirée de Home Assistant")
+                    }
+                    for (v in cars) {
                     val r = HaSender(c.url).register(v)
                     registrations.update { it + (v.id to r.message) }
                     Live.log("${v.name} : ${r.message}")
@@ -102,7 +109,7 @@ class App : Application() {
                 val now = c.camState
                 if (HaSender.problem(c.url) != null || Live.status.value.running || cars.isEmpty() || now == c.camTold || c.camSilent) return@withLock
                 val said = CamState(problem = "Lecture arrêtée").report(c.cam, c.clouds)
-                if (cars.all { HaSender(c.url).sendPatiently(listOf("profileName" to it.name, "phone" to c.phone) + said) == HaSender.Result.Ok }) store.update { it.copy(camTold = now) }
+                if (cars.all { HaSender(c.url).sendPatiently(listOf("profileName" to it.name, "phone" to c.phone) + Payload.mark(it) + said) == HaSender.Result.Ok }) store.update { it.copy(camTold = now) }
             }
         }
     }
