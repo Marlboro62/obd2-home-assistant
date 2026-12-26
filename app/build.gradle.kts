@@ -18,7 +18,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.marlboro62.obd2ha" + if (lite) ".lite" else ""
+        // Définitif pour la Lite dès son premier envoi sur Google Play
+        applicationId = if (lite) "io.github.m62apps.obd2ha.lite" else "io.github.marlboro62.obd2ha"
         buildConfigField("boolean", "LITE", "$lite")
         minSdk = 26
         targetSdk = 36
