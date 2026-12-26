@@ -203,8 +203,9 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
             if known is not None:
                 _forget(hub, slug)
                 devices = dr.async_get(hass)
-                if device := devices.async_get_device(identifiers={(DOMAIN, slug)}):
-                    devices.async_remove_device(device.id)
+                for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+                    if (DOMAIN, slug) in device.identifiers:
+                        devices.async_remove_device(device.id)
             return f"deleted:{name}"
         if known is None and demo != "new":
             return "gone"  # un envoi en retard ne recrée pas une démo supprimée

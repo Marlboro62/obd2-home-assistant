@@ -310,7 +310,7 @@ class FaultDetailSensor(RestoreEntity, SensorEntity):
 
     _attr_should_poll = False
     _attr_has_entity_name = True
-    _attr_name = "Détail des codes défaut"
+    _attr_name = "Défauts"
     _attr_icon = "mdi:engine-outline"
 
     def __init__(self, vehicle: Vehicle) -> None:

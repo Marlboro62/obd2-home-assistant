@@ -348,6 +348,7 @@ async def test_fault_details(hass, entry, post) -> None:
     await post(form, profileName="Renault", **names, kcalc_codes="2", codes="P0420,P0171,<b>")
     state = hass.states.get(sensor)
     assert state.state == "P0420 : Catalyseur : efficacité insuffisante ; P0171 : Mélange trop pauvre (en attente)"
+    assert state.attributes["friendly_name"] == "Renault Défauts"
     assert state.attributes["P0420"] == "Catalyseur : efficacité insuffisante" and "<b>" not in state.attributes
     # Gardé après un redémarrage, et par un envoi sans codes
     assert await hass.config_entries.async_reload(entry.entry_id)
