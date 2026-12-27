@@ -1,0 +1,2 @@
+• Une erreur pendant la lecture ne ferme plus l'application
+• Après un plantage, le journal en garde la trace, à copier et envoyer si tu le veux

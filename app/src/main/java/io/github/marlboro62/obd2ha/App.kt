@@ -11,6 +11,8 @@ import io.github.marlboro62.obd2ha.core.Vehicle
 import io.github.marlboro62.obd2ha.core.ZoneSource
 import io.github.marlboro62.obd2ha.core.reported
 import io.github.marlboro62.obd2ha.data.Draft
+import io.github.marlboro62.obd2ha.data.LastCrash
+import io.github.marlboro62.obd2ha.data.Report
 import io.github.marlboro62.obd2ha.data.Store
 import io.github.marlboro62.obd2ha.service.Live
 import kotlinx.coroutines.CoroutineScope
@@ -44,9 +46,20 @@ open class App : Application() {
     /** Dernière réponse de Home Assistant, par voiture. */
     val registrations = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    lateinit var lastCrash: LastCrash
+        private set
+    /** L'appli s'est fermée toute seule : l'écran Direct le dit jusqu'à « Compris ». */
+    val crashed = MutableStateFlow(false)
+
     override fun onCreate() {
         super.onCreate()
+        lastCrash = LastCrash(filesDir).apply { watch() }
         store = Store(this)
+        lastCrash.read().takeIf { it.isNotEmpty() }?.let { lines ->
+            Live.log("— Fermeture inattendue")
+            lines.forEach { Live.log(Report.clean(it, store.config.value)) }
+            crashed.value = true
+        }
         zones = ZoneSource(filesDir, { resources.openRawResource(R.raw.zones) }, recent = { resources.openRawResource(R.raw.zones_osm) })
         draft = Draft(store).apply { onCommit = { register() }; onDelete = { register() } }
     }

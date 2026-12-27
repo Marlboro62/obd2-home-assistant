@@ -1,0 +1,2 @@
+• An error while reading the car no longer closes the app
+• After a crash, the log keeps the details, to copy and send if you wish

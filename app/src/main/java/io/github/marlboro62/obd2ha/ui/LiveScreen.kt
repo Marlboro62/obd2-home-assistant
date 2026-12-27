@@ -143,6 +143,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Command("Quitter", Color(0xFFC62828), Modifier.weight(1f), quit)
                     Command("Journal", Color(0xFF1565C0), Modifier.weight(1f)) { journal = true }
                 }
+                CrashNote(context.applicationContext as io.github.marlboro62.obd2ha.App) { journal = true }
                 if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, tick)
                 if (status.running) Trip(pids, config, tick) { ObdService.stop(context) }
                 if (status.running) Command("Journal en direct", Color(0xFF1565C0), Modifier.fillMaxWidth()) { journal = true }
@@ -174,6 +175,19 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
 /** La démo d'urgence : l'écran d'alerte complet, sans accident. Un seul bouton, pour laisser la place aux mesures. */
 @Composable
 private fun DemoCrash(start: () -> Unit) = Button(start, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(Color(0xFFD50000), Color.White)) { Text("Démo d'urgence : simuler un accident") }
+
+/** Après un plantage : la trace est dans le journal, prête à être copiée. */
+@Composable
+private fun CrashNote(app: io.github.marlboro62.obd2ha.App, journal: () -> Unit) {
+    val crashed by app.crashed.collectAsStateWithLifecycle()
+    if (crashed) Card(Modifier.fillMaxWidth(), shape = CARD) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("L'appli s'est fermée toute seule", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Hint("Le journal montre l'erreur. Pour aider à la corriger, ouvre-le, appuie sur Copier et envoie le texte. Rien ne part sans toi.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { TextButton(journal) { Text("Ouvrir le journal") }; TextButton({ app.lastCrash.forget(); app.crashed.value = false }) { Text("Compris") } }
+        }
+    }
+}
 
 /** Montré une fois : la détection est active d'office. */
 @Composable

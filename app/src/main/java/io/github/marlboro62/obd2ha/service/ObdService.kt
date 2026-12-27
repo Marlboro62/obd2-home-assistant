@@ -34,6 +34,8 @@ import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.link.Links
 import io.github.marlboro62.obd2ha.ui.MainActivity
 import io.github.marlboro62.obd2ha.ui.display
+import io.github.marlboro62.obd2ha.data.LastCrash
+import io.github.marlboro62.obd2ha.data.Report
 import kotlinx.coroutines.*
 import java.io.IOException
 import java.util.Locale
@@ -103,7 +105,14 @@ class ObdService : Service(), LocationListener {
             }
             for (v in candidates) {
                 currentCoroutineContext().ensureActive()
-                val worked = session(v)
+                // Une erreur imprévue coupe cette lecture, jamais l'appli : le journal en garde la trace et on réessaie
+                val worked = try { session(v) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    Live.log("Lecture arrêtée par une erreur")
+                    LastCrash.short(e).lines().forEach { Live.log(Report.clean(it, config)) }
+                    Live.set { it.copy(adapter = Line(Light.ERROR, "Erreur pendant la lecture : voir le journal"), car = Line()) }
+                    delay(3_000)
+                    false
+                }
                 if (worked) pause = 5_000L
             }
             Live.set { it.copy(groups = emptyList()) }
