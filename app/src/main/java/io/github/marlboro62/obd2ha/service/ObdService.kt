@@ -134,6 +134,7 @@ class ObdService : Service(), LocationListener {
             }
             val reader = Reader(elm, v, elm.supported(), Live.readings, config.slowS * 1000L)
             Live.log("${reader.groups.size} requêtes à lire en boucle")
+            if (v.peugeot && elm.protocol != "6") Live.log("Mesures Peugeot et Citroën ignorées : la voiture n'est pas en CAN 11 bits 500 kb/s")
             // Les calculs s'affichent et partent comme les mesures lues
             val computed = TripComputer.available(reader.groups.flatMap { g -> g.pids.map { it.key } }.toSet())
             val extra = computed + if (config.watchFaults) listOf(TripComputer.FAULTS) else emptyList()

@@ -95,7 +95,7 @@ object Json {
     private fun vehicle(v: Vehicle) = JSONObject()
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
-        .put("haName", v.haName).put("pinned", JSONArray(v.pinned))
+        .put("peugeot", v.peugeot).put("haName", v.haName).put("pinned", JSONArray(v.pinned))
         .put("trip", v.trip).put("seen", JSONArray(v.seen.toList()))
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
@@ -104,7 +104,7 @@ object Json {
         address = o.optString("address"), adapterName = o.optString("adapterName"),
         protocol = o.optString("protocol", "0"), lastProtocol = o.optString("lastProtocol"),
         disabledStandard = o.optJSONArray("disabled")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
-        haName = o.optString("haName"),
+        peugeot = o.optBoolean("peugeot"), haName = o.optString("haName"),
         pinned = o.optJSONArray("pinned")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         trip = o.optString("trip"), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
     )

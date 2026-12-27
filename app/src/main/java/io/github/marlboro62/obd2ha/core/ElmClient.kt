@@ -136,26 +136,29 @@ class ElmClient(private val transport: Transport, private val settleMs: Long = 5
     /** Octets de données de la réponse, ou null si la voiture ne donne pas cette mesure. */
     fun read(request: String): IntArray? {
         require(Pid.REQUEST.matches(request)) { "Lecture refusée : $request" }
-        select("")
+        select(if (request.startsWith("22")) PeugeotPids.ASK else "")
         return ElmReply.data(send(request), request)
     }
 
     private fun select(tx: String) {
         val target = tx.ifEmpty { engineHeader }
         if (target == current) return
+        // L'adaptateur n'écoute que les réponses normalisées : celle du calculateur Peugeot se demande à part
+        if (current == PeugeotPids.ASK) for (c in listOf("ATCRA", "ATAR")) send(c)
         send("ATSH" + target.ifEmpty { "7DF" })
+        if (target == PeugeotPids.ASK) send("ATCRA" + PeugeotPids.ANSWER)
         current = target
     }
 
     internal companion object {
-        /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur, et lectures normalisées. Rien n'est écrit dans la voiture. */
+        /** Tout ce que l'appli peut envoyer : réglages de l'adaptateur, lectures normalisées et celles de [PeugeotPids]. Rien n'est écrit dans la voiture. */
         const val VIN = "0902"
         /** Début coupé (« .8V ») : la vraie tension est inconnue. */
         val VOLTS = Regex("""^(\d{1,2}(?:\.\d+)?)\s*V?$""")
         val FROZEN = listOf(0x0C, 0x0D, 0x04, 0x05, 0x0F, 0x0B, 0x10, 0x11, 0x06, 0x07, 0x1F, 0x2F, 0x42)
         val ALLOWED = Regex(
-            "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|SH[0-9A-F]{3})" +
-                "|03|07|0A|0902|02[0-9A-F]{2}00|01[0-9A-F]{2})$"
+            "^(AT(Z|I|E0|L0|S0|H0|AT1|AL|SP[0-9A-C]|PC|DPN|RV|AR|CRA(688)?|SH[0-9A-F]{3})" +
+                "|03|07|0A|0902|02[0-9A-F]{2}00|01[0-9A-F]{2}|22D4(15|7D|9C))$"
         )
     }
 }

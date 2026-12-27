@@ -45,6 +45,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 
 - Une voiture et son adaptateur ELM327 (Bluetooth, Bluetooth basse consommation ou Wi-Fi), ou une voiture de démonstration.
 - Mesures OBD2 standard détectées automatiquement.
+- À l'essai : huile, eau et kilométrage des Peugeot et Citroën 1.6 HDi à calculateur Bosch EDC17, à cocher dans la voiture.
 - Envoi toutes les 1, 2, 5 ou 10 secondes, écran éteint compris, par le Wi-Fi ou les données mobiles.
 - Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
 - Voiture créée automatiquement dans Home Assistant.

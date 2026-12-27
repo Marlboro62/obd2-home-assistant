@@ -186,6 +186,55 @@ class ReaderTest {
         }
     }
 
+    /** Voiture dont le moteur répond en plus à l'adresse Peugeot, si l'adaptateur écoute la bonne réponse. */
+    private class Peugeot(val sent: MutableList<String> = mutableListOf()) : Transport {
+        private val demo = DemoAdapter().apply { open() }
+        private var header = ""; private var listen = ""
+        var oil = "0E1A"
+        override fun open() = Unit
+        override fun close() = Unit
+        override fun exchange(command: String, timeoutMs: Long): String {
+            sent += command
+            when {
+                command == "ATZ" -> { header = ""; listen = "" }
+                command.startsWith("ATSH") -> header = command.drop(4)
+                command.startsWith("ATCRA") -> listen = command.drop(5)
+                command == "ATAR" -> listen = ""
+                header == "6A8" && !command.startsWith("AT") -> return if (listen != "688") "NO DATA\r\r" else when (command) {
+                    "22D415" -> "62D4150E08"; "22D47D" -> "62D47D$oil"; "22D49C" -> "62D49C00023A5C"; else -> "NO DATA"
+                } + "\r\r"
+                // Un filtre oublié rendrait le moteur muet
+                listen.isNotEmpty() && !command.startsWith("AT") -> return "NO DATA\r\r"
+            }
+            return demo.exchange(command, timeoutMs)
+        }
+    }
+
+    @Test fun mesuresPeugeot() {
+        var now = 1_000_000L
+        val car = Peugeot(); val elm = ElmClient(car); elm.start(); val readings = Readings()
+        val v = vehicle.copy(peugeot = true)
+        val reader = Reader(elm, v, elm.supported(), readings) { now }
+        repeat(2) { reader.turn(); now += 11_000 }
+        assertEquals(86.1, readings.get("k22d415")!!.value, 1e-9); assertEquals(87.9, readings.get("k22d47d")!!.value, 1e-9)
+        assertEquals(146012.0, readings.get("k22d49c")!!.value, 0.0)
+        // Le moteur répond toujours aux mesures standard après le changement d'adresse
+        assertEquals(now - 11_000, readings.get("kd")!!.at); assertEquals(2, car.sent.count { it == "ATSH6A8" })
+        val names = Payload("R").names(reader.groups).toMap()
+        assertEquals("km", names["unit.k22d49c"]); assertEquals("146012.0", Payload("R").values(reader.groups, readings, null, now)!!.toMap()["k22d49c"])
+        // Valeur non renseignée : rien, plutôt que -273 °C
+        for (raw in listOf("0000", "FFFF")) {
+            car.oil = raw; val r = Readings(); val again = Reader(elm, v, elm.supported(), r) { now }; again.turn()
+            assertFalse(r.get("k22d47d")?.value?.isFinite() ?: false); assertNull(Payload("R").values(again.groups, r, null, now)!!.toMap()["k22d47d"])
+        }
+        // Sans l'option, ou hors CAN 11 bits 500 kb/s, l'adresse Peugeot n'est jamais utilisée
+        car.sent.clear(); elm.start(); Reader(elm, vehicle, elm.supported(), Readings()) { now }.turn()
+        assertTrue(car.sent.none { "6A8" in it || it.startsWith("22") })
+        assertTrue(Reader.plan(v, setOf(0x0C), "5").none { it.request.startsWith("22") })
+        // Aucune autre lecture constructeur, ni écriture
+        for (r in listOf("222006", "2ED49C", "22D422")) assertThrows(IllegalArgumentException::class.java) { elm.read(r) }
+    }
+
     @Test fun tensionCoupee() {
         fun volts(reply: String) = ElmClient(object : Transport {
             override fun open() = Unit

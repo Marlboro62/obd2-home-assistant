@@ -109,6 +109,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 Section("Mesures standard")
                 Hint("L'appli demande à la voiture ce qu'elle sait donner et lit tout ce qui est coché.")
                 OutlinedButton({ dialog = "standard" }) { Text("Choisir les mesures") }
+                SwitchLine("Mesures Peugeot et Citroën (essai)", "Température d'huile, température d'eau et kilométrage des moteurs 1.6 HDi à calculateur Bosch EDC17. À cocher seulement sur une Peugeot ou une Citroën. Pris en compte à la prochaine connexion.", v.peugeot) { save(v.copy(peugeot = it)) }
                 Locked("PID constructeur", "Les mesures propres à ta voiture, comme la pression des pneus, le couple ou la température d'huile : import d'un fichier CSV, listes fournies, ou ajout à la main.")
                 }
             }

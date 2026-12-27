@@ -53,7 +53,7 @@ class Reader(
     private val slowMs: Long = 10_000,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    val groups: List<PidGroup> = plan(vehicle, supported)
+    val groups: List<PidGroup> = plan(vehicle, supported, elm.protocol)
     private var voltageDue = 0L
     private var silent = 0
 
@@ -90,7 +90,9 @@ class Reader(
     companion object {
         val VOLTAGE = Pid(StandardPids.KEY_VOLTAGE, "Tension (adaptateur OBD)", "", "", "V")
 
-        fun plan(vehicle: Vehicle, supported: Set<Int>): List<PidGroup> =
-            StandardPids.ALL.filter { StandardPids.number(it) in supported && it.key !in vehicle.disabledStandard }.groupBy { it.request }.values.map { PidGroup(it) }
+        /** Les mesures Peugeot passent à la fin : un seul changement d'adresse par tour. */
+        fun plan(vehicle: Vehicle, supported: Set<Int>, protocol: String = ""): List<PidGroup> =
+            (StandardPids.ALL.filter { StandardPids.number(it) in supported && it.key !in vehicle.disabledStandard } +
+                if (vehicle.peugeot && protocol == "6") PeugeotPids.ALL else emptyList()).groupBy { it.request }.values.map { PidGroup(it) }
     }
 }

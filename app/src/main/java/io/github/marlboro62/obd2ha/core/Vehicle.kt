@@ -14,6 +14,8 @@ data class Vehicle(
     val lastProtocol: String = "",
     /** Clés des PID normalisés à ne pas lire. */
     val disabledStandard: Set<String> = emptySet(),
+    /** Lire aussi [PeugeotPids]. */
+    val peugeot: Boolean = false,
     /** Véhicule Home Assistant auquel le profil est relié, vide tant que ce n'est pas confirmé. */
     val haName: String = "",
     /** Mesures épinglées en haut de Direct, dans l'ordre, voir [Readings.id]. */
