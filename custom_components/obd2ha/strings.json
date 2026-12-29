@@ -72,6 +72,13 @@
           "receiving": "Receiving values"
         }
       },
+      "battery_health": {
+        "state": {
+          "good": "Good",
+          "watch": "To watch",
+          "weak": "Weak"
+        }
+      },
       "video_host": {
         "state": {
           "none": "None",

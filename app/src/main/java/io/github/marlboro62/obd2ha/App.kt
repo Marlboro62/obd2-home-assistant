@@ -91,8 +91,35 @@ open class App : Application() {
                     // Le nom a pu changer pendant l'échange
                     if (r.name != null) store.update { now -> now.copy(vehicles = now.vehicles.map { if (it.id == v.id && it.name == v.name && now.url == c.url) it.copy(haName = r.name) else it }) }
                 }
+                swapBooks()
             }
         }
+    }
+
+    /** Ce que Home Assistant a répondu au carnet : null avant toute réponse, false s'il est trop ancien pour lui. */
+    val bookShared = MutableStateFlow<Boolean?>(null)
+
+    /** Échange les carnets avec Home Assistant : les autres téléphones de la voiture y retrouvent ses trajets et ses entretiens. */
+    fun shareBooks() {
+        scope.launch { lock.withLock { swapBooks() } }
+    }
+
+    private fun swapBooks() {
+        val c = store.config.value
+        if (HaSender.problem(c.url) != null) return
+        for (v in c.vehicles.filter { it.named && it.haName.isNotEmpty() }) {
+            val ha = HaSender(c.url)
+            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "book" to v.book.ask()) + Payload.mark(v)) != HaSender.Result.Ok) continue
+            val answer = ha.book
+            bookShared.value = answer != null
+            if (answer != null) try { store.update { now -> now.copy(vehicles = now.vehicles.map { if (it.id == v.id && now.phone == c.phone) it.copy(book = it.book.hear(answer)) else it }) } } catch (e: IOException) { Live.log("Carnet non enregistré : plus de place ?") }
+        }
+    }
+
+    /** Change le carnet d'une voiture, tout de suite, puis le partage. */
+    fun book(id: String, share: Boolean = true, change: (io.github.marlboro62.obd2ha.core.Book) -> io.github.marlboro62.obd2ha.core.Book) {
+        try { store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == id) it.copy(book = change(it.book)) else it }) } } catch (e: IOException) { Live.log("Carnet non enregistré : plus de place ?") }
+        if (share) shareBooks()
     }
 
     /** Dangers signalés par les téléphones reliés au même Home Assistant, et le numéro de cette liste. */

@@ -6,6 +6,9 @@ import io.github.marlboro62.obd2ha.data.Config
 object Edition {
     const val NAME = "OBD2HA Lite"
 
+    /** Litres et coût dans le carnet. */
+    const val COSTS = false
+
     /** Exigée par Google Play dans la fiche et dans l'appli. */
     const val PRIVACY = "https://github.com/Marlboro62/obd2-home-assistant/blob/main/docs/CONFIDENTIALITE.md"
 

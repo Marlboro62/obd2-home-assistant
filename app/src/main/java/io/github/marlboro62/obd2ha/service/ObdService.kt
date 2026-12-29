@@ -68,6 +68,7 @@ class ObdService : Service(), LocationListener {
     private fun stop() {
         if (plugged && config.remind) pop(REMIND, "Pense à l'adaptateur", "Laissé branché, il peut vider la batterie d'une voiture qui roule peu.", CHANNEL, 1_800_000)
         plugged = false
+        for ((id, trip) in trips.toMap()) finish(id, trip)
         transport?.close()
         scope.coroutineContext.cancelChildren()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -96,6 +97,7 @@ class ObdService : Service(), LocationListener {
         launch { zones() }
         launch { hazards() }
         launch { crashes() }
+        launch { endings() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {
             val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO || config.vehicles.size == 1) }
@@ -196,6 +198,7 @@ class ObdService : Service(), LocationListener {
         if (next != seen) try { store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == v.id) it.copy(seen = next) else it }) } } catch (e: IOException) { Live.log("Codes non enregistrés : plus de place ?") }
         val fresh = r.all.distinctBy { it.code }.filter { it.code !in seen }
         if (!tell || fresh.isEmpty()) return
+        appeared.merge(v.id, fresh.map { it.code }.toSet()) { a, b -> a + b }
         Live.log("Nouveaux codes défaut : " + fresh.joinToString { it.code })
         pop(FAULT, if (fresh.size == 1) "Nouveau code défaut ${fresh[0].code}" else "${fresh.size} nouveaux codes défaut", fresh.joinToString(". ") { "${it.code} : ${it.text}" })
         if (config.voiceEngine) say(if (fresh.size == 1) "Nouveau code défaut. ${fresh[0].text}." else "${fresh.size} nouveaux codes défaut.")
@@ -234,7 +237,7 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + Payload.mark(v) + ("via" to (application as App).via()) + NEWS)
+            val r = ha.send(payload!!.second.position(f) + Payload.mark(v) + ("via" to (application as App).via()) + who() + NEWS)
             currentCoroutineContext().ensureActive()
             when (r) {
                 HaSender.Result.Ok -> { pacer.sent(f, now); (application as App).heardDangers(ha); Live.set { it.copy(ha = Line(Light.OK, if (ha.readElsewhere) "${v.name} est lue par un autre téléphone" else "Position de ${v.name} reçue"), sent = it.sent + 1) } }
@@ -353,12 +356,66 @@ class ObdService : Service(), LocationListener {
         if (config.voiceZones) say("Zone de danger. Prudence.")
     }
 
-    private val trips = mutableMapOf<String, TripComputer>()
+    private val trips = java.util.concurrent.ConcurrentHashMap<String, TripComputer>()
+
+    private val starts = mutableMapOf<String, StartWatch>()
+    /** Dernier kilométrage lu dans la voiture, si elle le donne. */
+    private val meters = java.util.concurrent.ConcurrentHashMap<String, Reading>()
+    /** Codes apparus pendant le trajet en cours, par voiture. */
+    private val appeared = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    /** Trajets déjà notés tels quels : voiture -> fin. */
+    private val noted = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** La voiture se tait depuis deux minutes : le trajet est noté. S'il reprend, il sera noté de nouveau à la place. */
+    private suspend fun endings() {
+        while (currentCoroutineContext().isActive) {
+            delay(5_000)
+            for ((id, trip) in trips.toMap()) if (System.currentTimeMillis() - trip.end > 120_000) finish(id, trip)
+        }
+    }
+
+    private fun rideOf(id: String, trip: TripComputer): Ride? = config.let { c -> trip.ride(c.driver.trim(), appeared[id].orEmpty().sorted()) }
+
+    /** Note un trajet dans le carnet et en donne le résumé. */
+    private fun finish(id: String, trip: TripComputer) {
+        val ride = rideOf(id, trip) ?: return
+        if (noted.put(id, ride.end) == ride.end) return
+        val v = config.vehicles.find { it.id == id } ?: return
+        // Repris sans avoir roulé : rien de neuf à dire
+        if (v.book.last?.let { it.id == ride.id && ride.km - it.km < 0.05 } == true) return
+        val app = application as App
+        val meter = meters[id]?.takeIf { it.value.isFinite() && it.value >= 1 && it.at >= ride.id }
+        app.book(id) { b -> b.add(ride).let { n -> if (meter != null) n.odo(meter.value, System.currentTimeMillis()) else n } }
+        Live.log("${v.name} : trajet noté, ${ride.title}")
+        if (config.rideNote) pop(RIDE, "${v.name} : ${ride.title}", ride.text, CHANNEL)
+        remind(id)
+    }
+
+    /** Entretiens bientôt dus, et batterie qui faiblit. */
+    private fun remind(id: String) {
+        val v = config.vehicles.find { it.id == id } ?: return
+        val today = java.time.LocalDate.now()
+        val due = v.book.reminders(today)
+        val weak = v.book.batteryAlert
+        if (due.isEmpty() && !weak) return
+        if (due.isNotEmpty()) pop(CARE, "${v.name} : entretien", due.joinToString("\n") { "${it.care.name} : ${it.text.replaceFirstChar(Char::lowercase)}" }, CHANNEL)
+        if (weak) { pop(BATTERY, "${v.name} : batterie faible", v.book.batteryText); Live.log("${v.name} : batterie faible") }
+        (application as App).book(id, share = false) { b -> b.copy(told = b.told + due.associate { it.care.id to today.toString() }, batteryTold = if (weak) b.starts.last().at else b.batteryTold) }
+    }
+
+    /** Trajet resté en suspens quand l'appli a été fermée : noté sans le redire. */
+    private fun late(v: Vehicle) {
+        val old = TripComputer(Readings(), v.trip)
+        val ride = rideOf(v.id, old) ?: return
+        if (v.book.last?.let { ride.id < it.id || ride.id == it.id && ride.km - it.km < 0.05 } != true) (application as App).book(v.id) { it.add(ride) }
+    }
 
     /** Distance du trajet, gardée toutes les 30 s et à la coupure. */
     private suspend fun compute(v: Vehicle) {
         val now = System.currentTimeMillis()
-        val trip = (trips[v.id] ?: TripComputer(Live.readings, v.trip)).takeIf { it.resumable(now) } ?: TripComputer(Live.readings)
+        val fresh = config.vehicles.find { it.id == v.id } ?: v
+        val trip = (trips[v.id] ?: TripComputer(Live.readings, fresh.trip)).takeIf { it.resumable(now) } ?: TripComputer(Live.readings).also { if (trips[v.id] == null) late(fresh) else trips[v.id]?.let { t -> finish(v.id, t) }; appeared.remove(v.id) }
+        remind(v.id)
         trips[v.id] = trip
         val store = (application as App).store
         fun save() = try {
@@ -379,11 +436,13 @@ class ObdService : Service(), LocationListener {
     /** Alarmes et moteur froid, sur les mêmes valeurs que l'envoi. */
     private suspend fun watch(v: Vehicle, groups: List<PidGroup>) {
         val alarms = AlarmWatch()
-        val all = groups.flatMap { it.pids }; val coolant = WarmWatch.coolant(all); val rpm = Board(all).rpm; val warm = warmth.getOrPut(v.id) { WarmWatch() }
+        val all = groups.flatMap { it.pids }; val coolant = WarmWatch.coolant(all); val rpm = Board(all).rpm; val meter = Book.odometer(all); val warm = warmth.getOrPut(v.id) { WarmWatch() }
         fun recent(p: Pid?, age: Long) = p?.let { Live.readings.get(it) }?.takeIf { it.value.isFinite() && System.currentTimeMillis() - it.at < age }?.value
         while (currentCoroutineContext().isActive) {
             val now = System.currentTimeMillis()
             for ((a, value) in alarms.check(config.alarms, v.id, now, Live.readings::get)) alert(a, value)
+            meter?.let { Live.readings.get(it) }?.let { meters[v.id] = it }
+            starts.getOrPut(v.id) { StartWatch() }.step(Live.readings.get(Reader.VOLTAGE), recent(rpm, 5_000), config.vehicles.find { it.id == v.id }?.book?.last?.end ?: 0, now)?.let { s -> (application as App).book(v.id, share = false) { it.start(s) } }
             if (config.warmUp) when (warm.step(recent(coolant, 90_000), recent(rpm, 5_000), now)) {
                 WarmWatch.Event.WARM -> { Live.log("Moteur à température"); if (config.voiceEngine) say("Moteur à température.") }
                 WarmWatch.Event.HARD -> { pop(COLD, "Moteur encore froid", "Reste à bas régime le temps qu'il chauffe.", timeout = 60_000); if (config.voiceEngine) say("Moteur froid. Doucement.") }
@@ -439,7 +498,7 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + Payload.mark(v) + codes() + ("via" to (application as App).via()) + NEWS)
+                result = ha.send(values + Payload.mark(v) + codes() + ("via" to (application as App).via()) + who() + NEWS)
                 if (ha.namesWanted) named = false
             }
             currentCoroutineContext().ensureActive()
@@ -452,6 +511,9 @@ class ObdService : Service(), LocationListener {
             delay((config.intervalS * 1000L - (System.currentTimeMillis() - t)).coerceAtLeast(if (result == HaSender.Result.Ok) 200 else 3_000))
         }
     }
+
+    /** Ce téléphone, et qui conduit avec. */
+    private fun who() = listOf("phone" to config.phone, "driver" to config.driver.trim())
 
     /** Détail des codes, joint au capteur « Codes défaut » par l'intégration. */
     private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) + r.all.distinctBy { it.code }.map { "fault.${it.code}" to it.meaning } }.orEmpty()
@@ -532,6 +594,9 @@ class ObdService : Service(), LocationListener {
         private const val COLD = 6
         private const val REMIND = 7
         private const val HAZARD = 11
+        private const val RIDE = 12
+        private const val CARE = 13
+        private const val BATTERY = 14
         /** Demande le numéro de la liste des dangers signalés avec la réponse. */
         private val NEWS = "dangers" to "rev"
         private const val STOP = "io.github.marlboro62.obd2ha.STOP"

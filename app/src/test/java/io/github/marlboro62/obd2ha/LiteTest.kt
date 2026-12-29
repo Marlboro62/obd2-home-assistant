@@ -165,7 +165,7 @@ class LiteTest {
         service.destroy(); Thread.sleep(500)
         val names = received.flatMap { r -> r.split('&').map { it.substringBefore('=') } }.toSet()
         assertTrue("profileName" in names)
-        assertEquals(emptySet<String>(), names intersect setOf("fill", "phone", "own", "cam", "cam_on", "mic", "backup", "host"))
+        assertEquals(emptySet<String>(), names intersect setOf("fill", "own", "cam", "cam_on", "mic", "backup", "host"))
     }
 
     /** Google Play l'exige : dire à quoi sert la position avant de la demander, et mener à la politique de confidentialité. */
@@ -243,5 +243,44 @@ class LiteTest {
         answer("OBD2HA created:Demo").let { assertNull(it.name); assertTrue(it.message.startsWith("Mets à jour")) }
         answer("OBD2HA taken").let { assertNull(it.name); assertTrue("vraie voiture" in it.message) }
         answer("OBD2HA created+demo:Demo").let { assertEquals("Demo", it.name) }
+    }
+
+    /** Le trajet arrêté est noté, résumé et envoyé ; le carnet s'affiche et se remplit. */
+    @Test fun carnet() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val now = System.currentTimeMillis()
+        val old = Ride(now - 90_000_000, now - 88_000_000, 42.0, 50.0, "Camille", 42.0, 2.9, 5.1)
+        val book = Book().add(old).start(Start(now - 9, 12.6, 10.2, 14.1)).start(Start(now - 8, 12.5, 10.1, 14.1)).start(Start(now - 7, 12.4, 10.0, 14.2))
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", gps = false, remind = false, driver = "Paul", selected = "r",
+            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", haName = "Renault", book = book, trip = "${now - 60_000};13.1;${now - 1_500_000};0.4"))) }
+        val service = service().create().startCommand(0, 1)
+        waitFor("lecture") { Live.status.value.car.light == Light.OK && Live.readings.get("kd") != null }
+        Thread.sleep(1500)
+        service.get().onStartCommand(Intent("io.github.marlboro62.obd2ha.STOP"), 0, 2); service.destroy()
+        fun saved() = app.store.config.value.vehicles[0].book
+        waitFor("trajet noté") { saved().last?.driver == "Paul" }
+        assertEquals(13.1, saved().last!!.km, 0.5); assertEquals(2, saved().all.values.sumOf { it.size })
+        val notes = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        val note = notes.getNotification(12)
+        assertTrue("" + note.extras.getCharSequence("android.title"), note.extras.getCharSequence("android.title").toString().startsWith("Renault : 13,"))
+        assertTrue(note.extras.getCharSequence("android.text").toString().contains("Au volant : Paul"))
+        waitFor("carnet envoyé") { received.any { "book=" in it && "phone=" in it && "profileName=Renault" in it } }
+
+        ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Carnet de la voiture").performScrollTo().performClick(); ui.waitForIdle()
+        shot("lite_20_carnet_1")
+        ui.onNodeWithText("Camille").performScrollTo().assertIsDisplayed(); ui.onNodeWithText("Ensemble").performScrollTo(); shot("lite_20_carnet_2")
+        ui.onNodeWithText("5,10 €", substring = true).assertDoesNotExist(); ui.onNodeWithText("🔒 Consommation et coût").performScrollTo()
+        fun tap(text: String) { ui.onNodeWithText(text).performScrollTo().performClick(); ui.waitForIdle() }
+        tap("Indiquer"); ui.onNodeWithText("Kilomètres").performScrollTo().performTextInput("184200"); tap("Valider")
+        assertEquals(184_200.0, saved().odometer!!, 1.0)
+        tap("Ajouter un entretien"); tap("Vidange"); ui.onNodeWithText("Fait la dernière fois à … km").performScrollTo().performTextInput("170000"); shot("lite_20_carnet_3"); tap("Valider")
+        ui.onNodeWithText("Dans 800 km").performScrollTo().assertIsDisplayed(); shot("lite_20_carnet_4")
+        tap("C'est fait"); ui.onNodeWithText("Oui, c'est fait").performClick(); ui.waitForIdle()
+        assertEquals(184_200.0, saved().cares.single().lastKm!!, 1.0)
+        ui.onNodeWithText("Dans 15 000 km ou 12 mois").assertExists()
+        tap("Vidange"); tap("Supprimer"); ui.onNodeWithText("Vidange").assertDoesNotExist()
+        assertTrue(saved().cares.single().gone)
+        Json.write(app.store.config.value).let { assertEquals(it, Json.write(Json.read(it))) }
     }
 }

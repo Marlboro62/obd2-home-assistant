@@ -61,7 +61,8 @@ class Reader(
     fun turn(stop: () -> Boolean = { false }): Boolean {
         var did = false
         if (clock() >= voltageDue) {
-            voltageDue = clock() + 5000
+            // Moteur arrêté, plus souvent : le creux du lancement dure une seconde
+            voltageDue = clock() + if ((readings.get("kc")?.value ?: 999.0) < 500) 500 else 5000
             elm.voltage()?.let { readings.put(Reading(VOLTAGE, it, clock())) }
             did = true
         }

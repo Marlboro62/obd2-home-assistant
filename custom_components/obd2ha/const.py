@@ -13,6 +13,7 @@ CAMERA_KEYS: Final = ("cam", "mic", "cam_info", "cam_on", "backup", "host", "hos
 VIDEO_HOSTS: Final = ["none", "drive", "synology", "webdav", "amazon_s3", "s3", "usb"]
 SIGNAL_CAMERA: Final = DOMAIN + "_camera_{}"
 SIGNAL_LINK: Final = DOMAIN + "_link_{}"
+SIGNAL_BOOK: Final = DOMAIN + "_book_{}"
 SIGNAL_DRIVER: Final = DOMAIN + "_driver_{}"
 # Accident signalé (détails), ou None quand la personne va bien
 SIGNAL_CRASH: Final = DOMAIN + "_crash_{}"

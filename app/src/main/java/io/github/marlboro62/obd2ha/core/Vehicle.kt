@@ -24,6 +24,8 @@ data class Vehicle(
     val trip: String = "",
     /** Codes défaut déjà signalés. */
     val seen: Set<String> = emptySet(),
+    /** Bilan, batterie, entretien et dernier trajet. */
+    val book: Book = Book(),
 ) {
     /** Peut être annoncée à Home Assistant et suivie par sa position, même sans adaptateur. La démo aussi. */
     val named: Boolean get() = name.isNotBlank()

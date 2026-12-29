@@ -14,6 +14,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
+from . import book_sensors
 from . import Hub, Obd2haConfigEntry, Vehicle, unused_trim
 from .const import (
     DOMAIN,
@@ -97,6 +98,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             entry.async_on_unload(lambda: waiting.pop()() if waiting else None)
 
         vehicle.add_sensors = add
+        book_sensors.attach(hass, entry, vehicle, book_sensors.SENSORS, async_add_entities)
         async_add_entities([StatusSensor(vehicle), LinkSensor(vehicle), *(VideoHostSensor(vehicle, rank) for rank in (1, 2, 3))])
 
     for vehicle in entry.runtime_data.vehicles.values():

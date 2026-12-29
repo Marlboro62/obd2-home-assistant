@@ -15,6 +15,8 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util, slugify
 
 from . import Obd2haConfigEntry, Vehicle
+from . import book_sensors
+from .book import Books
 from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, READING_SECONDS, SIGNAL_CAMERA, SIGNAL_CRASH, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
 
 
@@ -24,10 +26,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
     @callback
     def attach(vehicle: Vehicle) -> None:
         async_add_entities([Connected(vehicle), Moving(vehicle), Dashcam(vehicle), Microphone(vehicle), Recording(vehicle), Backup(vehicle), Accident(vehicle)])
+        book_sensors.attach(hass, entry, vehicle, (CareDue,), async_add_entities)
 
     for vehicle in entry.runtime_data.vehicles.values():
         attach(vehicle)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
+
+
+class CareDue(book_sensors.BookEntity, BinarySensorEntity):
+    """Au moins un entretien est à faire."""
+
+    _kind = "care_due"
+    _title = "Entretien à faire"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, vehicle: Vehicle, books: Books) -> None:
+        super().__init__(vehicle, books)
+        self.entity_id = f"binary_sensor.obd2ha_{vehicle.slug}_{slugify(self._title)}"
+
+    @staticmethod
+    def ready(book: dict[str, Any]) -> bool:
+        return bool(book.get("cares"))
+
+    @property
+    def is_on(self) -> bool:
+        return any(c["a_faire"] for c in self._books.cares(self._slug, dt_util.now().date()))
 
 
 class _Timed(BinarySensorEntity):

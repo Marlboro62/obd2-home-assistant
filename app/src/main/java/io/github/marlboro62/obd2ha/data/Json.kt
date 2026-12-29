@@ -1,6 +1,7 @@
 package io.github.marlboro62.obd2ha.data
 
 import io.github.marlboro62.obd2ha.core.Alarm
+import io.github.marlboro62.obd2ha.core.Book
 import io.github.marlboro62.obd2ha.core.LinkType
 import io.github.marlboro62.obd2ha.core.Units
 import io.github.marlboro62.obd2ha.core.Vehicle
@@ -35,10 +36,16 @@ data class Config(
     val voiceEngine: Boolean = true,
     /** Rappel de retirer l'adaptateur. */
     val remind: Boolean = true,
+    /** Résumé à la fin de chaque trajet. */
+    val rideNote: Boolean = true,
     /** Accidents et travaux de Bison Futé, sans envoyer la position. */
     val events: Boolean = true,
     /** Onglet Carte : la zone affichée est demandée à OpenFreeMap. */
     val liveMap: Boolean = false,
+    /** Qui conduit avec ce téléphone. */
+    val driver: String = "",
+    /** Numéro tiré au hasard : distingue les téléphones d'une même voiture. */
+    val phone: String = "",
     /** Démos supprimées ou renommées ici, encore à retirer de Home Assistant. */
     val gone: Set<String> = emptySet(),
     /** Détection d'accident, et personne à appeler : gardée sur ce téléphone seulement. */
@@ -58,8 +65,8 @@ object Json {
         .put("voice", c.voice).put("voiceLink", c.voiceLink)
         .put("zones", c.zones).put("voiceZones", c.voiceZones)
         .put("watchFaults", c.watchFaults).put("warmUp", c.warmUp).put("voiceEngine", c.voiceEngine)
-        .put("remind", c.remind).put("events", c.events).put("liveMap", c.liveMap)
-        .put("gone", JSONArray(c.gone.toList()))
+        .put("remind", c.remind).put("rideNote", c.rideNote).put("events", c.events).put("liveMap", c.liveMap)
+        .put("driver", c.driver).put("phone", c.phone).put("gone", JSONArray(c.gone.toList()))
         .put("crash", c.crash).put("sosName", c.sosName).put("sosNumber", c.sosNumber).put("crashSeen", c.crashSeen)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
         .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
@@ -78,7 +85,8 @@ object Json {
             alarms = objects(o.optJSONArray("alarms")).map(::alarm),
             zones = o.optBoolean("zones", true), voiceZones = o.optBoolean("voiceZones", true),
             watchFaults = o.optBoolean("watchFaults", true), warmUp = o.optBoolean("warmUp", true), voiceEngine = o.optBoolean("voiceEngine", true),
-            remind = o.optBoolean("remind", true), events = o.optBoolean("events", true), liveMap = o.optBoolean("liveMap"),
+            remind = o.optBoolean("remind", true), rideNote = o.optBoolean("rideNote", true), events = o.optBoolean("events", true), liveMap = o.optBoolean("liveMap"),
+            driver = o.optString("driver"), phone = o.optString("phone"),
             gone = o.optJSONArray("gone")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
             crash = o.optBoolean("crash", true), sosName = o.optString("sosName"), sosNumber = o.optString("sosNumber"), crashSeen = o.optBoolean("crashSeen"),
         )
@@ -96,7 +104,7 @@ object Json {
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
         .put("peugeot", v.peugeot).put("haName", v.haName).put("pinned", JSONArray(v.pinned))
-        .put("trip", v.trip).put("seen", JSONArray(v.seen.toList()))
+        .put("trip", v.trip).put("seen", JSONArray(v.seen.toList())).put("book", v.book.json())
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
         id = o.getString("id"), name = o.optString("name"),
@@ -106,7 +114,7 @@ object Json {
         disabledStandard = o.optJSONArray("disabled")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         peugeot = o.optBoolean("peugeot"), haName = o.optString("haName"),
         pinned = o.optJSONArray("pinned")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
-        trip = o.optString("trip"), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+        book = Book.read(o.optJSONObject("book")), trip = o.optString("trip"), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
     )
 
     private fun objects(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
@@ -124,6 +132,6 @@ object Backup {
         if (o.optString("app") != "obd2ha" || o.optInt("backup") != 1) null else Json.read(o.getJSONObject("config").toString()).takeIf { c -> c.vehicles.map { it.id }.distinct().size == c.vehicles.size }
     } catch (e: org.json.JSONException) { null }
 
-    /** Remplace tout. L'adresse actuelle reste si la sauvegarde n'en contient pas, et la voiture est annoncée à nouveau. */
-    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, sosName = now.sosName, sosNumber = now.sosNumber, gone = now.gone, vehicles = saved.vehicles.map { it.copy(haName = "") })
+    /** Remplace tout, sauf le conducteur : la sauvegarde peut venir du téléphone d'un autre. L'adresse actuelle reste si la sauvegarde n'en contient pas, et la voiture est annoncée à nouveau. */
+    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, sosName = now.sosName, sosNumber = now.sosNumber, driver = now.driver, phone = java.util.UUID.randomUUID().toString(), gone = now.gone, vehicles = saved.vehicles.map { it.copy(haName = "", book = it.book.handOver()) })
 }

@@ -19,6 +19,8 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
 
     /** Home Assistant ne connaît pas encore le nom de certaines mesures du dernier envoi. */
     var namesWanted = false; private set
+    /** Carnet de la voiture : ce que savent les autres téléphones ; null si l'intégration est trop ancienne. */
+    var book: String? = null; private set
     /** Position laissée de côté : un autre téléphone lit la voiture en ce moment. */
     val readElsewhere: Boolean get() = "elsewhere" in status.split('+')
     /** Démo inconnue de Home Assistant : elle est à annoncer avant d'envoyer ses valeurs. */
@@ -64,9 +66,10 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     fun send(form: List<Pair<String, String>>): Result {
-        status = ""; car = ""
+        book = null; status = ""; car = ""
         val r = request(form) { text ->
             val answer = text.removePrefix(PREFIX).substringBefore('\n')
+            book = text.lines().drop(1).find { it.startsWith(BOOK) }?.removePrefix(BOOK)
             status = answer.substringBefore(':'); car = answer.substringAfter(':', "")
             namesWanted = "names" in status.split('+')
         }
@@ -97,7 +100,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
             c.outputStream.use { it.write(body) }
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.use { s ->
-                val buffer = ByteArray(8_192); var n = 0
+                val buffer = ByteArray(32_768); var n = 0
                 while (n < buffer.size) { val r = s.read(buffer, n, buffer.size - n); if (r < 0) break; n += r }
                 String(buffer, 0, n)
             }.orEmpty()
@@ -135,6 +138,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
         }
         const val UNKNOWN = "Adresse inconnue de Home Assistant : recopie-la depuis l'intégration OBD2HA"
         private const val PREFIX = "OBD2HA "
+        private const val BOOK = "book:"
 
         /** L'intégration n'accepte que les envois signés avec la clé d'association ; la clé elle-même ne circule jamais. */
         fun sign(key: String, body: ByteArray, seconds: Long, nonce: String): Map<String, String> {

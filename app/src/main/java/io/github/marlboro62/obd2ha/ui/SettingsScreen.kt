@@ -44,7 +44,8 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class Page(val title: String, val hint: String) {
-    GENERAL("Général", "Écran allumé, démarrage automatique"),
+    BOOK("Carnet de la voiture", "Bilan par conducteur, batterie, entretien, dernier trajet"),
+    GENERAL("Général", "Écran allumé, démarrage automatique, conducteur"),
     CRASH("Accident et SOS", "Détection d'accident, contact à appeler, essai"),
     THEME("Thème", "Clair, sombre, couleur"),
     UNITS("Unités", "Vitesse, température, pression"),
@@ -104,7 +105,10 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     SwitchLine("Garder l'écran allumé", "Sur l'écran Direct, pendant la lecture.", config.keepScreenOn) { on -> store.update { it.copy(keepScreenOn = on) } }
                     SwitchLine("Démarrer à l'ouverture", "Position et lecture commencent dès que tu ouvres l'appli, une fois les autorisations données.", config.autoStart) { on -> store.update { it.copy(autoStart = on) } }
                     SwitchLine("Rappel de l'adaptateur", "Une notification quand tu arrêtes ou quittes, pour penser à le débrancher.", config.remind) { on -> store.update { it.copy(remind = on) } }
+                    OutlinedTextField(config.driver, { v -> store.update { it.copy(driver = v.take(20)) } }, Modifier.fillMaxWidth(), label = { Text("Conducteur (facultatif)") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words))
+                    Hint("Le prénom de qui conduit avec ce téléphone. Il sert au bilan du carnet, et ton Home Assistant l'affiche pendant que ce téléphone lit la voiture. Mets un prénom différent sur chaque téléphone.")
                 }
+                Page.BOOK -> BookPage(config) { open(Page.GENERAL) }
                 Page.THEME -> {
                     // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
                     val saved = (LocalContext.current.applicationContext as App).store

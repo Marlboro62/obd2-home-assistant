@@ -50,6 +50,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Position GPS (facultative), envoyée dès le démarrage, même sans adaptateur : présence à la maison et déplacement.
 - Voiture créée automatiquement dans Home Assistant.
 - Distance du trajet en cours.
+- Carnet de la voiture : bilan par conducteur, santé de la batterie, entretien et résumé de fin de trajet.
 - Alarmes sur seuil, avec notification et voix.
 - Zones de danger de la Sécurité routière pendant le trajet (France), complétées chaque semaine par OpenStreetMap.
 - Accidents, obstacles et travaux en direct sur les routes nationales sans péage (Bison Futé), annoncés s'ils sont devant la voiture.
@@ -129,6 +130,28 @@ Toutes les valeurs sont inventées : voiture de démonstration dans Home Assista
 - **Avant le contrôle technique** : la page indique les contrôles antipollution que la voiture n'a pas encore refaits depuis le dernier effacement. C'est une indication, pas un résultat.
 - **Numéro de série et calculateurs** : lus à la demande, et montrés seulement à l'écran.
 
+## Carnet de la voiture
+
+**Réglages > Carnet de la voiture** réunit :
+
+- **Bilan par conducteur**, mois par mois : kilomètres, durée et nombre de trajets. Le prénom se choisit sur chaque téléphone dans **Réglages > Général**. Le bilan commence avec cette version : les trajets plus anciens n'y sont pas.
+- **Batterie** : tension au repos, au plus bas pendant le lancement, puis moteur tournant. L'application prévient quand elle est faible deux démarrages de suite. Pour une mesure au repos, le moteur doit être arrêté depuis une heure et la lecture lancée quelques secondes avant de démarrer. L'adaptateur est peu précis et peut manquer le creux du lancement : c'est une indication, pas un test de batterie.
+- **Entretien** : vidange, pneus, freins, contrôle technique ou ce que vous voulez, avec un rappel 1 000 km ou 30 jours avant, puis une fois par semaine au plus. Le rappel arrive sur le téléphone à un trajet. Les intervalles proposés sont à vérifier dans le carnet de la voiture.
+- **Résumé de fin de trajet** : une notification deux minutes après la coupure du contact, ou dès **Arrêter**, avec distance, durée, conducteur et nouveaux codes défaut. Les déplacements de moins de 300 m sont ignorés.
+
+Plusieurs téléphones reliés au même Home Assistant partagent le bilan et l'entretien d'une voiture qui porte le même nom.
+
+Il faut l'intégration 0.2.52 au moins. Ces entités apparaissent quand il y a de quoi les remplir :
+
+| Entité | Contenu |
+|---|---|
+| `sensor.obd2ha_<voiture>_bilan_du_mois` | Kilomètres du mois ; attributs `conducteurs` et `mois_precedents` |
+| `sensor.obd2ha_<voiture>_dernier_trajet` | Distance ; durée, conducteur et nouveaux codes en attributs |
+| `sensor.obd2ha_<voiture>_sante_de_la_batterie` | Bonne, à surveiller ou faible, avec un conseil |
+| `sensor.obd2ha_<voiture>_batterie_au_repos` | Tension avant le démarrage |
+| `sensor.obd2ha_<voiture>_prochain_entretien` | Le plus proche ; tous en attribut `entretiens` |
+| `binary_sensor.obd2ha_<voiture>_entretien_a_faire` | Allumé quand une échéance est dépassée |
+
 ## Accident et SOS
 
 Active d'office, et réglable dans **Réglages > Accident et SOS**.
@@ -182,7 +205,7 @@ L'onglet **Carte** demande ton accord avant de s'afficher : le fond vient d'Open
 
 ## Avec la version complète
 
-L'intégration gère aussi ce que seule la version complète envoie : PID constructeur, consommation, compteurs partagés entre téléphones, conducteur, état de la dashcam. Elle peut lui transmettre les pleins notés dans Home Assistant.
+L'intégration gère aussi ce que seule la version complète envoie : PID constructeur, consommation, compteurs partagés entre téléphones, litres et coût du carnet, état de la dashcam. Elle peut lui transmettre les pleins notés dans Home Assistant.
 
 ### Recevoir les pleins notés dans Home Assistant
 

@@ -50,6 +50,7 @@ from .const import (
     POSITION_KEYS,
     READING_SECONDS,
     SHARED,
+    SIGNAL_BOOK,
     SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
     SIGNAL_DRIVER,
@@ -60,6 +61,7 @@ from .const import (
     VALID_LINK,
 )
 from . import crash, danger
+from .book import Books
 from .counters import Counters
 from .fills import pending
 
@@ -108,6 +110,7 @@ class Hub:
     """Voitures connues."""
 
     counters: Counters
+    books: Books
     vehicles: dict[str, Vehicle] = field(default_factory=dict)
     # Envois déjà acceptés : un envoi recopié ne passe pas deux fois
     nonces: dict[str, float] = field(default_factory=dict)
@@ -156,8 +159,9 @@ def _check(hub: Hub, key: str, headers: Mapping[str, str], body: str) -> str | N
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
     """Reprend les voitures connues puis écoute l'adresse privée."""
-    hub = entry.runtime_data = Hub(Counters(hass))
+    hub = entry.runtime_data = Hub(Counters(hass), Books(hass))
     await hub.counters.async_load()
+    await hub.books.async_load()
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
         for domain, slug in device.identifiers:
             if domain == DOMAIN and slug != SHARED:
@@ -202,6 +206,7 @@ def unused_trim(key: str, value: str) -> bool:
 def _forget(hub: Hub, slug: str) -> None:
     hub.vehicles.pop(slug, None)
     hub.counters.forget(slug)
+    hub.books.forget(slug)
 
 
 @callback
@@ -314,6 +319,9 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         # L'application relit la liste des dangers quand ce numéro change
         status.append(f"r{hub.dangers.revision}")
     answer = f"{'+'.join(status)}:{vehicle.name}{hub.counters.exchange(slug, phone, data.get('own', ''))}"
+    if "book" in data and (line := hub.books.exchange(slug, phone, data["book"])):
+        answer += line
+        async_dispatcher_send(hass, SIGNAL_BOOK.format(slug))
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
 
@@ -322,6 +330,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> b
     """Arrêt de l'intégration."""
     entry.runtime_data.dangers.cancel()
     await entry.runtime_data.counters.async_save()
+    await entry.runtime_data.books.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
@@ -340,3 +349,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> N
     """Intégration supprimée : les compteurs partagés aussi ; chaque téléphone garde les siens."""
     ir.async_delete_issue(hass, DOMAIN, crash.ISSUE)
     await Counters(hass).async_remove()
+    await Books(hass).async_remove()

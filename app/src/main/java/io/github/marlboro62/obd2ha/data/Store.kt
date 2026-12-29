@@ -29,6 +29,8 @@ class Store(context: Context) : ConfigStore {
     private val state = MutableStateFlow(load())
     override val config: StateFlow<Config> = state
 
+    init { if (state.value.phone.isEmpty()) runCatching { update { it.copy(phone = java.util.UUID.randomUUID().toString()) } } }
+
     private fun load(): Config {
         val read = try {
             Json.read(String(file.readFully()))

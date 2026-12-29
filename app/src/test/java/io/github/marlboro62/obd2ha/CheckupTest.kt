@@ -104,7 +104,8 @@ class CheckupTest {
         val text = Backup.write(c, false)
         assertFalse("0123456789abcdef" in text || "SECRET" in text)
         val back = Backup.restore(Config(url = "actuelle"), Backup.read(text)!!)
-        assertEquals(c.copy(url = "actuelle", vehicles = c.vehicles.map { it.copy(haName = "") }), back)
+        assertEquals(c.copy(url = "actuelle", vehicles = c.vehicles.map { it.copy(haName = "") }, phone = back.phone), back)
+        assertTrue(back.phone.isNotEmpty())
         assertEquals(url, Backup.restore(Config(url = "actuelle"), Backup.read(Backup.write(c, true))!!).url)
         for (bad in listOf("", "{}", "[1]", "{\"app\":\"obd2ha\",\"backup\":2,\"config\":{}}", "{\"app\":\"obd2ha\",\"backup\":1}")) assertNull(bad, Backup.read(bad))
     }

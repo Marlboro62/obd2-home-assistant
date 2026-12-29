@@ -24,6 +24,9 @@ Contact : **m62apps@proton.me**
 | **Appareil photo** | Lire le QR code d'association | L'image est lue sur le téléphone, ni enregistrée ni envoyée |
 | **Lieu d'un danger que vous signalez** | Prévenir vos autres téléphones pendant une heure | Votre Home Assistant |
 | **Nom donné à la voiture** | La reconnaître dans Home Assistant | Votre Home Assistant |
+| **Prénom du conducteur**, si vous l'indiquez | Établir le bilan par conducteur | Votre Home Assistant |
+| **Carnet de la voiture** : heures, distances et durées des trajets, tension de la batterie, entretiens et kilométrage | Les afficher et les partager entre vos téléphones | Votre Home Assistant |
+| **Numéro tiré au hasard** par l'application | Distinguer vos téléphones, pour ne pas compter deux fois un trajet. Il ne vient ni du téléphone ni de votre compte | Votre Home Assistant |
 
 ### Position, même quand l'application est fermée
 
@@ -51,7 +54,7 @@ Comme pour toute connexion à Internet, ces services voient l'adresse IP du tél
 - **Trajets** : si vous activez leur enregistrement, un fichier CSV par trajet (mesures et position) reste dans l'espace privé de l'application, jusqu'à ce que vous l'exportiez ou le supprimiez.
 - **Dashcam** : désactivée d'office. Les vidéos restent dans l'espace de l'application, hors de la galerie, et disparaissent avec elle. Le micro n'est ouvert que si vous activez le son.
 - **Envoi des vidéos** : seulement si vous le configurez, et directement vers le serveur ou le service que vous avez choisi. Avec Google Drive, l'application n'accède qu'aux fichiers qu'elle a créés et ne voit pas votre mot de passe ; la connexion passe par les services Google Play du téléphone.
-- **Plusieurs téléphones** : chaque installation tire un numéro au hasard et l'envoie à votre Home Assistant avec ses compteurs, pour additionner ceux d'une même voiture. Il ne vient ni du téléphone ni de votre compte.
+- **Plusieurs téléphones** : les compteurs de consommation, les litres et le coût des trajets sont aussi envoyés à votre Home Assistant, avec le même numéro tiré au hasard, pour additionner ceux d'une même voiture.
 - **VPN** : si vous activez l'option, l'application demande à l'appli WireGuard d'allumer ou de couper le tunnel dont vous avez donné le nom. Elle n'a accès ni à ses clés, ni à sa configuration.
 
 ## Partage

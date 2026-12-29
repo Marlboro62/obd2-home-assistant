@@ -836,3 +836,73 @@ async def test_dangers_device_and_map(hass, entry, post) -> None:
     await hass.async_block_till_done()
     assert entry.runtime_data.vehicles == {} and points(hass) == []
     assert not await async_remove_config_entry_device(hass, entry, shared)
+
+
+def book_of(answer):
+    return json.loads(answer.split("\nbook:")[1])
+
+
+async def test_book(hass, entry, post, hass_storage) -> None:
+    """Bilan de deux téléphones, entretien partagé, batterie, dernier trajet ; rien n'est compté deux fois."""
+    me, her = "11111111-aaaa", "22222222-bbbb"
+    now = dt_util.now()
+    month, stamp = now.strftime("%Y-%m"), int(time.time() * 1000)
+    mine = {"km": 100, "months": {month: {"Paul": [100, 90, 7.2, 12.5, 130, 3]}, "2020-13": {"x": [1] * 6}, "2020-01": {"Paul": [1, 2]}}}
+    await post(profileName="Laguna")
+    assert hass.states.get("sensor.obd2ha_laguna_bilan_du_mois") is None
+    assert "book:" not in await post(profileName="Laguna", phone=me)
+    a = book_of(await post(profileName="Laguna", phone=me, book=json.dumps(mine)))
+    assert (a["km"], a["months"], a["cares"]) == (0, {}, [])
+    a = book_of(await post(profileName="Laguna", phone=her, book=json.dumps({"km": 50, "months": {month: {"Camille": [50, 0, 0, 0, 60, 2], "Paul": [10, 10, 1, 2, 5, 1]}}})))
+    assert a["km"] == 100 and a["months"] == {month: {"Paul": [100, 90, 7.2, 12.5, 130, 3]}}
+    # Répété : toujours le même total
+    a = book_of(await post(profileName="Laguna", phone=me, book=json.dumps(mine)))
+    assert a["km"] == 50
+    s = hass.states.get("sensor.obd2ha_laguna_bilan_du_mois")
+    assert float(s.state) == 160 and s.attributes["mois"] == month
+    assert s.attributes["conducteurs"]["Paul"] == {"km": 110, "trajets": 4, "minutes": 135, "litres": 8.2, "consommation": 8.2, "cout": 14.5}
+    assert s.attributes["conducteurs"]["Camille"]["litres"] is None
+
+    # Entretien : la modification la plus récente l'emporte, d'où qu'elle vienne
+    old = (now.date() - timedelta(days=400)).isoformat()
+    oil = {"id": "aaaaaaaa-1", "name": "Vidange", "everyKm": 15000, "everyMonths": 12, "lastKm": 170000, "lastDay": old, "at": 5}
+    await post(profileName="Laguna", phone=me, book=json.dumps({**mine, "cares": [oil, {"id": "x"}, 3], "odo": {"at": stamp, "value": 180000, "base": 0}}))
+    care = hass.states.get("sensor.obd2ha_laguna_prochain_entretien")
+    assert care.state == "Vidange : à faire" and care.attributes["kilometrage"] == 180000
+    assert care.attributes["entretiens"][0]["reste_km"] == 5000 and care.attributes["entretiens"][0]["reste_jours"] < 0
+    assert hass.states.get("binary_sensor.obd2ha_laguna_entretien_a_faire").state == "on"
+    done = {**oil, "lastKm": 180000, "lastDay": now.date().isoformat(), "at": 9}
+    await post(profileName="Laguna", phone=her, book=json.dumps({"km": 80, "cares": [done]}))
+    a = book_of(await post(profileName="Laguna", phone=me, book=json.dumps({**mine, "cares": [oil]})))
+    assert a["cares"][0]["lastKm"] == 180000 and a["km"] == 80
+    # Les 30 km de l'autre téléphone comptent au compteur, et ses mois restent même s'il ne les envoie plus
+    care = hass.states.get("sensor.obd2ha_laguna_prochain_entretien")
+    assert care.attributes["kilometrage"] == 180030 and care.state.startswith("Vidange : dans 14 970 km ou ")
+    assert hass.states.get("binary_sensor.obd2ha_laguna_entretien_a_faire").state == "off"
+    assert "Camille" in hass.states.get("sensor.obd2ha_laguna_bilan_du_mois").attributes["conducteurs"]
+
+    trip = {"id": stamp - 900000, "end": stamp, "km": 13.14, "min": 24, "driver": "Paul", "l": 1.1, "codes": "P0420,oups"}
+    battery = {"at": stamp, "rest": 12.06, "crank": 9.9, "level": "watch", "text": "Recharge-la"}
+    await post(profileName="Laguna", phone=me, book=json.dumps({**mine, "trip": trip, "battery": battery}))
+    await post(profileName="Laguna", phone=her, book=json.dumps({"km": 80, "trip": {**trip, "end": stamp - 5000, "km": 1}, "battery": {**battery, "at": 1, "rest": 11}}))
+    last = hass.states.get("sensor.obd2ha_laguna_dernier_trajet")
+    assert last.state == "13.1" and last.attributes["conducteur"] == "Paul" and last.attributes["nouveaux_codes"] == ["P0420"]
+    assert hass.states.get("sensor.obd2ha_laguna_sante_de_la_batterie").state == "watch"
+    assert hass.states.get("sensor.obd2ha_laguna_batterie_au_repos").state == "12.06"
+
+    # Illisible : refusé sans rien casser
+    for bad in ("", "[]", "{", '{"km":-1}', '{"km":1e999}', '{"km":"a"}', "x" * 40000):
+        assert "book:" not in await post(profileName="Laguna", phone=me, book=bad)
+    assert "book:" not in await post(profileName="Laguna", phone="", book=json.dumps(mine))
+
+    # Rechargement : tout est là, sans doublon
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.obd2ha_laguna_bilan_du_mois").state) == 160
+    assert len([s for s in hass.states.async_all() if s.entity_id.endswith(("bilan_du_mois", "entretien_a_faire"))]) == 2
+    # Le mois suivant, le bilan repart de zéro et garde l'ancien
+    with patch("homeassistant.util.dt.now", return_value=now + timedelta(days=32)):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=32), fire_all=True)
+        await hass.async_block_till_done()
+        s = hass.states.get("sensor.obd2ha_laguna_bilan_du_mois")
+        assert float(s.state) == 0 and month in s.attributes["mois_precedents"]
