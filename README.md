@@ -182,7 +182,7 @@ L'onglet **Carte** demande ton accord avant de s'afficher : le fond vient d'Open
 
 ## Avec la version complète
 
-L'intégration gère aussi ce que seule la version complète envoie : PID constructeur, consommation, compteurs partagés entre téléphones, état de la dashcam. Elle peut lui transmettre les pleins notés dans Home Assistant.
+L'intégration gère aussi ce que seule la version complète envoie : PID constructeur, consommation, compteurs partagés entre téléphones, conducteur, état de la dashcam. Elle peut lui transmettre les pleins notés dans Home Assistant.
 
 ### Recevoir les pleins notés dans Home Assistant
 

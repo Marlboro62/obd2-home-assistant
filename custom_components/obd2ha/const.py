@@ -13,6 +13,7 @@ CAMERA_KEYS: Final = ("cam", "mic", "cam_info", "cam_on", "backup", "host", "hos
 VIDEO_HOSTS: Final = ["none", "drive", "synology", "webdav", "amazon_s3", "s3", "usb"]
 SIGNAL_CAMERA: Final = DOMAIN + "_camera_{}"
 SIGNAL_LINK: Final = DOMAIN + "_link_{}"
+SIGNAL_DRIVER: Final = DOMAIN + "_driver_{}"
 # Accident signalé (détails), ou None quand la personne va bien
 SIGNAL_CRASH: Final = DOMAIN + "_crash_{}"
 # Chemin suivi par les envois : « VPN maison », « HTTPS » ou « HTTP »
@@ -31,6 +32,8 @@ MODEL_DEMO: Final = "Voiture de démonstration"
 MAX_VEHICLES: Final = 20
 MAX_SENSORS: Final = 500
 MAX_NAME: Final = 60
+MAX_DRIVER: Final = 20
+NOBODY: Final = "Personne"  # état du capteur « Conducteur » quand la voiture n'est pas lue
 
 TIMEOUT_SECONDS: Final = 120  # sans envoi : application déconnectée, véhicule à l'arrêt
 MOVING_KMH: Final = 5  # le GPS d'un téléphone immobile dérive un peu

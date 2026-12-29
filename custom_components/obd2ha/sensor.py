@@ -21,11 +21,13 @@ from .const import (
     KEY_CODES,
     KEY_GPS_SPEED,
     MAX_SENSORS,
+    NOBODY,
     POSITION_KEYS,
     SHARED,
     SIGNAL_CAMERA,
     SIGNAL_DANGERS,
     SIGNAL_DESCRIBE,
+    SIGNAL_DRIVER,
     SIGNAL_LINK,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
@@ -79,6 +81,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
             async_add_entities([_kind(k)(vehicle, k, *vehicle.described[k], values[k]) for k in fresh])
             if KEY_CODES in fresh:
                 async_add_entities([FaultDetailSensor(vehicle)])
+
+        @callback
+        def driven() -> None:
+            # Créé au premier prénom reçu : inutile à qui n'en a pas réglé
+            if vehicle.driver and waiting:
+                waiting.pop()()
+                async_add_entities([DriverSensor(vehicle)])
+
+        waiting: list[CALLBACK_TYPE] = []
+        if registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{vehicle.slug}_driver"):
+            async_add_entities([DriverSensor(vehicle)])
+        else:
+            waiting.append(async_dispatcher_connect(hass, SIGNAL_DRIVER.format(vehicle.slug), driven))
+            entry.async_on_unload(lambda: waiting.pop()() if waiting else None)
 
         vehicle.add_sensors = add
         async_add_entities([StatusSensor(vehicle), LinkSensor(vehicle), *(VideoHostSensor(vehicle, rank) for rank in (1, 2, 3))])
@@ -246,6 +262,61 @@ class LinkSensor(RestoreEntity, SensorEntity):
         if value != self._attr_native_value:
             self._attr_native_value = value
             self.async_write_ha_state()
+
+
+class DriverSensor(RestoreEntity, SensorEntity):
+    """Qui est au volant : le prénom réglé sur le téléphone qui lit la voiture. Le dernier reste en attribut."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Conducteur"
+    _attr_icon = "mdi:account-tie-hat"
+    _attr_native_value: str | None = NOBODY
+
+    def __init__(self, vehicle: Vehicle) -> None:
+        self._vehicle = vehicle
+        self._last: str | None = None
+        self._attr_unique_id = f"{DOMAIN}_{vehicle.slug}_driver"
+        self._attr_device_info = vehicle.device_info
+        self.entity_id = f"sensor.obd2ha_{vehicle.slug}_conducteur"
+        self._timer: CALLBACK_TYPE | None = None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | None]:
+        return {"dernier_conducteur": self._last}
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None:
+            self._last = last.attributes.get("dernier_conducteur")
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_DRIVER.format(self._vehicle.slug), self._update))
+        self.async_on_remove(self._cancel)
+        if self._vehicle.driver:  # prénom arrivé juste avant la création du capteur
+            self._read()
+
+    @callback
+    def _cancel(self) -> None:
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
+
+    def _read(self) -> None:
+        self._cancel()
+        self._timer = async_call_later(self.hass, TIMEOUT_SECONDS, self._expired)
+        self._attr_native_value = self._vehicle.driver or None
+        self._last = self._vehicle.driver or self._last
+
+    @callback
+    def _update(self) -> None:
+        before = self._attr_native_value
+        self._read()
+        if before != self._attr_native_value:
+            self.async_write_ha_state()
+
+    @callback
+    def _expired(self, _now: object) -> None:
+        self._timer = None
+        self._attr_native_value = NOBODY
+        self.async_write_ha_state()
 
 
 class ObdSensor(RestoreSensor):

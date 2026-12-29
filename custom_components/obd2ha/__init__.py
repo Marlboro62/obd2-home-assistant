@@ -40,6 +40,7 @@ from .const import (
     HEADER_SIGNATURE,
     HEADER_TIME,
     KEY_GPS_SPEED,
+    MAX_DRIVER,
     MAX_NAME,
     MAX_VEHICLES,
     MODEL,
@@ -51,6 +52,7 @@ from .const import (
     SHARED,
     SIGNAL_CAMERA,
     SIGNAL_DESCRIBE,
+    SIGNAL_DRIVER,
     SIGNAL_LINK,
     SIGNAL_NEW_VEHICLE,
     SIGNAL_UPDATE,
@@ -79,6 +81,8 @@ class Vehicle:
     last_seen: datetime | None = None
     # Téléphone qui lit la voiture, et depuis quand
     reader: tuple[str, float] | None = None
+    # Prénom réglé sur ce téléphone, vide s'il n'en a pas ; None tant qu'aucun n'a été reçu
+    driver: str | None = None
     # Codes défaut et voyant, en attributs du capteur « Codes défaut »
     faults: dict[str, Any] | None = None
     # code -> signification, vide avec une application plus ancienne
@@ -281,6 +285,11 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     if values:
         if any(k not in POSITION_KEYS and k != KEY_GPS_SPEED for k in values):
             vehicle.reader = (phone, time.monotonic())
+            # Celui qui lit la voiture la conduit ; sans prénom, celui du téléphone précédent ne reste pas
+            driver = " ".join(data.get("driver", "").split())[:MAX_DRIVER]
+            if driver or vehicle.driver is not None:
+                vehicle.driver = driver
+                async_dispatcher_send(hass, SIGNAL_DRIVER.format(slug))
         elif other:
             # Un téléphone resté ouvert ailleurs ne déplace pas la voiture qu'un autre est en train de lire
             elsewhere, values = True, {}

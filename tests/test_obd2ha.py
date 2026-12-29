@@ -461,6 +461,44 @@ async def test_two_phones(hass, entry, post) -> None:
     assert (await send(her, "20;10;1;-2"))[1] == [100, 80, 6, -10]
 
 
+async def test_driver(hass, entry, post) -> None:
+    """Le prénom du téléphone qui lit la voiture ; personne une fois garée ; chaque voiture a le sien."""
+    me, her = "11111111-aaaa", "22222222-bbbb"
+
+    def who(car="laguna"):
+        s = hass.states.get(f"sensor.obd2ha_{car}_conducteur")
+        return s and (s.state, s.attributes["dernier_conducteur"])
+
+    names = {"name.kc": "Régime", "unit.kc": "tr/min"}
+    await post(profileName="Laguna", phone=me, kc="800", **names)
+    await post(profileName="Laguna", phone=me, kc="800", driver="")
+    assert who() is None  # aucun prénom réglé : pas de capteur
+    await post(profileName="Laguna", phone=me, kc="800", driver=" Paul ")
+    assert who() == ("Paul", "Paul")
+    # Un téléphone resté à la maison envoie sa position, il ne conduit pas
+    await post(profileName="Laguna", phone=her, kff1006="45", kff1005="1", driver="Camille")
+    await post(profileName="Laguna", phone=her, driver="Camille")
+    assert who() == ("Paul", "Paul")
+    # L'autre voiture, au même moment
+    await post(profileName="Mercedes", phone=her, kc="900", driver="Camille", **names)
+    assert (who(), who("mercedes")) == (("Paul", "Paul"), ("Camille", "Camille"))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
+    await hass.async_block_till_done()
+    assert (who(), who("mercedes")) == (("Personne", "Paul"), ("Personne", "Camille"))
+    # Elle prend la Laguna, puis un téléphone sans prénom : jamais celui d'avant
+    await post(profileName="Laguna", phone=her, kc="900", driver="Camille")
+    assert who() == ("Camille", "Camille")
+    await post(profileName="Laguna", phone="33333333-cccc", kc="900")
+    assert who() == ("unknown", "Camille")
+    # Rechargement : le dernier reste, et un seul capteur
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert who() == ("Personne", "Camille")
+    await post(profileName="Laguna", phone=me, kc="900", driver="x" * 300)
+    assert who()[0] == "x" * 20
+    assert len([s for s in hass.states.async_all("sensor") if s.entity_id.endswith("conducteur")]) == 2
+
+
 async def test_dashcam(hass, entry, post) -> None:
     """Dashcam et micro : allumés, éteints, sans nouvelles, et jamais depuis un autre téléphone."""
     me, her = "11111111-aaaa", "22222222-bbbb"
