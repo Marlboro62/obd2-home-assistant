@@ -20,15 +20,33 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.marlboro62.obd2ha.App
+import io.github.marlboro62.obd2ha.data.shown
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.IntentCompat
 import io.github.marlboro62.obd2ha.service.Live
 import io.github.marlboro62.obd2ha.service.ObdService
 import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); open(intent) }
+
+    /** Thème ouvert ou envoyé depuis une autre appli : il est montré, jamais ajouté d'office. */
+    private fun open(i: Intent?) {
+        if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uri = when (i.action) { Intent.ACTION_VIEW -> i.data; Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java); else -> null }?.takeIf { it.scheme == "content" } ?: return
+        val app = application as App
+        lifecycleScope.launch(Dispatchers.IO) { app.received.value = readSkin(app, uri) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as App
+        if (savedInstanceState == null) open(intent)
         setContent {
             // Le thème choisi se voit avant d'être enregistré
             val config by app.draft.config.collectAsStateWithLifecycle()
@@ -54,7 +72,9 @@ private fun Root(app: App) {
     var quitting by rememberSaveable { mutableStateOf(false) }
     val vehicle = draft.vehicles.find { it.id == editing }
     // Voiture affichée : celle qui est lue, sinon celle qui est choisie
-    val shownCar = config.vehicles.find { status.running && it.name == status.vehicle } ?: config.vehicles.find { it.id == config.selected } ?: config.vehicles.singleOrNull()
+    val shownCar = config.shown(status.vehicle.takeIf { status.running })
+    val received by app.received.collectAsStateWithLifecycle()
+    LaunchedEffect(received) { if (received != null) { tab = 2; page = Page.THEME } }
     var details by rememberSaveable { mutableStateOf(false) }
 
     val window = (androidx.activity.compose.LocalActivity.current)?.window

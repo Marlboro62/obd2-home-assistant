@@ -26,6 +26,9 @@ data class Dial(
         return if (hi > lo) Triple(lo, hi, red ?: usual?.third) else null
     }
 
+    /** Nombres raisonnables et dans l'ordre. */
+    val sound: Boolean get() = listOfNotNull(min, max, red).all { kotlin.math.abs(it) <= 1e7 } && (min == null || max == null || max > min)
+
     fun json(): JSONObject = JSONObject().put("shape", shape.id).put("wide", wide).also { o -> hue?.let { o.put("hue", it) }; min?.let { o.put("min", it) }; max?.let { o.put("max", it) }; red?.let { o.put("red", it) } }
 
     companion object {

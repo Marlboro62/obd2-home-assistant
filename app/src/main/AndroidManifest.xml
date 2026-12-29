@@ -59,6 +59,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Thème reçu d'une autre personne : l'appli le montre et demande avant de l'ajouter -->
+            <intent-filter android:label="Thème OBD2HA">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/json" />
+            </intent-filter>
+            <intent-filter android:label="Thème OBD2HA">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -80,6 +91,15 @@
             android:name=".service.ObdService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location" />
+
+        <!-- Fichier de thème, donné seulement à l'appli choisie dans « Partager » -->
+        <provider
+            android:name=".ui.ThemeFiles"
+            android:authorities="${applicationId}.themes"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/themes" />
+        </provider>
 
     </application>
 </manifest>

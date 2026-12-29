@@ -62,6 +62,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Sauvegarde de tous les réglages dans un fichier, pour changer de téléphone.
 - Six tableaux de bord : clair et coloré, cockpit de nuit, cadrans à aiguilles, sport, sobre et « Mon thème », avec son fond, sa couleur et ses compteurs ; un autre tableau de bord possible la nuit.
 - Un cadran réglable pour chaque mesure : aiguille, arc, barre, chiffres ou courbe, couleur, étendue, zone rouge et largeur.
+- Mes thèmes : plusieurs apparences gardées sous un nom, à partager dans un petit fichier ou à importer.
 - Thème clair ou sombre, couleur, unités d'affichage.
 - Reprise automatique après une coupure de la voiture ou du réseau.
 

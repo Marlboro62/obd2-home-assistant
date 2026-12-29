@@ -71,6 +71,7 @@ Aucune donnée n'est vendue, ni transmise à des annonceurs ou à M62 Apps. Horm
 - **Signaler un bug** ou **Proposer une idée** ouvre une page GitHub déjà remplie : votre texte, la version de l'application et celle d'Android et, pour un bug, le type d'adaptateur et le journal si vous le joignez. Les noms, adresses et positions reconnus en sont retirés. Ouvrir cette page transmet ce contenu à GitHub, et le ticket devient public seulement si vous l'envoyez avec votre compte.
 - Le numéro de série de la voiture est lu seulement à votre demande et affiché à l'écran. Il n'est ni enregistré, ni envoyé.
 - Le fichier de sauvegarde est créé à l'endroit que vous choisissez. L'adresse privée de Home Assistant et les mots de passe n'y figurent que si vous le demandez.
+- Un thème partagé contient son nom, le tableau de bord, les couleurs et les réglages des cadrans. Il ne contient rien sur la voiture, la position, le conducteur ou Home Assistant, et ne part que vers l'application que vous choisissez. Un thème reçu est montré avant d'être ajouté.
 
 ## Conservation et suppression
 

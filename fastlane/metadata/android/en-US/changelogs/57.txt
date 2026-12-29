@@ -1,0 +1,3 @@
+• My themes: keep several looks under a name and switch between them
+• Share a theme as a small file, with nothing about your car or Home Assistant
+• Import someone else's theme: you see it before adding it

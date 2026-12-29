@@ -30,6 +30,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.service.Live
@@ -100,7 +103,12 @@ fun HueSlider(hue: Int, done: () -> Unit = {}, change: (Int) -> Unit) = Column {
 /** Réglages > Thème : le choix se voit et s'enregistre dès l'appui. */
 @Composable
 fun ThemePage(config: Config, save: ((Config) -> Config) -> Unit) {
+    val received by (LocalContext.current.applicationContext as App).received.collectAsStateWithLifecycle()
+    var skins by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(received) { if (received != null) skins = true }
+    if (skins) return SkinsPage(config, save) { skins = false }
     Hint("Le choix s'applique et reste enregistré tout de suite.")
+    OutlinedButton({ skins = true }, Modifier.fillMaxWidth()) { Text("Mes thèmes : garder, partager, importer") }
     val look = Look.of(config.look)
     if (look == Look.MINE) Hint("Le fond, la couleur et les formes de ton thème se règlent sous son aperçu, plus bas.")
     else if (look.own) Hint("« ${look.label} » a son propre fond sombre et ses propres couleurs. Choisis un autre tableau de bord pour régler le clair, le sombre et la couleur.")

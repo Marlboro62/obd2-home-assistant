@@ -1,0 +1,3 @@
+• Mes thèmes : garde plusieurs apparences sous un nom et passe de l'une à l'autre
+• Partage un thème dans un petit fichier, sans rien sur ta voiture ni sur Home Assistant
+• Importe le thème de quelqu'un d'autre : tu le vois avant de l'ajouter

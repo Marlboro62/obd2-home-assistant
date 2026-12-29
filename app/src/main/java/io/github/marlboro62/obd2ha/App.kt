@@ -50,6 +50,8 @@ open class App : Application() {
         private set
     /** L'appli s'est fermée toute seule : l'écran Direct le dit jusqu'à « Compris ». */
     val crashed = MutableStateFlow(false)
+    /** Thème ouvert depuis un fichier, jusqu'à ce qu'il soit ajouté ou refusé. */
+    val received = MutableStateFlow<io.github.marlboro62.obd2ha.core.Skin.Opened?>(null)
 
     override fun onCreate() {
         super.onCreate()
