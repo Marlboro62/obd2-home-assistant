@@ -1,6 +1,6 @@
 # Politique de confidentialité d'OBD2HA et OBD2HA Lite
 
-Mise à jour : 26 décembre 2026
+Mise à jour : 29 décembre 2026
 
 Cette politique de confidentialité concerne les applications Android **OBD2HA** et **OBD2HA Lite**, éditées par **M62 Apps**.
 Contact : **m62apps@proton.me**
@@ -64,6 +64,7 @@ Aucune donnée n'est vendue, ni transmise à des annonceurs ou à M62 Apps. Horm
 - Chaque envoi est signé avec la clé d'association, qui n'est jamais transmise.
 - Les réglages et l'adresse privée restent dans l'espace privé de l'application et sont exclus des sauvegardes Android.
 - Le journal de dépannage reste en mémoire, sans l'adresse privée ni la position. Il n'est copié que si vous le demandez.
+- Si l'application se ferme à cause d'une erreur, elle en garde la trace technique dans son espace privé pour l'afficher à la réouverture. Rien n'est envoyé automatiquement.
 - **Signaler un bug** ou **Proposer une idée** ouvre une page GitHub déjà remplie : votre texte, la version de l'application et celle d'Android et, pour un bug, le type d'adaptateur et le journal si vous le joignez. Les noms, adresses et positions reconnus en sont retirés. Ouvrir cette page transmet ce contenu à GitHub, et le ticket devient public seulement si vous l'envoyez avec votre compte.
 - Le numéro de série de la voiture est lu seulement à votre demande et affiché à l'écran. Il n'est ni enregistré, ni envoyé.
 - Le fichier de sauvegarde est créé à l'endroit que vous choisissez. L'adresse privée de Home Assistant et les mots de passe n'y figurent que si vous le demandez.
