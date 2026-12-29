@@ -1,0 +1,4 @@
+• Six tableaux de bord : clair, cockpit de nuit, cadrans à aiguilles, sport, sobre et « Mon thème »
+• Mon thème : ton fond, ta couleur et tes compteurs
+• Chaque mesure peut avoir son cadran : forme, couleur, étendue et zone rouge
+• Un autre tableau de bord possible la nuit

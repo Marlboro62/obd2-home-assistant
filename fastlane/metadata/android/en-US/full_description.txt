@@ -11,6 +11,7 @@ WITH AN OBD2 ADAPTER (ELM327 Bluetooth, Bluetooth Low Energy or Wi-Fi)
 • Standard readings: speed, engine speed, temperatures, fuel, voltage
 • Engine fault codes with their meaning
 • Alarms on the readings you choose
+• Six dashboards, including your own, and gauges you can set reading by reading
 • Timers, for closed circuits only
 
 GOOD TO KNOW

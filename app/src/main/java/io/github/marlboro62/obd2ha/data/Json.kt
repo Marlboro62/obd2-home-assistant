@@ -2,7 +2,9 @@ package io.github.marlboro62.obd2ha.data
 
 import io.github.marlboro62.obd2ha.core.Alarm
 import io.github.marlboro62.obd2ha.core.Book
+import io.github.marlboro62.obd2ha.core.Dial
 import io.github.marlboro62.obd2ha.core.LinkType
+import io.github.marlboro62.obd2ha.core.Mine
 import io.github.marlboro62.obd2ha.core.Units
 import io.github.marlboro62.obd2ha.core.Vehicle
 import org.json.JSONArray
@@ -20,6 +22,10 @@ data class Config(
     /** « auto », « clair » ou « sombre ». */
     val theme: String = "auto",
     val accent: Int = 0,
+    /** Tableau de bord, et celui de la nuit : vide, le même. */
+    val look: String = "couleurs",
+    val nightLook: String = "",
+    val mine: Mine = Mine(),
     val autoStart: Boolean = true,
     val units: Units = Units(),
     /** Intervalle des mesures lentes. */
@@ -60,7 +66,7 @@ object Json {
     fun write(c: Config): String = JSONObject()
         .put("format", 2).put("url", c.url).put("intervalS", c.intervalS).put("gps", c.gps).put("keepScreenOn", c.keepScreenOn)
         .put("selected", c.selected)
-        .put("theme", c.theme).put("accent", c.accent).put("autoStart", c.autoStart).put("slowS", c.slowS)
+        .put("theme", c.theme).put("accent", c.accent).put("look", c.look).put("nightLook", c.nightLook).put("mine", c.mine.json()).put("autoStart", c.autoStart).put("slowS", c.slowS)
         .put("miles", c.units.miles).put("fahrenheit", c.units.fahrenheit).put("pressure", c.units.pressure)
         .put("voice", c.voice).put("voiceLink", c.voiceLink)
         .put("zones", c.zones).put("voiceZones", c.voiceZones)
@@ -77,7 +83,7 @@ object Json {
             url = o.optString("url"), intervalS = o.optInt("intervalS", 2).coerceIn(1, 60), gps = o.optBoolean("gps", true),
             keepScreenOn = o.optBoolean("keepScreenOn", true), selected = o.optString("selected"),
             vehicles = objects(o.optJSONArray("vehicles")).map(::vehicle),
-            theme = o.optString("theme", "auto"), accent = o.optInt("accent"), // Avant le format 2, l'option existait à peine : elle est activée d'office
+            theme = o.optString("theme", "auto"), accent = o.optInt("accent"), look = o.optString("look", "couleurs"), nightLook = o.optString("nightLook"), mine = Mine.read(o.optJSONObject("mine")), // Avant le format 2, l'option existait à peine : elle est activée d'office
             autoStart = o.optInt("format") < 2 || o.optBoolean("autoStart", true),
             units = Units(o.optBoolean("miles"), o.optBoolean("fahrenheit"), o.optString("pressure")),
             slowS = o.optInt("slowS", 10).coerceIn(1, 300),
@@ -103,7 +109,7 @@ object Json {
     private fun vehicle(v: Vehicle) = JSONObject()
         .put("id", v.id).put("name", v.name).put("link", v.link.name).put("address", v.address).put("adapterName", v.adapterName)
         .put("protocol", v.protocol).put("lastProtocol", v.lastProtocol).put("disabled", JSONArray(v.disabledStandard.toList()))
-        .put("peugeot", v.peugeot).put("haName", v.haName).put("pinned", JSONArray(v.pinned))
+        .put("peugeot", v.peugeot).put("haName", v.haName).put("pinned", JSONArray(v.pinned)).put("dials", Dial.json(v.dials))
         .put("trip", v.trip).put("seen", JSONArray(v.seen.toList())).put("book", v.book.json())
 
     private fun vehicle(o: JSONObject): Vehicle = Vehicle(
@@ -113,6 +119,7 @@ object Json {
         protocol = o.optString("protocol", "0"), lastProtocol = o.optString("lastProtocol"),
         disabledStandard = o.optJSONArray("disabled")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         peugeot = o.optBoolean("peugeot"), haName = o.optString("haName"),
+        dials = Dial.all(o.optJSONObject("dials")),
         pinned = o.optJSONArray("pinned")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         book = Book.read(o.optJSONObject("book")), trip = o.optString("trip"), seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
     )

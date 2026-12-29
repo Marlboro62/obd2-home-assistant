@@ -47,7 +47,7 @@ enum class Page(val title: String, val hint: String) {
     BOOK("Carnet de la voiture", "Bilan par conducteur, batterie, entretien, dernier trajet"),
     GENERAL("Général", "Écran allumé, démarrage automatique, conducteur"),
     CRASH("Accident et SOS", "Détection d'accident, contact à appeler, essai"),
-    THEME("Thème", "Clair, sombre, couleur"),
+    THEME("Thème et cadrans", "Six tableaux de bord, dont le tien, et la nuit"),
     UNITS("Unités", "Vitesse, température, pression"),
     ADAPTER("Adaptateur OBD2", "Recherche, protocole"),
     UPLOAD("Enregistrement et envoi", "Home Assistant, fréquence"),
@@ -109,16 +109,8 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                     Hint("Le prénom de qui conduit avec ce téléphone. Il sert au bilan du carnet, et ton Home Assistant l'affiche pendant que ce téléphone lit la voiture. Mets un prénom différent sur chaque téléphone.")
                 }
                 Page.BOOK -> BookPage(config) { open(Page.GENERAL) }
-                Page.THEME -> {
-                    // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
-                    val saved = (LocalContext.current.applicationContext as App).store
-                    Hint("Le choix s'applique et reste enregistré tout de suite.")
-                    Section("Aspect")
-                    Choice(listOf("auto" to "Comme le téléphone", "clair" to "Clair", "sombre" to "Sombre"), config.theme) { v -> saved.update { it.copy(theme = v) } }
-                    Section("Couleur")
-                    Choice(ACCENTS.mapIndexed { i, a -> i to a.first }, config.accent) { v -> saved.update { it.copy(accent = v) } }
-                    Locked("Tableaux de bord", "Cockpit de nuit, cadrans ou sport : l'écran Direct change d'habillage, avec un autre choix possible pour la nuit.")
-                }
+                // Rien à perdre ici : le choix se voit et s'enregistre dès l'appui
+                Page.THEME -> { val saved = (LocalContext.current.applicationContext as App).store; ThemePage(config) { change -> saved.update(change) } }
                 Page.UNITS -> {
                     val u = config.units
                     fun set(n: Units) = store.update { it.copy(units = n) }

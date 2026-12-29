@@ -118,3 +118,17 @@ class Sprint {
         if (v < 1) from100?.let { note("100 à 0 km/h", (at - it) / 1000); from100 = null }
     }
 }
+
+/** Position du soleil, pour passer au thème de nuit. */
+object Sun {
+    fun night(lat: Double, lon: Double, at: Long): Boolean {
+        val d = at / 86_400_000.0 - 10_957.5 // jours depuis le 1er janvier 2000 à midi
+        val g = Math.toRadians(357.529 + 0.98560028 * d)
+        val l = Math.toRadians(280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g))
+        val e = Math.toRadians(23.439)
+        val ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)); val dec = Math.asin(Math.sin(e) * Math.sin(l))
+        val h = Math.toRadians((280.46061837 + 360.98564736629 * d + lon) % 360) - ra
+        val phi = Math.toRadians(lat)
+        return Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(h) < Math.sin(Math.toRadians(-0.8))
+    }
+}

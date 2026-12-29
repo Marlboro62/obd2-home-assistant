@@ -20,6 +20,8 @@ data class Vehicle(
     val haName: String = "",
     /** Mesures épinglées en haut de Direct, dans l'ordre, voir [Readings.id]. */
     val pinned: List<String> = emptyList(),
+    /** Cadrans réglés, par mesure, voir [Readings.id]. */
+    val dials: Map<String, Dial> = emptyMap(),
     /** Trajet en cours, voir [TripComputer.state]. */
     val trip: String = "",
     /** Codes défaut déjà signalés. */

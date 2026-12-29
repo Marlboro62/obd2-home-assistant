@@ -382,7 +382,7 @@ class AppTest {
         fun picture(name: String): Bitmap { turn(); val v = ui.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); ui.runOnUiThread { v.draw(Canvas(b)) }; File("build/captures/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }; return b }
         fun choose(label: String) { ui.mainClock.autoAdvance = true; ui.onAllNodesWithText(label).onFirst().performScrollTo().performClick(); ui.mainClock.autoAdvance = false; turn() }
         Thread.sleep(3000); File("build/captures").mkdirs(); val light = picture("33_clair")
-        ui.onNodeWithText("Réglages").performClick(); turn(); ui.onNodeWithText("Thème").performClick(); picture("34_choix")
+        ui.onNodeWithText("Réglages").performClick(); turn(); ui.onNodeWithText("Thème et cadrans").performClick(); picture("34_choix")
         choose("Orange"); choose("Sombre"); ui.onNodeWithText("Enregistrer").assertDoesNotExist()
         ui.onNodeWithText("Direct").performClick(); assertFalse("se voit dans Direct", light.sameAs(picture("35_sombre")))
         val kept = Json.read(Json.write(app.store.config.value)); assertEquals("sombre" to 2, kept.theme to kept.accent)
@@ -406,7 +406,7 @@ class AppTest {
             shot("12_" + p.name.lowercase())
             ui.onNodeWithText("Retour").performClick()
         }
-        ui.onNodeWithText("Thème").performClick(); ui.onNodeWithText("Sombre").performClick(); ui.onNodeWithText("Orange").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Thème et cadrans").performClick(); ui.onNodeWithText("Sombre").performClick(); ui.onNodeWithText("Orange").performClick(); ui.waitForIdle()
         assertEquals("sombre" to 2, app.store.config.value.let { it.theme to it.accent })
         shot("13_sombre")
         ui.onNodeWithText("Retour").performClick()

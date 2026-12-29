@@ -1,0 +1,4 @@
+• Six dashboards: light, night cockpit, needle dials, sport, plain and your own theme
+• Your own theme: background, colour and gauges
+• Each reading can have its own gauge: shape, colour, range and red zone
+• A different dashboard for the night if you like

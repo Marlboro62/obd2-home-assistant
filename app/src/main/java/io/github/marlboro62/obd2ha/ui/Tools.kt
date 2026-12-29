@@ -16,6 +16,7 @@ import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.Board
 import io.github.marlboro62.obd2ha.core.Kind
 import io.github.marlboro62.obd2ha.core.Sprint
+import io.github.marlboro62.obd2ha.core.Sun
 import io.github.marlboro62.obd2ha.data.Backup
 import io.github.marlboro62.obd2ha.data.Config
 import io.github.marlboro62.obd2ha.service.Live
@@ -23,6 +24,15 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Fait-il nuit ici ? Sans position connue, le centre de la France sert de repère. */
+@Composable
+fun nightNow(wanted: Boolean): Boolean {
+    fun now() = Live.place.let { Sun.night(it?.first ?: 46.6, it?.second ?: 2.5, System.currentTimeMillis()) }
+    var night by remember(wanted) { mutableStateOf(wanted && now()) }
+    if (wanted) LaunchedEffect(Unit) { while (true) { delay(60_000); night = now() } }
+    return night
+}
 
 /** Temps d'accélération et de freinage, mesurés tant que la page est ouverte. */
 @Composable

@@ -107,7 +107,7 @@ class LiteTest {
         app.store.update { Backup.restore(it, Backup.read(full)!!) }
         val c = app.store.config.value
         assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertEquals("127.0.0.1:1", c.vehicles[0].address)
-        assertEquals("", c.selected); assertEquals("sombre", c.theme); app.store.update { it.copy(theme = "auto") }
+        assertEquals("", c.selected); assertEquals("sombre", c.theme); assertEquals("nuit" to "nuit", c.look to c.nightLook); app.store.update { it.copy(theme = "auto", look = "couleurs", nightLook = "") }
 
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Ajouter une voiture").assertDoesNotExist(); ui.onNodeWithText("Ajouter une voiture de démonstration").assertDoesNotExist()
@@ -134,8 +134,8 @@ class LiteTest {
         ui.onNodeWithText("Réservé à la version complète").assertExists(); ui.onNodeWithText("Passer par WireGuard").assertDoesNotExist()
         shot("lite_7_vpn")
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
-        ui.onNodeWithText("Thème").performScrollTo().performClick(); ui.waitForIdle()
-        ui.onNodeWithText("Couleur").assertExists(); ui.onNodeWithText("Tableau de bord").assertDoesNotExist(); shot("lite_9_theme"); locked("Tableaux de bord")
+        ui.onNodeWithText("Thème et cadrans").performScrollTo().performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Couleur").assertExists(); ui.onAllNodesWithText("Mon thème").onFirst().performScrollTo().assertIsDisplayed(); shot("lite_9_theme"); ui.onNodeWithText("🔒 Tableaux de bord").assertDoesNotExist()
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Vitesse et zones de danger").performScrollTo().performClick(); ui.waitForIdle()
         ui.onNodeWithText("Signaler les zones de danger").assertExists(); ui.onNodeWithText("Limitations de vitesse").assertDoesNotExist()

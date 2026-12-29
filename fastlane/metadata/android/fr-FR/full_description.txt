@@ -12,6 +12,7 @@ AVEC UN ADAPTATEUR OBD2 (ELM327 Bluetooth, Bluetooth basse consommation ou Wi-Fi
 • Vitesse, régime, températures, carburant, tension : les mesures standard que donne votre voiture
 • Codes défaut du moteur, avec leur signification
 • Alarmes sur les mesures de votre choix, à l'écran et à voix haute
+• Six tableaux de bord, dont le vôtre, et des cadrans à régler mesure par mesure
 • Chronos : 0 à 100, reprises, freinage, sur circuit fermé uniquement
 
 DANS HOME ASSISTANT

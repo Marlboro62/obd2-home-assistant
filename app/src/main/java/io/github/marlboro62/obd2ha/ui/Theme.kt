@@ -7,11 +7,18 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import io.github.marlboro62.obd2ha.core.Kind
+import io.github.marlboro62.obd2ha.core.Mine
 import io.github.marlboro62.obd2ha.service.Light
 
 private val Dark = darkColorScheme(
@@ -35,26 +42,75 @@ val ACCENTS = listOf(
     Triple("Turquoise", Color(0xFF00696B), Color(0xFF4FD1C5)),
 )
 
-@Composable
-private fun isDark(theme: String) = when (theme) { "clair" -> false; "sombre" -> true; else -> isSystemInDarkTheme() }
+private val Night = darkColorScheme(
+    primary = Color(0xFF3CE7C8), onPrimary = Color(0xFF04231D), primaryContainer = Color(0xFF134A48), onPrimaryContainer = Color(0xFFC9FFF4),
+    secondaryContainer = Color(0xFF16404B), onSecondaryContainer = Color(0xFFBDF5FF), background = Color(0xFF080D14), surface = Color(0xFF080D14),
+    onSurface = Color(0xFFEEF4FA), onSurfaceVariant = Color(0xFF9FB3C6), surfaceContainer = Color(0xFF16212D), surfaceContainerHighest = Color(0xFF16212D), surfaceContainerHigh = Color(0xFF14202C),
+)
+private val Metal = darkColorScheme(
+    primary = Color(0xFFFF9D2E), onPrimary = Color(0xFF2B1600), primaryContainer = Color(0xFF5A3300), onPrimaryContainer = Color(0xFFFFE0BC),
+    secondaryContainer = Color(0xFF45300F), onSecondaryContainer = Color(0xFFFFDDB3), background = Color(0xFF191B1E), surface = Color(0xFF191B1E),
+    onSurface = Color(0xFFF3F0EA), onSurfaceVariant = Color(0xFFB3AEA5), surfaceContainer = Color(0xFF0E0F11), surfaceContainerHighest = Color(0xFF0E0F11), surfaceContainerHigh = Color(0xFF141518),
+)
+
+val LocalLook = staticCompositionLocalOf { Look.COLORS }
+val LocalMine = staticCompositionLocalOf { Mine() }
+
+/** Fonds de « Mon thème » : tous sombres, pour ne pas éblouir en conduisant. */
+val BACKS = listOf("Noir" to Color(0xFF000000), "Bleu nuit" to Color(0xFF0A1424), "Anthracite" to Color(0xFF1A1C20), "Bordeaux" to Color(0xFF22090F),
+    "Vert anglais" to Color(0xFF07190F), "Violet" to Color(0xFF150B24), "Brun" to Color(0xFF1C120A), "Pétrole" to Color(0xFF05191C))
+
+/** Carte de « Mon thème », un peu plus claire que son fond : même le noir la laisse voir. */
+fun raised(back: Color) = Color.White.copy(alpha = 0.10f).compositeOver(back)
+
+private fun mineScheme(m: Mine) = BACKS.getOrElse(m.back) { BACKS[1] }.second.let { back ->
+    val card = raised(back); val main = tint(m.hue, card); val soft = main.copy(alpha = 0.28f).compositeOver(back); val ink = Color(0xFFF2F4F8)
+    darkColorScheme(primary = main, onPrimary = Color(0xFF101114), primaryContainer = soft, onPrimaryContainer = ink, secondaryContainer = soft, onSecondaryContainer = ink,
+        background = back, surface = back, onSurface = ink, onBackground = ink, onSurfaceVariant = Color(0xFFB9BFCB), surfaceContainer = card, surfaceContainerHighest = card, surfaceContainerHigh = card)
+}
 
 @Composable
-fun AppTheme(theme: String, accent: Int, content: @Composable () -> Unit) {
-    val dark = isDark(theme)
+private fun isDark(theme: String, look: Look) = look.own || when (theme) { "clair" -> false; "sombre" -> true; else -> isSystemInDarkTheme() }
+
+/** Fond de l'écran : halo bleu ou plaque rayée pour les thèmes qui en ont un. */
+@Composable
+fun Modifier.backdrop(look: Look): Modifier {
+    val plain = MaterialTheme.colorScheme.background; val main = MaterialTheme.colorScheme.primary
+    return drawBehind {
+        when (look) {
+            Look.NIGHT -> drawRect(Brush.radialGradient(0f to Color(0xFF14304A), 1f to Color(0xFF080D14), center = Offset(size.width / 2, size.height * 0.26f), radius = maxOf(size.width * 0.7f, size.height * 0.46f)))
+            Look.DIALS -> { val d = 7.dp.toPx(); drawRect(Brush.linearGradient(0f to Color(0xFF1F2226), 0.5f to Color(0xFF1F2226), 0.5f to Color(0xFF17191C), 1f to Color(0xFF17191C), start = Offset.Zero, end = Offset(d, d), tileMode = TileMode.Repeated)) }
+            Look.MINE -> { drawRect(plain); drawRect(Brush.radialGradient(0f to main.copy(alpha = 0.16f), 1f to Color.Transparent, center = Offset(size.width / 2, size.height * 0.2f), radius = maxOf(size.width * 0.8f, 1f))) }
+            else -> drawRect(plain)
+        }
+    }
+}
+
+@Composable
+fun AppTheme(theme: String, accent: Int, look: Look, mine: Mine, content: @Composable () -> Unit) {
+    val dark = isDark(theme, look)
     // Le thème choisi peut différer de celui du téléphone : les icônes système doivent suivre
     val window = LocalActivity.current?.window
     LaunchedEffect(dark) {
         window?.let { w -> WindowCompat.getInsetsController(w, w.decorView).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
     }
+    LookScheme(theme, accent, look, mine, content)
+}
+
+/** Couleurs d'un thème, pour toute l'appli ou pour un seul aperçu. */
+@Composable
+fun LookScheme(theme: String, accent: Int, look: Look, mine: Mine, content: @Composable () -> Unit) {
+    val dark = isDark(theme, look)
     val base = if (dark) Dark else Bright
     val (_, light, night) = ACCENTS.getOrElse(accent) { ACCENTS[0] }
     val main = if (dark) night else light
     val soft = main.copy(alpha = if (dark) 0.25f else 0.15f).compositeOver(base.surface)
-    val colors = if (accent == 0) base else base.copy(
+    val scheme = if (accent == 0) base else base.copy(
         primary = main, onPrimary = if (dark) Color(0xFF1B1B1B) else Color.White,
         primaryContainer = soft, onPrimaryContainer = base.onSurface, secondaryContainer = soft, onSecondaryContainer = base.onSurface,
     )
-    CompositionLocalProvider(LocalDark provides dark) { MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content) } }
+    val colors = when (look) { Look.NIGHT -> Night; Look.DIALS -> Metal; Look.MINE -> remember(mine) { mineScheme(mine) }; else -> scheme }
+    CompositionLocalProvider(LocalDark provides dark, LocalLook provides look, LocalMine provides mine) { MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content) } }
 }
 
 /** Fond et texte d'une famille de mesures. */

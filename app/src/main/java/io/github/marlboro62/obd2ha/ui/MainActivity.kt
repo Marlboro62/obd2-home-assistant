@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Le thème choisi se voit avant d'être enregistré
             val config by app.draft.config.collectAsStateWithLifecycle()
-            AppTheme(config.theme, config.accent) { Root(app) }
+            val night = nightNow(config.nightLook.isNotEmpty())
+            AppTheme(if (night) "sombre" else config.theme, config.accent, Look.of(if (night) config.nightLook else config.look), config.mine) { Root(app) }
         }
     }
 }
@@ -88,8 +89,9 @@ private fun Root(app: App) {
     val alert by app.emergency.state.collectAsStateWithLifecycle()
     LaunchedEffect(alert?.crash?.id) { if (alert != null) activity?.startActivity(android.content.Intent(activity, EmergencyActivity::class.java)) }
 
+    val look = LocalLook.current
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground,
+        Modifier.backdrop(look), containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
@@ -114,7 +116,7 @@ private fun Root(app: App) {
                     Button({ app.draft.commit() }) { Text("Enregistrer") }
                 }
             }
-            NavigationBar {
+            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); else -> NavigationBarDefaults.containerColor }) {
                 TABS.forEach { (i, label) ->
                     NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(label, maxLines = 1) })
                 }

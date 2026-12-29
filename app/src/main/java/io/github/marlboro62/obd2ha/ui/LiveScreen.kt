@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
 import io.github.marlboro62.obd2ha.core.Board
 import io.github.marlboro62.obd2ha.core.HaSender
+import io.github.marlboro62.obd2ha.core.DialShape
 import io.github.marlboro62.obd2ha.core.Kind
 import io.github.marlboro62.obd2ha.core.Readings
 import io.github.marlboro62.obd2ha.core.TripComputer
@@ -107,8 +108,23 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     val pids: List<Pid> = remember(status.groups) { if (status.groups.isEmpty()) emptyList() else status.groups.flatMap { it.pids } + Reader.VOLTAGE }
     val board = remember(pids, car?.pinned) { Board(pids, car?.pinned.orEmpty()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    pids.find { Readings.id(it) == opened }?.let { p -> Detail(p, board, config, car, tick, { opened = null }) { ids -> store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == car?.id) it.copy(pinned = ids) else it }) } } }
+    // « » : la liste des mesures ; sinon le cadran en cours de réglage
+    var styling by rememberSaveable { mutableStateOf<String?>(null) }
+    pids.find { Readings.id(it) == opened }?.let { p -> Detail(p, board, config, car, tick, { opened = null }, { opened = null; styling = Readings.id(p) }) { ids -> store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == car?.id) it.copy(pinned = ids) else it }) } } }
 
+    val look = LocalLook.current; val mine = LocalMine.current
+    if (car != null && styling != null && status.running) {
+        val p = pids.find { Readings.id(it) == styling }
+        if (p == null) DialList(board, car, pids, { if (it === board.speed) "Vitesse" else if (it === board.rpm) "Régime moteur" else it.name }, { styling = null }) { styling = Readings.id(it) }
+        else DialEditor(p, if (p === board.speed) "Vitesse" else if (p === board.rpm) "Régime moteur" else p.name, p === board.rpm || p === board.speed, p === board.speed, config, car.dials[Readings.id(p)], tick, { styling = "" }) { d ->
+            store.update { c -> c.copy(vehicles = c.vehicles.map { v -> if (v.id == car.id) v.copy(dials = if (d == null) v.dials - Readings.id(p) else v.dials + (Readings.id(p) to d)) else v }) }
+        }
+        return
+    }
+    fun dial(p: Pid) = car?.dials?.get(Readings.id(p))
+    fun shaped(p: Pid) = dial(p)?.let { it.shape != DialShape.THEME || it.wide } == true
+    // Le compteur à aiguille ne montre que le régime : la vitesse a alors son propre cadran
+    val needles = look == Look.DIALS || look == Look.MINE && mine.hero == DialShape.NEEDLE
     LazyVerticalGrid(
         GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -144,7 +160,7 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                     Command("Journal", Color(0xFF1565C0), Modifier.weight(1f)) { journal = true }
                 }
                 CrashNote(context.applicationContext as io.github.marlboro62.obd2ha.App) { journal = true }
-                if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, tick)
+                if (status.running && (board.speed != null || board.rpm != null)) Hero(board, config, car, tick)
                 if (status.running) Trip(pids, config, tick) { ObdService.stop(context) }
                 if (status.running) Command("Journal en direct", Color(0xFF1565C0), Modifier.fillMaxWidth()) { journal = true }
                 val app = context.applicationContext as io.github.marlboro62.obd2ha.App
@@ -164,11 +180,34 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
                 }
             }
         }
-        items(board.top, key = { Readings.id(it) }) { p -> Tile(p, config, tick) { opened = Readings.id(p) } }
-        for ((kind, list) in board.groups) {
-            item(key = kind.name, span = { GridItemSpan(maxLineSpan) }) { Section(kind.label) }
-            items(list, key = { Readings.id(it) }) { p -> Tile(p, config, tick) { opened = Readings.id(p) } }
+        fun scaled(p: Pid) = !shaped(p) && scaleOf(p, false, dial(p)) != null
+        fun span(p: Pid, wide: Boolean) = if (dial(p)?.wide == true) true else if (shaped(p)) false else wide
+        // Mesures montrées dans une rangée à part ou en cadran, pour ne pas les répéter plus bas
+        val apart = when (look) {
+            Look.NIGHT -> board.top.filter { scaled(it) && Kind.of(it) != Kind.FUEL }.take(3)
+            Look.DIALS -> board.top.filter(::scaled).let { d ->
+                // Avec la vitesse, les cadrans vont par deux
+                val odd = (d.size + if (board.rpm != null && board.speed != null) 1 else 0) % 2 == 1
+                if (odd) d + listOfNotNull(board.groups.values.flatten().firstOrNull(::scaled)) else d
+            }
+            else -> emptyList()
         }
+        val top = board.top - apart.toSet()
+        if (look == Look.NIGHT && apart.isNotEmpty()) item(key = "jauges", span = { GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (p in apart) Tile(p, board, config, car, tick, Shape.MINI, Modifier.weight(1f)) { opened = Readings.id(p) } }
+        }
+        if (needles) {
+            if (board.rpm != null) board.speed?.let { p -> item(key = "vitesse", span = { GridItemSpan(if (look == Look.MINE) maxLineSpan else 1) }) { Tile(p, board, config, car, tick) { opened = Readings.id(p) } } }
+            items(apart, key = { Readings.id(it) }) { p -> Tile(p, board, config, car, tick) { opened = Readings.id(p) } }
+        }
+        val full = look == Look.DIALS
+        items(top, key = { Readings.id(it) }, span = { p -> GridItemSpan(if (span(p, full || look == Look.NIGHT && p === top.last() && top.size % 2 == 1)) maxLineSpan else 1) }) { p -> Tile(p, board, config, car, tick) { opened = Readings.id(p) } }
+        for ((kind, all) in board.groups) {
+            val list = all - apart.toSet(); if (list.isEmpty()) continue
+            item(key = kind.name, span = { GridItemSpan(maxLineSpan) }) { Section(kind.label) }
+            items(list, key = { Readings.id(it) }, span = { p -> GridItemSpan(if (span(p, full)) maxLineSpan else 1) }) { p -> Tile(p, board, config, car, tick, if (full) Shape.LINE else Shape.TILE) { opened = Readings.id(p) } }
+        }
+        if (status.running && car != null && pids.isNotEmpty()) item(key = "cadrans", span = { GridItemSpan(maxLineSpan) }) { OutlinedButton({ styling = "" }, Modifier.fillMaxWidth()) { Text("Personnaliser les cadrans") } }
     }
 }
 
@@ -199,15 +238,15 @@ private fun CrashIntro(settings: () -> Unit, seen: () -> Unit) = Card(Modifier.f
     }
 }
 
-/** Vitesse et régime en grand. */
+/** Vitesse et régime en grand, dans l'habillage choisi. */
 @Composable
-private fun Hero(board: Board, config: Config, tick: Long) {
-    fun gauge(p: Pid, label: String, max: Double): Gauge {
-        val r = Live.readings.get(p)
+private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) {
+    fun gauge(p: Pid, label: String, max: Double, red: Double?): Gauge {
+        val r = Live.readings.get(p); val d = car?.dials?.get(Readings.id(p))
         val (v, u) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-        return Gauge(label, v, u, config.units.convert(max, p.unit).first, r == null || tick - r.at > 30_000)
+        return Gauge(label, v, u, config.units.convert(d?.max ?: max, p.unit).first, r == null || tick - r.at > 30_000, (d?.red ?: red)?.let { config.units.convert(it, p.unit).first })
     }
-    Hero(config.accent, board.speed?.let { gauge(it, "Vitesse", 240.0) }, board.rpm?.let { gauge(it, "Régime", 7000.0) })
+    Hero(LocalLook.current, config.accent, LocalMine.current, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", 7000.0, null) })
 }
 
 @Composable
@@ -219,7 +258,11 @@ private fun Trip(pids: List<Pid>, config: Config, tick: Long, stop: () -> Unit) 
         var locked by remember { mutableStateOf(false) }
         if (locked) LockedDialog("Tête haute", "La vitesse en grand et en miroir, à lire dans le reflet du pare-brise, téléphone posé sur la planche de bord.") { locked = false }
         TextButton({ locked = true }) { Text("🔒 Tête haute") }
-        Button(stop, Modifier.heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)) { Text("Arrêter") }
+        Button(stop, Modifier.heightIn(min = 52.dp), colors = when (LocalLook.current) {
+            Look.NIGHT -> ButtonDefaults.buttonColors(Color(0xFFD92F3E), Color.White)
+            Look.DIALS -> ButtonDefaults.buttonColors()
+            else -> ButtonDefaults.buttonColors(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface)
+        }) { Text("Arrêter") }
     }
 }
 
@@ -251,16 +294,27 @@ private fun Journal(dismiss: () -> Unit) = Dialog(dismiss, DialogProperties(useP
     }
 }
 
+private enum class Shape { TILE, MINI, LINE }
+
 @Composable
-private fun Tile(p: Pid, config: Config, tick: Long, open: () -> Unit) {
+private fun Tile(p: Pid, board: Board, config: Config, car: Vehicle?, tick: Long, shape: Shape = Shape.TILE, modifier: Modifier = Modifier, open: () -> Unit) {
     val r = tick.let { Live.readings.get(p) }
     val (value, unit) = config.units.convert(r?.value ?: Double.NaN, p.unit)
-    ValueTile(p.name, Kind.of(p), value, unit, r == null || tick - r.at > 30_000, Live.readings.history(p), open)
+    val old = r == null || tick - r.at > 30_000; val past = Live.readings.history(p); val name = p.name
+    // La vitesse garde la forme du thème : seule son étendue se règle
+    val set = car?.dials?.get(Readings.id(p)); val d = set.takeIf { p !== board.speed }
+    val scale = scaleOf(p, p === board.speed, set)?.convert(config.units, p.unit)
+    val free = d == null || d.shape == DialShape.THEME; val own = d?.hue?.let { tint(it, MaterialTheme.colorScheme.surfaceContainer) }
+    when {
+        shape == Shape.MINI && scale != null && free -> NightMini(name, Kind.of(p), value, unit, old, scale, modifier, own, open)
+        shape == Shape.LINE && free -> SegmentLine(name, value, unit, old, past, scale, own ?: Flame, open)
+        else -> StyledTile(LocalLook.current, LocalMine.current, d, if (p === board.speed) "Vitesse" else name, Kind.of(p), value, unit, old, past, scale, open)
+    }
 }
 
 /** Une mesure en grand, avec de quoi l'épingler en haut de l'écran. */
 @Composable
-private fun Detail(p: Pid, board: Board, config: Config, car: Vehicle?, tick: Long, dismiss: () -> Unit, pin: (List<String>) -> Unit) {
+private fun Detail(p: Pid, board: Board, config: Config, car: Vehicle?, tick: Long, dismiss: () -> Unit, style: () -> Unit, pin: (List<String>) -> Unit) {
     val id = Readings.id(p); val pinned = car?.pinned.orEmpty()
     val past = tick.let { Live.readings.history(p) }
     fun text(v: Double) = config.units.convert(v, p.unit).let { (n, u) -> "${display(n, u)} $u".trim() }
@@ -270,6 +324,7 @@ private fun Detail(p: Pid, board: Board, config: Config, car: Vehicle?, tick: Lo
             Spark(past, Kind.of(p).colors().second, Modifier.fillMaxWidth().height(110.dp))
             if (past.size >= 2) Hint("Dernière minute : de ${text(past.min())} à ${text(past.max())}")
             Live.readings.extremes(p)?.let { (lo, hi) -> Text("Depuis le départ : de ${text(lo)} à ${text(hi)}") }
+            if (car != null) OutlinedButton(style) { Text("Personnaliser") }
         }
     }, dismissButton = {
         if (car != null) {
