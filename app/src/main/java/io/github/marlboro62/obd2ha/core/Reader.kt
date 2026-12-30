@@ -82,7 +82,7 @@ class Reader(
             g.misses = 0
             g.due = if (g.slow) at + slowMs else at
             for (p in g.pids) {
-                p.formula?.eval(data)?.let { readings.put(Reading(p, it, at)) }
+                p.formula?.eval(data)?.takeIf { !StandardPids.missing(p, it) }?.let { readings.put(Reading(p, it, at)) }
             }
         }
         return did

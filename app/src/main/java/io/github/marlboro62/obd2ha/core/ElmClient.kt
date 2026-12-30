@@ -114,7 +114,7 @@ class ElmClient(private val transport: Transport, private val settleMs: Long = 5
         val wanted = FROZEN.filter { known.isEmpty() || it in known }
         return FreezeFrame(code, wanted.mapNotNull { n ->
             val p = StandardPids.ALL.first { StandardPids.number(it) == n }
-            frame(n)?.let { p.formula?.eval(it) }?.takeIf { it.isFinite() }?.let { p to it }
+            frame(n)?.let { p.formula?.eval(it) }?.takeIf { it.isFinite() && !StandardPids.missing(p, it) }?.let { p to it }
         })
     }
 

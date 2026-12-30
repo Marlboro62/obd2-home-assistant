@@ -1,0 +1,2 @@
+• Fini les 255 km/h et 16 383 tr/min affichés à l'arrêt, sur une hybride par exemple : ces valeurs « pas de donnée » sont ignorées
+• La distance du trajet et la détection d'accident n'en tiennent plus compte

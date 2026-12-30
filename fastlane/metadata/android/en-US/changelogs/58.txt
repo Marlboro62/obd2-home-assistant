@@ -1,0 +1,2 @@
+• No more 255 km/h or 16,383 rpm while stopped, on a hybrid for example: these "no data" values are now ignored
+• They no longer affect trip distance or crash detection

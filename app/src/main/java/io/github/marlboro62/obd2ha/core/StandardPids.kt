@@ -80,5 +80,20 @@ object StandardPids {
     const val KEY_ALTITUDE = "kff1010"
     const val KEY_ACCURACY = "kff1239"
 
+    /**
+     * Mesures dont la valeur maximale est possible : 100 %, compteurs bloqués au bout, lambda à 2,
+     * collecteur d'un moteur turbo au-delà de 255 kPa. Pour les autres, des octets tous à FF veulent dire « pas de donnée ».
+     */
+    private val FULL = setOf(
+        "k4", "k11", "k2c", "k2e", "k2f", "k45", "k47", "k49", "k4a", "k4c", "k52", "k5a", "k5b",
+        "k21", "k30", "k31", "k1f", "k4d", "k4e", "k24", "k44", "k2d", "kb", "ka",
+    ) + (0x14..0x1B).map { "kff12%02x".format(it) }
+    private val BLANK: Map<Pid, Double> by lazy {
+        ALL.filter { it.key !in FULL }.mapNotNull { p -> p.formula?.eval(IntArray(8) { 0xFF })?.let { p to it } }.toMap()
+    }
+
+    /** Le calculateur n'a pas la donnée (255 km/h, 16 383 tr/min…) : une hybride à l'arrêt, un réveil de la voiture. */
+    fun missing(pid: Pid, value: Double): Boolean = BLANK[pid] == value
+
     fun number(pid: Pid): Int = pid.request.substring(2).toInt(16)
 }

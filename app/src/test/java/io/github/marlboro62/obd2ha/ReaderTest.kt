@@ -126,6 +126,41 @@ class ReaderTest {
         assertTrue(HaSender("http://127.0.0.1:1/api/webhook/0123456789#$KEY").send(form) is HaSender.Result.Failed)
     }
 
+    /** Vu sur une hybride à l'arrêt : la voiture répond FF pendant 50 secondes, puis repart. */
+    @Test fun valeursIndisponibles() {
+        var now = 1_000_000L; var blank = false
+        val demo = DemoAdapter { now }
+        val car = object : Transport by demo {
+            override fun exchange(command: String, timeoutMs: Long) = when (command.trim().take(4).takeIf { blank }) {
+                "010C" -> "410CFFFF\r\r"
+                "010D" -> "410DFF\r\r"
+                "0111" -> "4111FF\r\r"
+                else -> demo.exchange(command, timeoutMs)
+            }
+        }
+        car.open()
+        val elm = ElmClient(car); elm.start()
+        val readings = Readings(); val reader = Reader(elm, vehicle, elm.supported(), readings) { now }; val trip = TripComputer(readings)
+        reader.turn(); val speed = readings.get("kd")!!; val rpm = readings.get("kc")!!
+        blank = true
+        repeat(50) { now += 1000; reader.turn(); trip.step(now) }
+        assertEquals(speed, readings.get("kd")); assertEquals(rpm, readings.get("kc"))
+        assertTrue("pas de distance inventée", readings.get("kcalc_trajet_km")!!.value < 0.3)
+        assertEquals("une pédale à fond reste valable", 100.0, readings.get("k11")!!.value, 0.0)
+        assertTrue(readings.extremes(speed.pid)!!.second < 255)
+        blank = false; now += 1000; reader.turn()
+        assertEquals("la lecture reprend aussitôt", now, readings.get("kd")!!.at)
+    }
+
+    @Test fun octetsAuMaximum() {
+        fun missing(key: String, vararg bytes: Int) = StandardPids.ALL.first { it.key == key }.let { StandardPids.missing(it, it.formula!!.eval(bytes)!!) }
+        assertTrue(missing("kd", 255)); assertTrue(missing("kc", 255, 255)); assertTrue(missing("k5", 255)); assertTrue(missing("k42", 255, 255))
+        assertTrue(missing("k5e", 255, 255)); assertTrue(missing("ka6", 255, 255, 255, 255)); assertTrue(missing("k70", 1, 0, 0, 255, 255))
+        assertFalse(missing("kd", 254)); assertFalse(missing("kc", 255, 254)); assertFalse(missing("kc", 0, 0))
+        // Maximum possible : réservoir plein, collecteur d'un turbo, compteur arrivé au bout
+        assertFalse(missing("k2f", 255)); assertFalse(missing("kb", 255)); assertFalse(missing("k31", 255, 255)); assertFalse(missing("kff1214", 255, 255))
+    }
+
     @Test fun distanceDuTrajet() {
         val readings = Readings(); val trip = TripComputer(readings); val speed = StandardPids.ALL.first { it.key == "kd" }; var now = 1_000_000L
         fun drive(seconds: Int) = repeat(seconds) { now += 1000; readings.put(Reading(speed, 60.0, now)); trip.step(now) }
