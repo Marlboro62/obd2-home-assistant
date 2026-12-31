@@ -103,7 +103,7 @@ class LiteTest {
         }
         // Comme une sauvegarde de la version complète reprise ici
         val full = """{"app":"obd2ha","backup":1,"config":{"format":2,"selected":"m","cam":true,"limits":true,"logTrips":true,"look":"nuit","nightLook":"nuit","vpn":true,"vpnTunnel":"maison","theme":"sombre",
-            "vehicles":[{"id":"r","name":"Renault","link":"WIFI","address":"127.0.0.1:1","adapterName":"Wi-Fi","brand":"audi","profile":{"tankL":60},"pids":[{"key":"k2176","name":"Pneu","request":"2176","equation":"A"}]},{"id":"m","name":"Mercedes"}]}}"""
+            "vehicles":[{"id":"r","name":"Renault","link":"WIFI","address":"127.0.0.1:1","adapterName":"Wi-Fi","brand":"audi","profile":{"tankL":60},"pids":[{"key":"k2176","name":"Pneu","request":"2176","equation":"A"}]},{"id":"m","name":"Volvo"}]}}"""
         app.store.update { Backup.restore(it, Backup.read(full)!!) }
         val c = app.store.config.value
         assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertEquals("127.0.0.1:1", c.vehicles[0].address)

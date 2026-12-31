@@ -45,7 +45,7 @@
       },
       "fills": {
         "title": "Recevoir les pleins",
-        "description": "Pour chaque voiture, choisis l'entité qui garde son dernier plein, par exemple `input_text.plein_laguna_dernier`. L'application reçoit les pleins faits à partir de maintenant."
+        "description": "Pour chaque voiture, choisis l'entité qui garde son dernier plein, par exemple `input_text.plein_clio_dernier`. L'application reçoit les pleins faits à partir de maintenant."
       },
       "alert": {
         "title": "Prévenir en cas d'accident",

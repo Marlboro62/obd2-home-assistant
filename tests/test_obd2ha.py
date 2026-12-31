@@ -173,7 +173,7 @@ async def test_refused(hass, entry, post) -> None:
 
 
 async def test_presence_and_moving(hass, entry, post) -> None:
-    await post(profileName="Mercedes")
+    await post(profileName="Volvo")
     await post(profileName="Renault", kff1006="49.4", kff1005="2.2", kff1239="8", kff1001="1.2")
     t = hass.states.get("device_tracker.obd2ha_renault")
     assert t.state == "home" and t.attributes["gps_accuracy"] == 8
@@ -183,7 +183,7 @@ async def test_presence_and_moving(hass, entry, post) -> None:
     assert hass.states.get("device_tracker.obd2ha_renault").state == "not_home"
     assert hass.states.get("binary_sensor.obd2ha_renault_en_deplacement").state == "on"
     assert float(hass.states.get("sensor.obd2ha_renault_vitesse_gps").state) == 50
-    assert hass.states.get("device_tracker.obd2ha_mercedes").state == "unknown"
+    assert hass.states.get("device_tracker.obd2ha_volvo").state == "unknown"
     await post(profileName="Renault", kff1006="0", kff1005="0", kff1001="0")
     assert hass.states.get("device_tracker.obd2ha_renault").state == "not_home"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
@@ -195,7 +195,7 @@ async def test_presence_and_moving(hass, entry, post) -> None:
 async def test_rename_and_remove(hass, entry, post) -> None:
     """PID renommé, changé d'unité ou supprimé dans l'application."""
     pid = {"name.k2176_pavg": "Pneu AVG", "unit.k2176_pavg": "bar", "name.k2176_pavd": "Pneu AVD", "unit.k2176_pavd": "bar"}
-    for car in ("Renault", "Mercedes"):
+    for car in ("Renault", "Volvo"):
         await post(profileName=car, **pid)
         await post(profileName=car, k2176_pavg="2.4", k2176_pavd="2.5")
     avg, avd = "sensor.obd2ha_renault_pneu_avg", "sensor.obd2ha_renault_pneu_avd"
@@ -209,7 +209,7 @@ async def test_rename_and_remove(hass, entry, post) -> None:
 
     assert await post(profileName="Renault", **{"remove.k2176_pavd": "1", "remove.kff1001": "", "remove.x": "1"}) == "OBD2HA existing+removed:Renault"
     assert hass.states.get(avd) is None and er.async_get(hass).async_get(avd) is None
-    assert float(hass.states.get("sensor.obd2ha_mercedes_pneu_avd").state) == 2.5
+    assert float(hass.states.get("sensor.obd2ha_volvo_pneu_avd").state) == 2.5
     # Une mesure encore en route sans son nom ne le recrée pas
     assert await post(profileName="Renault", k2176_pavd="2.6") == "OBD2HA existing+names:Renault"
     assert hass.states.get(avd) is None
@@ -282,33 +282,33 @@ async def test_fills(hass, entry, post) -> None:
 
     assert (await options("fills"))["reason"] == "no_vehicle"
     await post(profileName="Renault")
-    await post(profileName="Mercedes")
+    await post(profileName="Volvo")
     now = dt_util.now()
-    note("slk", now - timedelta(days=1))
+    note("kangoo", now - timedelta(days=1))
     hass.states.async_set("input_text.autre", "bonjour")
-    assert (await options("fills", {"Mercedes": "input_text.autre"}))["errors"] == {"Mercedes": "not_a_fill"}
-    assert (await options("fills", {"Mercedes": "input_text.slk"}))["type"] is FlowResultType.CREATE_ENTRY
-    assert await ask("Mercedes") is None  # plein d'avant la liaison
+    assert (await options("fills", {"Volvo": "input_text.autre"}))["errors"] == {"Volvo": "not_a_fill"}
+    assert (await options("fills", {"Volvo": "input_text.kangoo"}))["type"] is FlowResultType.CREATE_ENTRY
+    assert await ask("Volvo") is None  # plein d'avant la liaison
 
-    note("slk", at := now + timedelta(minutes=5))
-    fill = await ask("Mercedes")
+    note("kangoo", at := now + timedelta(minutes=5))
+    fill = await ask("Volvo")
     assert fill == {"id": at.isoformat(timespec="minutes"), "fuel": "SP95", "litres": 15.0, "price": 1.909}
-    assert await ask("Mercedes", fill["id"]) is None
+    assert await ask("Volvo", fill["id"]) is None
     assert await ask("Renault") is None
     # Une ancienne application ne demande rien et ne reçoit rien de plus
-    assert await post(profileName="Mercedes") == "OBD2HA existing:Mercedes"
+    assert await post(profileName="Volvo") == "OBD2HA existing:Volvo"
     # Revoir le QR code ou valider à nouveau ne perd pas la liaison
     linked = dict(entry.options)
     await options("address", {})
-    await options("fills", {"Mercedes": "input_text.slk"})
+    await options("fills", {"Volvo": "input_text.kangoo"})
     assert entry.options == linked
     for bad in ({"l": -1}, {"l": True}, {"f": ""}, {"d": "hier"}, {"d": "2026-13-45T10:00"}, {"d": 5}):
-        note("slk", at, **bad)
-        assert await ask("Mercedes") is None
-    note("slk", at, p=None)
-    assert (await ask("Mercedes"))["price"] is None
+        note("kangoo", at, **bad)
+        assert await ask("Volvo") is None
+    note("kangoo", at, p=None)
+    assert (await ask("Volvo"))["price"] is None
     await options("fills", {})
-    assert await ask("Mercedes") is None
+    assert await ask("Volvo") is None
 
 
 async def test_digits(hass, entry, post) -> None:
@@ -429,26 +429,26 @@ async def test_two_phones(hass, entry, post) -> None:
     me, her = "11111111-aaaa", "22222222-bbbb"
 
     async def send(phone, own, **data):
-        first, *rest = (await post(profileName="Laguna", phone=phone, own=own, **data)).split("\n")
+        first, *rest = (await post(profileName="Clio", phone=phone, own=own, **data)).split("\n")
         return first, [float(x) for x in rest[0].removeprefix("others:").split(";")]
 
     assert (await send(me, "100;80;6;-10", **{"name.kc": "Régime", "unit.kc": "tr/min", "kc": "900"}))[1] == [0, 0, 0, 0]
-    assert await send(her, "20;10;1;-2", kc="1500", kff1006="49.0", kff1005="2.0") == ("OBD2HA existing:Laguna", [100, 80, 6, -10])
+    assert await send(her, "20;10;1;-2", kc="1500", kff1006="49.0", kff1005="2.0") == ("OBD2HA existing:Clio", [100, 80, 6, -10])
     assert (await send(me, "100;80;6;-10"))[1] == [20, 10, 1, -2]
     # Répéter le même envoi n'ajoute rien
     await send(her, "20;10;1;-2")
     assert (await send(me, "100;80;6;-10"))[1] == [20, 10, 1, -2]
-    assert devices(hass, entry) == ["Laguna"]
-    assert float(hass.states.get("sensor.obd2ha_laguna_regime").state) == 1500
+    assert devices(hass, entry) == ["Clio"]
+    assert float(hass.states.get("sensor.obd2ha_clio_regime").state) == 1500
     assert len([s for s in hass.states.async_all("sensor") if s.entity_id.endswith("regime")]) == 1
 
     # Elle lit la voiture : ma position seule est laissée de côté, la sienne non
     tracker = hass.states.async_all("device_tracker")[0].entity_id
-    assert (await send(me, "100;80;6;-10", kff1006="45.0", kff1005="1.0"))[0] == "OBD2HA existing+elsewhere:Laguna"
+    assert (await send(me, "100;80;6;-10", kff1006="45.0", kff1005="1.0"))[0] == "OBD2HA existing+elsewhere:Clio"
     assert hass.states.get(tracker).attributes["latitude"] == 49.0
-    assert (await send(her, "20;10;1;-2", kff1006="49.5", kff1005="2.0"))[0] == "OBD2HA existing:Laguna"
+    assert (await send(her, "20;10;1;-2", kff1006="49.5", kff1005="2.0"))[0] == "OBD2HA existing:Clio"
     assert hass.states.get(tracker).attributes["latitude"] == 49.5
-    entry.runtime_data.vehicles["laguna"].reader = (her, time.monotonic() - 301)
+    entry.runtime_data.vehicles["clio"].reader = (her, time.monotonic() - 301)
     await send(me, "100;80;6;-10", kff1006="45.0", kff1005="1.0")
     assert hass.states.get(tracker).attributes["latitude"] == 45.0
 
@@ -457,7 +457,7 @@ async def test_two_phones(hass, entry, post) -> None:
     await hass.async_block_till_done()
     assert (await send(her, "20;10;1;-2"))[1] == [100, 80, 6, -10]
     for phone, own in ((me, "nan;0;0;0"), (me, "1;2"), ("../x", "1;1;1;1"), ("", "")):
-        assert await post(profileName="Laguna", phone=phone, own=own) == "OBD2HA existing:Laguna"
+        assert await post(profileName="Clio", phone=phone, own=own) == "OBD2HA existing:Clio"
     assert (await send(her, "20;10;1;-2"))[1] == [100, 80, 6, -10]
 
 
@@ -465,36 +465,36 @@ async def test_driver(hass, entry, post) -> None:
     """Le prénom du téléphone qui lit la voiture ; personne une fois garée ; chaque voiture a le sien."""
     me, her = "11111111-aaaa", "22222222-bbbb"
 
-    def who(car="laguna"):
+    def who(car="clio"):
         s = hass.states.get(f"sensor.obd2ha_{car}_conducteur")
         return s and (s.state, s.attributes["dernier_conducteur"])
 
     names = {"name.kc": "Régime", "unit.kc": "tr/min"}
-    await post(profileName="Laguna", phone=me, kc="800", **names)
-    await post(profileName="Laguna", phone=me, kc="800", driver="")
+    await post(profileName="Clio", phone=me, kc="800", **names)
+    await post(profileName="Clio", phone=me, kc="800", driver="")
     assert who() is None  # aucun prénom réglé : pas de capteur
-    await post(profileName="Laguna", phone=me, kc="800", driver=" Paul ")
+    await post(profileName="Clio", phone=me, kc="800", driver=" Paul ")
     assert who() == ("Paul", "Paul")
     # Un téléphone resté à la maison envoie sa position, il ne conduit pas
-    await post(profileName="Laguna", phone=her, kff1006="45", kff1005="1", driver="Camille")
-    await post(profileName="Laguna", phone=her, driver="Camille")
+    await post(profileName="Clio", phone=her, kff1006="45", kff1005="1", driver="Camille")
+    await post(profileName="Clio", phone=her, driver="Camille")
     assert who() == ("Paul", "Paul")
     # L'autre voiture, au même moment
-    await post(profileName="Mercedes", phone=her, kc="900", driver="Camille", **names)
-    assert (who(), who("mercedes")) == (("Paul", "Paul"), ("Camille", "Camille"))
+    await post(profileName="Volvo", phone=her, kc="900", driver="Camille", **names)
+    assert (who(), who("volvo")) == (("Paul", "Paul"), ("Camille", "Camille"))
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
     await hass.async_block_till_done()
-    assert (who(), who("mercedes")) == (("Personne", "Paul"), ("Personne", "Camille"))
-    # Elle prend la Laguna, puis un téléphone sans prénom : jamais celui d'avant
-    await post(profileName="Laguna", phone=her, kc="900", driver="Camille")
+    assert (who(), who("volvo")) == (("Personne", "Paul"), ("Personne", "Camille"))
+    # Elle prend la Clio, puis un téléphone sans prénom : jamais celui d'avant
+    await post(profileName="Clio", phone=her, kc="900", driver="Camille")
     assert who() == ("Camille", "Camille")
-    await post(profileName="Laguna", phone="33333333-cccc", kc="900")
+    await post(profileName="Clio", phone="33333333-cccc", kc="900")
     assert who() == ("unknown", "Camille")
     # Rechargement : le dernier reste, et un seul capteur
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert who() == ("Personne", "Camille")
-    await post(profileName="Laguna", phone=me, kc="900", driver="x" * 300)
+    await post(profileName="Clio", phone=me, kc="900", driver="x" * 300)
     assert who()[0] == "x" * 20
     assert len([s for s in hass.states.async_all("sensor") if s.entity_id.endswith("conducteur")]) == 2
 
@@ -504,58 +504,58 @@ async def test_dashcam(hass, entry, post) -> None:
     me, her = "11111111-aaaa", "22222222-bbbb"
 
     def state():
-        cam, mic = (hass.states.get(f"binary_sensor.obd2ha_mercedes_{x}") for x in ("dashcam", "micro_dashcam"))
+        cam, mic = (hass.states.get(f"binary_sensor.obd2ha_volvo_{x}") for x in ("dashcam", "micro_dashcam"))
         return cam.state, mic.state, cam.attributes.get("detail")
 
     names = {"name.kc": "Régime", "unit.kc": "tr/min"}
-    await post(profileName="Mercedes", kc="800", **names)  # ancienne application
+    await post(profileName="Volvo", kc="800", **names)  # ancienne application
     assert state() == ("off", "off", None)
-    await post(profileName="Mercedes", phone=me, kc="800", cam="0", mic="0", cam_info="Désactivée dans l'appli")
+    await post(profileName="Volvo", phone=me, kc="800", cam="0", mic="0", cam_info="Désactivée dans l'appli")
     assert state() == ("off", "off", "Désactivée dans l'appli")
-    await post(profileName="Mercedes", phone=me, kc="800", cam="1", mic="0", cam_info="1920 × 1080, 60 i/s, sport")
+    await post(profileName="Volvo", phone=me, kc="800", cam="1", mic="0", cam_info="1920 × 1080, 60 i/s, sport")
     assert state() == ("on", "off", "1920 × 1080, 60 i/s, sport")
-    await post(profileName="Mercedes", phone=me, kc="800", cam="1", mic="1", cam_info="1920 × 1080, 60 i/s")
+    await post(profileName="Volvo", phone=me, kc="800", cam="1", mic="1", cam_info="1920 × 1080, 60 i/s")
     assert state()[:2] == ("on", "on")
     # Un autre téléphone, resté ouvert ou arrêté ailleurs, n'y touche pas
-    await post(profileName="Mercedes", phone=her, cam="0", mic="0")
-    await post(profileName="Mercedes", phone=her, kff1006="45", kff1005="1", cam="0", mic="0")
+    await post(profileName="Volvo", phone=her, cam="0", mic="0")
+    await post(profileName="Volvo", phone=her, kff1006="45", kff1005="1", cam="0", mic="0")
     assert state()[:2] == ("on", "on")
     # Arrêt : éteints tout de suite
-    await post(profileName="Mercedes", phone=me, cam="0", mic="0", cam_info="Lecture arrêtée")
+    await post(profileName="Volvo", phone=me, cam="0", mic="0", cam_info="Lecture arrêtée")
     assert state() == ("off", "off", "Lecture arrêtée")
     # Elle prend la voiture, puis son téléphone se tait
-    await post(profileName="Mercedes", phone=her, kc="900", cam="1", mic="1", cam_info="x")
+    await post(profileName="Volvo", phone=her, kc="900", cam="1", mic="1", cam_info="x")
     assert state()[:2] == ("on", "on")
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
     await hass.async_block_till_done()
     assert state() == ("off", "off", "Plus de nouvelles du téléphone")
-    assert hass.states.get("binary_sensor.obd2ha_mercedes_connectee").state == "off"
+    assert hass.states.get("binary_sensor.obd2ha_volvo_connectee").state == "off"
 
 
 async def test_video_settings(hass, entry, post) -> None:
     """Enregistrement, sauvegarde et hébergeur : inconnus, reçus, gardés après l'arrêt et le rechargement."""
     def state():
         ids = ("binary_sensor.{}_enregistrement_dashcam_active", "binary_sensor.{}_sauvegarde_videos_activee", "sensor.{}_hebergeur_videos")
-        return tuple(hass.states.get(i.format("obd2ha_mercedes")).state for i in ids)
+        return tuple(hass.states.get(i.format("obd2ha_volvo")).state for i in ids)
 
-    await post(profileName="Mercedes")
+    await post(profileName="Volvo")
     assert state() == ("unknown", "unknown", "unknown")
-    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", cam_on="1", backup="1", host="drive")
+    await post(profileName="Volvo", phone="11111111-aaaa", cam="0", cam_on="1", backup="1", host="drive")
     assert state() == ("on", "on", "drive")
     # Fin de la lecture, puis valeur inconnue : rien ne change
-    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", mic="0")
-    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", host="https://x")
+    await post(profileName="Volvo", phone="11111111-aaaa", cam="0", mic="0")
+    await post(profileName="Volvo", phone="11111111-aaaa", cam="0", host="https://x")
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
     await hass.async_block_till_done()
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert state() == ("on", "on", "drive")
-    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", cam_on="0", backup="0", host="none")
+    await post(profileName="Volvo", phone="11111111-aaaa", cam="0", cam_on="0", backup="0", host="none")
     assert state() == ("off", "off", "none")
     # Trois copies : maison, extérieur, clé USB
-    more = lambda: [hass.states.get(f"sensor.obd2ha_mercedes_{n}hebergeur_videos").state for n in ("", "deuxieme_", "troisieme_")]
+    more = lambda: [hass.states.get(f"sensor.obd2ha_volvo_{n}hebergeur_videos").state for n in ("", "deuxieme_", "troisieme_")]
     assert more() == ["none", "none", "none"]
-    await post(profileName="Mercedes", phone="11111111-aaaa", cam="0", backup="1", host="webdav", host2="drive", host3="usb")
+    await post(profileName="Volvo", phone="11111111-aaaa", cam="0", backup="1", host="webdav", host2="drive", host3="usb")
     assert more() == ["webdav", "drive", "usb"]
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
@@ -564,56 +564,56 @@ async def test_video_settings(hass, entry, post) -> None:
 
 async def test_walking_away(hass, entry, post) -> None:
     """Voiture arrêtée, téléphone à pied : elle ne roule pas. Le GPS reprend la main cinq minutes plus tard."""
-    moving = "binary_sensor.obd2ha_mercedes_en_deplacement"
+    moving = "binary_sensor.obd2ha_volvo_en_deplacement"
     names = {"name.kd": "Vitesse du véhicule", "unit.kd": "km/h"}
-    await post(profileName="Mercedes", kd="0", kff1006="49.4", kff1005="2.2", kff1001="5.2", **names)
+    await post(profileName="Volvo", kd="0", kff1006="49.4", kff1005="2.2", kff1001="5.2", **names)
     assert hass.states.get(moving).state == "off"
-    await post(profileName="Mercedes", kff1006="49.4", kff1005="2.2", kff1001="6")
+    await post(profileName="Volvo", kff1006="49.4", kff1005="2.2", kff1001="6")
     assert hass.states.get(moving).state == "off"
     with patch("custom_components.obd2ha.binary_sensor.READING_SECONDS", 0):
-        await post(profileName="Mercedes", kff1006="49.4", kff1005="2.2", kff1001="50")
+        await post(profileName="Volvo", kff1006="49.4", kff1005="2.2", kff1001="50")
     assert hass.states.get(moving).state == "on"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=125))
     await hass.async_block_till_done()
     assert hass.states.get(moving).state == "off"
     # La voiture roule, puis la liaison se coupe : le GPS suffit
-    await post(profileName="Mercedes", kd="50", kff1001="0")
+    await post(profileName="Volvo", kd="50", kff1001="0")
     assert hass.states.get(moving).state == "on"
 
 
 async def test_unused_o2_trim(hass, entry, post) -> None:
     """99,2 % d'une sonde qui ne corrige rien : ni reçu, ni gardé d'une ancienne version."""
     names = {f"{k}.{p}": v for p in ("k14", "k15") for k, v in (("name", f"Correction {p}"), ("unit", "%"))}
-    await post(profileName="Mercedes", k14="-3.90625", k15="99.21875", **names)
-    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k14").state) == -3.90625
-    assert hass.states.get("sensor.obd2ha_mercedes_correction_k15") is None
+    await post(profileName="Volvo", k14="-3.90625", k15="99.21875", **names)
+    assert float(hass.states.get("sensor.obd2ha_volvo_correction_k14").state) == -3.90625
+    assert hass.states.get("sensor.obd2ha_volvo_correction_k15") is None
     with patch("custom_components.obd2ha.unused_trim", return_value=False):
-        await post(profileName="Mercedes", k15="99.21875")
-    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k15").state) == 99.21875
+        await post(profileName="Volvo", k15="99.21875")
+    assert float(hass.states.get("sensor.obd2ha_volvo_correction_k15").state) == 99.21875
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.obd2ha_mercedes_correction_k15") is None
-    assert er.async_get(hass).async_get("sensor.obd2ha_mercedes_correction_k15") is None
-    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k14").state) == -3.90625
-    await post(profileName="Mercedes", k15="1.5", **names)
-    assert float(hass.states.get("sensor.obd2ha_mercedes_correction_k15").state) == 1.5
+    assert hass.states.get("sensor.obd2ha_volvo_correction_k15") is None
+    assert er.async_get(hass).async_get("sensor.obd2ha_volvo_correction_k15") is None
+    assert float(hass.states.get("sensor.obd2ha_volvo_correction_k14").state) == -3.90625
+    await post(profileName="Volvo", k15="1.5", **names)
+    assert float(hass.states.get("sensor.obd2ha_volvo_correction_k15").state) == 1.5
 
 
 async def test_link_and_diagnostics(hass, entry, post) -> None:
     """Le chemin des envois, et le rangement des capteurs dans « Diagnostic »."""
-    link = "sensor.obd2ha_mercedes_connexion"
-    await post(profileName="Mercedes", phone="11111111-aaaa", via="VPN maison")
+    link = "sensor.obd2ha_volvo_connexion"
+    await post(profileName="Volvo", phone="11111111-aaaa", via="VPN maison")
     assert hass.states.get(link).state == "VPN maison"
     assert hass.states.get(link).attributes["icon"] == "mdi:vpn"
-    await post(profileName="Mercedes", phone="11111111-aaaa", via="n'importe quoi")
+    await post(profileName="Volvo", phone="11111111-aaaa", via="n'importe quoi")
     assert hass.states.get(link).state == "VPN maison"
-    await post(profileName="Mercedes", phone="11111111-aaaa", via="HTTPS")
+    await post(profileName="Volvo", phone="11111111-aaaa", via="HTTPS")
     assert hass.states.get(link).state == "HTTPS"
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(link).state == "HTTPS"
     registry = er.async_get(hass)
-    for entity in (link, "sensor.obd2ha_mercedes_etat", "binary_sensor.obd2ha_mercedes_dashcam", "binary_sensor.obd2ha_mercedes_micro_dashcam"):
+    for entity in (link, "sensor.obd2ha_volvo_etat", "binary_sensor.obd2ha_volvo_dashcam", "binary_sensor.obd2ha_volvo_micro_dashcam"):
         assert registry.async_get(entity).entity_category == "diagnostic"
 
 
@@ -646,18 +646,18 @@ async def test_demo_comes_and_goes(hass, entry, post) -> None:
 
 async def test_demo_never_touches_a_real_car(hass, entry, post) -> None:
     names = {"name.kc": "Régime moteur", "unit.kc": "tr/min"}
-    await post(profileName="Mercedes", kc="800", **names)
+    await post(profileName="Volvo", kc="800", **names)
     for demo in ("new", "1", "delete"):
-        assert await post(profileName="Mercedes", demo=demo, kc="5000") == "OBD2HA taken"
-    assert devices(hass, entry) == ["Mercedes"]
-    assert float(hass.states.get("sensor.obd2ha_mercedes_regime_moteur").state) == 800
+        assert await post(profileName="Volvo", demo=demo, kc="5000") == "OBD2HA taken"
+    assert devices(hass, entry) == ["Volvo"]
+    assert float(hass.states.get("sensor.obd2ha_volvo_regime_moteur").state) == 800
     # Une démo devenue vraie voiture n'est plus supprimable par l'application, même après un redémarrage
     await post(profileName="Démo", demo="new")
     await post(profileName="Démo", kc="700", **names)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert await post(profileName="Démo", demo="delete") == "OBD2HA taken"
-    assert devices(hass, entry) == ["Démo", "Mercedes"]
+    assert devices(hass, entry) == ["Démo", "Volvo"]
 
 
 ALERT = {"crash": "alert", "crash_id": "0123456789ab", "crash_speed": "78", "crash_g": "9.5", "crash_lat": "48.85", "crash_lon": "2.35"}
@@ -848,17 +848,17 @@ async def test_book(hass, entry, post, hass_storage) -> None:
     now = dt_util.now()
     month, stamp = now.strftime("%Y-%m"), int(time.time() * 1000)
     mine = {"km": 100, "months": {month: {"Paul": [100, 90, 7.2, 12.5, 130, 3]}, "2020-13": {"x": [1] * 6}, "2020-01": {"Paul": [1, 2]}}}
-    await post(profileName="Laguna")
-    assert hass.states.get("sensor.obd2ha_laguna_bilan_du_mois") is None
-    assert "book:" not in await post(profileName="Laguna", phone=me)
-    a = book_of(await post(profileName="Laguna", phone=me, book=json.dumps(mine)))
+    await post(profileName="Clio")
+    assert hass.states.get("sensor.obd2ha_clio_bilan_du_mois") is None
+    assert "book:" not in await post(profileName="Clio", phone=me)
+    a = book_of(await post(profileName="Clio", phone=me, book=json.dumps(mine)))
     assert (a["km"], a["months"], a["cares"]) == (0, {}, [])
-    a = book_of(await post(profileName="Laguna", phone=her, book=json.dumps({"km": 50, "months": {month: {"Camille": [50, 0, 0, 0, 60, 2], "Paul": [10, 10, 1, 2, 5, 1]}}})))
+    a = book_of(await post(profileName="Clio", phone=her, book=json.dumps({"km": 50, "months": {month: {"Camille": [50, 0, 0, 0, 60, 2], "Paul": [10, 10, 1, 2, 5, 1]}}})))
     assert a["km"] == 100 and a["months"] == {month: {"Paul": [100, 90, 7.2, 12.5, 130, 3]}}
     # Répété : toujours le même total
-    a = book_of(await post(profileName="Laguna", phone=me, book=json.dumps(mine)))
+    a = book_of(await post(profileName="Clio", phone=me, book=json.dumps(mine)))
     assert a["km"] == 50
-    s = hass.states.get("sensor.obd2ha_laguna_bilan_du_mois")
+    s = hass.states.get("sensor.obd2ha_clio_bilan_du_mois")
     assert float(s.state) == 160 and s.attributes["mois"] == month
     assert s.attributes["conducteurs"]["Paul"] == {"km": 110, "trajets": 4, "minutes": 135, "litres": 8.2, "consommation": 8.2, "cout": 14.5}
     assert s.attributes["conducteurs"]["Camille"]["litres"] is None
@@ -866,43 +866,43 @@ async def test_book(hass, entry, post, hass_storage) -> None:
     # Entretien : la modification la plus récente l'emporte, d'où qu'elle vienne
     old = (now.date() - timedelta(days=400)).isoformat()
     oil = {"id": "aaaaaaaa-1", "name": "Vidange", "everyKm": 15000, "everyMonths": 12, "lastKm": 170000, "lastDay": old, "at": 5}
-    await post(profileName="Laguna", phone=me, book=json.dumps({**mine, "cares": [oil, {"id": "x"}, 3], "odo": {"at": stamp, "value": 180000, "base": 0}}))
-    care = hass.states.get("sensor.obd2ha_laguna_prochain_entretien")
+    await post(profileName="Clio", phone=me, book=json.dumps({**mine, "cares": [oil, {"id": "x"}, 3], "odo": {"at": stamp, "value": 180000, "base": 0}}))
+    care = hass.states.get("sensor.obd2ha_clio_prochain_entretien")
     assert care.state == "Vidange : à faire" and care.attributes["kilometrage"] == 180000
     assert care.attributes["entretiens"][0]["reste_km"] == 5000 and care.attributes["entretiens"][0]["reste_jours"] < 0
-    assert hass.states.get("binary_sensor.obd2ha_laguna_entretien_a_faire").state == "on"
+    assert hass.states.get("binary_sensor.obd2ha_clio_entretien_a_faire").state == "on"
     done = {**oil, "lastKm": 180000, "lastDay": now.date().isoformat(), "at": 9}
-    await post(profileName="Laguna", phone=her, book=json.dumps({"km": 80, "cares": [done]}))
-    a = book_of(await post(profileName="Laguna", phone=me, book=json.dumps({**mine, "cares": [oil]})))
+    await post(profileName="Clio", phone=her, book=json.dumps({"km": 80, "cares": [done]}))
+    a = book_of(await post(profileName="Clio", phone=me, book=json.dumps({**mine, "cares": [oil]})))
     assert a["cares"][0]["lastKm"] == 180000 and a["km"] == 80
     # Les 30 km de l'autre téléphone comptent au compteur, et ses mois restent même s'il ne les envoie plus
-    care = hass.states.get("sensor.obd2ha_laguna_prochain_entretien")
+    care = hass.states.get("sensor.obd2ha_clio_prochain_entretien")
     assert care.attributes["kilometrage"] == 180030 and care.state.startswith("Vidange : dans 14 970 km ou ")
-    assert hass.states.get("binary_sensor.obd2ha_laguna_entretien_a_faire").state == "off"
-    assert "Camille" in hass.states.get("sensor.obd2ha_laguna_bilan_du_mois").attributes["conducteurs"]
+    assert hass.states.get("binary_sensor.obd2ha_clio_entretien_a_faire").state == "off"
+    assert "Camille" in hass.states.get("sensor.obd2ha_clio_bilan_du_mois").attributes["conducteurs"]
 
     trip = {"id": stamp - 900000, "end": stamp, "km": 13.14, "min": 24, "driver": "Paul", "l": 1.1, "codes": "P0420,oups"}
     battery = {"at": stamp, "rest": 12.06, "crank": 9.9, "level": "watch", "text": "Recharge-la"}
-    await post(profileName="Laguna", phone=me, book=json.dumps({**mine, "trip": trip, "battery": battery}))
-    await post(profileName="Laguna", phone=her, book=json.dumps({"km": 80, "trip": {**trip, "end": stamp - 5000, "km": 1}, "battery": {**battery, "at": 1, "rest": 11}}))
-    last = hass.states.get("sensor.obd2ha_laguna_dernier_trajet")
+    await post(profileName="Clio", phone=me, book=json.dumps({**mine, "trip": trip, "battery": battery}))
+    await post(profileName="Clio", phone=her, book=json.dumps({"km": 80, "trip": {**trip, "end": stamp - 5000, "km": 1}, "battery": {**battery, "at": 1, "rest": 11}}))
+    last = hass.states.get("sensor.obd2ha_clio_dernier_trajet")
     assert last.state == "13.1" and last.attributes["conducteur"] == "Paul" and last.attributes["nouveaux_codes"] == ["P0420"]
-    assert hass.states.get("sensor.obd2ha_laguna_sante_de_la_batterie").state == "watch"
-    assert hass.states.get("sensor.obd2ha_laguna_batterie_au_repos").state == "12.06"
+    assert hass.states.get("sensor.obd2ha_clio_sante_de_la_batterie").state == "watch"
+    assert hass.states.get("sensor.obd2ha_clio_batterie_au_repos").state == "12.06"
 
     # Illisible : refusé sans rien casser
     for bad in ("", "[]", "{", '{"km":-1}', '{"km":1e999}', '{"km":"a"}', "x" * 40000):
-        assert "book:" not in await post(profileName="Laguna", phone=me, book=bad)
-    assert "book:" not in await post(profileName="Laguna", phone="", book=json.dumps(mine))
+        assert "book:" not in await post(profileName="Clio", phone=me, book=bad)
+    assert "book:" not in await post(profileName="Clio", phone="", book=json.dumps(mine))
 
     # Rechargement : tout est là, sans doublon
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert float(hass.states.get("sensor.obd2ha_laguna_bilan_du_mois").state) == 160
+    assert float(hass.states.get("sensor.obd2ha_clio_bilan_du_mois").state) == 160
     assert len([s for s in hass.states.async_all() if s.entity_id.endswith(("bilan_du_mois", "entretien_a_faire"))]) == 2
     # Le mois suivant, le bilan repart de zéro et garde l'ancien
     with patch("homeassistant.util.dt.now", return_value=now + timedelta(days=32)):
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=32), fire_all=True)
         await hass.async_block_till_done()
-        s = hass.states.get("sensor.obd2ha_laguna_bilan_du_mois")
+        s = hass.states.get("sensor.obd2ha_clio_bilan_du_mois")
         assert float(s.state) == 0 and month in s.attributes["mois_precedents"]

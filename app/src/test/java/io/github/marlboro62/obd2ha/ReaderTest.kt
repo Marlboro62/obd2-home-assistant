@@ -101,7 +101,7 @@ class ReaderTest {
             repeat(9) { once(response, block).let { if (it.first != HaSender.Result.Failed("Connexion impossible")) return it } }
             return once(response, block)
         }
-        val form = listOf("k2176" to "1.0", "k2176" to "2.0", "profileName" to "Laguna é&=")
+        val form = listOf("k2176" to "1.0", "k2176" to "2.0", "profileName" to "Clio é&=")
         val (ok, body) = serve("HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nOBD2HA ok") { HaSender(it).send(form) }
         assertEquals(HaSender.Result.Ok, ok)
         assertTrue("signature", signed)

@@ -100,7 +100,7 @@ class CheckupTest {
 
     @Test fun sauvegarde() {
         val url = "http://ha/api/webhook/0123456789abcdef#SECRET"
-        val c = Config(url = url, remind = false, vehicles = listOf(Vehicle("m", "Mercedes", haName = "Mercedes", seen = setOf("P0420"), trip = "1.0;2.0")))
+        val c = Config(url = url, remind = false, vehicles = listOf(Vehicle("m", "Volvo", haName = "Volvo", seen = setOf("P0420"), trip = "1.0;2.0")))
         val text = Backup.write(c, false)
         assertFalse("0123456789abcdef" in text || "SECRET" in text)
         val back = Backup.restore(Config(url = "actuelle"), Backup.read(text)!!)
