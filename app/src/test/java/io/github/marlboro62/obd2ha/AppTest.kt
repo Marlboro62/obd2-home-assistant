@@ -96,22 +96,22 @@ class AppTest {
 
     /** Rien n'est appliqué avant Enregistrer, et le service peut écrire pendant la saisie. */
     @Test fun brouillon() {
-        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes")), alarms = emptyList()) }
-        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Mercedes").performClick()
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Volvo")), alarms = emptyList()) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Volvo").performClick()
         ui.onNodeWithText("Enregistrer").assertDoesNotExist()
-        ui.onNodeWithText("Nom du véhicule").performTextReplacement("SLK")
+        ui.onNodeWithText("Nom du véhicule").performTextReplacement("Kangoo")
         fun car() = app.store.config.value.vehicles.single()
-        assertEquals("Mercedes", car().name)
+        assertEquals("Volvo", car().name)
         app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(lastProtocol = "6", trip = "1.0;12.5") }) }
         ui.onNodeWithText("Non enregistré").assertIsDisplayed()
         shot("16_brouillon")
         ui.onNodeWithText("Annuler").performClick(); ui.waitForIdle()
-        ui.onNodeWithText("Nom du véhicule").assertTextContains("Mercedes")
+        ui.onNodeWithText("Nom du véhicule").assertTextContains("Volvo")
         ui.onNodeWithText("Enregistrer").assertDoesNotExist()
-        ui.onNodeWithText("Nom du véhicule").performTextReplacement("SLK")
+        ui.onNodeWithText("Nom du véhicule").performTextReplacement("Kangoo")
         app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(trip = "1.0;20.0") }) }
         enregistrer()
-        assertEquals(listOf("SLK", "6", "1.0;20.0"), car().run { listOf(name, lastProtocol, trip) })
+        assertEquals(listOf("Kangoo", "6", "1.0;20.0"), car().run { listOf(name, lastProtocol, trip) })
         assertFalse(app.draft.dirty.value)
         // Supprimée : immédiat ; ajoutée puis annulée : rien ne reste
         app.draft.delete("m"); assertEquals(0, app.store.config.value.vehicles.size)
@@ -121,7 +121,7 @@ class AppTest {
     }
 
     @Test fun quitter() {
-        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Mercedes"))) }
+        app.store.update { it.copy(vehicles = listOf(Vehicle("m", "Volvo"))) }
         app.draft.update { it.copy(intervalS = 5) }
         ui.onNodeWithText("Quitter").performClick()
         assertFalse(ui.activity.isFinishing)
@@ -277,16 +277,16 @@ class AppTest {
     @Test fun tuileDeLaVoiture() {
         shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS)
         fun started() = generateSequence { shadowOf(app).nextStartedService }.count { it.component?.className == ObdService::class.java.name }
-        app.store.update { it.copy(gps = false, selected = "", autoStart = false, vehicles = listOf(Vehicle("m", "Mercedes", address = "00:11:22:33:44:55"))) }
+        app.store.update { it.copy(gps = false, selected = "", autoStart = false, vehicles = listOf(Vehicle("m", "Volvo", address = "00:11:22:33:44:55"))) }
         ui.waitForIdle(); shot("28_tuile"); assertEquals("rien avant l'appui", 0, started())
-        ui.onNodeWithText("Mercedes").performClick(); ui.waitForIdle(); assertEquals("un appui démarre", 1, started())
+        ui.onNodeWithText("Volvo").performClick(); ui.waitForIdle(); assertEquals("un appui démarre", 1, started())
         // Quitter puis rouvrir : la lecture part, si c'est voulu
         fun reopen(): Int { androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { ui.waitForIdle(); shadowOf(android.os.Looper.getMainLooper()).idle(); ui.waitForIdle() }; return started() }
         app.store.update { it.copy(autoStart = true) }; ui.waitForIdle(); started(); assertEquals(1, reopen())
         app.store.update { it.copy(autoStart = false) }; assertEquals(0, reopen())
         // Sans l'autorisation de position, l'explication passe d'abord
         app.store.update { it.copy(gps = true) }; ui.waitForIdle()
-        ui.onNodeWithText("Mercedes").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Volvo").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Position du véhicule").assertIsDisplayed(); assertEquals(0, started())
     }
 
@@ -317,7 +317,7 @@ class AppTest {
 
     /** À l'accueil : trois boutons ; le journal suit la voiture, dernière ligne visible. */
     @Test fun accueilTroisBoutons() {
-        app.store.update { it.copy(autoStart = false, vehicles = listOf(Vehicle("m", "Mercedes", LinkType.WIFI, "127.0.0.1:1"))) }
+        app.store.update { it.copy(autoStart = false, vehicles = listOf(Vehicle("m", "Volvo", LinkType.WIFI, "127.0.0.1:1"))) }
         ui.waitForIdle()
         listOf("Démarrer", "Quitter", "Journal").forEach { ui.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         shot("62_accueil")
