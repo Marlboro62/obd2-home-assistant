@@ -14,6 +14,9 @@ VIDEO_HOSTS: Final = ["none", "drive", "synology", "webdav", "amazon_s3", "s3", 
 SIGNAL_CAMERA: Final = DOMAIN + "_camera_{}"
 SIGNAL_LINK: Final = DOMAIN + "_link_{}"
 SIGNAL_BOOK: Final = DOMAIN + "_book_{}"
+# Bluetooth de la voiture : nouvel état, et premier message d'un téléphone
+SIGNAL_RADIO: Final = DOMAIN + "_radio_{}"
+SIGNAL_RADIO_NEW: Final = DOMAIN + "_radio_new_{}"
 SIGNAL_DRIVER: Final = DOMAIN + "_driver_{}"
 # Accident signalé (détails), ou None quand la personne va bien
 SIGNAL_CRASH: Final = DOMAIN + "_crash_{}"

@@ -906,3 +906,85 @@ async def test_book(hass, entry, post, hass_storage) -> None:
         await hass.async_block_till_done()
         s = hass.states.get("sensor.obd2ha_clio_bilan_du_mois")
         assert float(s.state) == 0 and month in s.attributes["mois_precedents"]
+
+
+PAUL, CAMILLE = "11111111-aaaa", "22222222-bbbb"
+
+
+async def test_car_bluetooth(hass, entry, post) -> None:
+    """Connexion de l'autoradio, et réglages demandés au téléphone depuis Home Assistant."""
+    news = {"on": True, "radio": "Autoradio", "obd": "OBDII", "link": True, "obd_link": False, "done": 0, "list": ["Autoradio", "Casque", "Autoradio"]}
+
+    async def tell(phone=PAUL, driver="Paul", **change):
+        news.update(change)
+        text = await post(profileName="Break", phone=phone, driver=driver, bt=json.dumps(news))
+        return json.loads(text.split("\nbt:")[1]) if "\nbt:" in text else None
+
+    def state(kind, who="paul"):
+        return hass.states.get({"link": "binary_sensor.obd2ha_break_bluetooth_voiture_connecte_", "obd": "binary_sensor.obd2ha_break_adaptateur_obd2_connecte_",
+                                "auto": "switch.obd2ha_break_demarrage_automatique_", "choice": "select.obd2ha_break_bluetooth_de_la_voiture_", "version": "sensor.obd2ha_break_version_de_l_adaptateur_obd2_"}[kind] + who)
+
+    # Une application plus ancienne n'en parle pas : rien n'est créé
+    await post(profileName="Break", phone=PAUL)
+    assert state("auto") is None
+    assert await tell() is None
+    assert state("link").state == "on" and state("link").attributes["appareil"] == "Autoradio" and state("link").name == "Break Bluetooth voiture connecté (Paul)"
+    assert state("obd").state == "off" and state("auto").state == "on"
+    assert state("choice").state == "Autoradio" and state("choice").attributes["options"] == ["Aucun", "Autoradio", "Casque"]
+
+    # La demande s'affiche aussitôt, et reste jointe jusqu'à ce que le téléphone l'ait lue
+    await hass.services.async_call("switch", "turn_off", {"entity_id": state("auto").entity_id}, blocking=True)
+    await hass.services.async_call("select", "select_option", {"entity_id": state("choice").entity_id, "option": "Casque"}, blocking=True)
+    await hass.async_block_till_done()
+    assert state("auto").state == "off" and state("auto").attributes["en_attente_du_telephone"]
+    want = await tell()
+    assert (want["on"], want["radio"]) == (False, "Casque") and state("choice").state == "Casque"
+    assert await tell(done=want["n"] - 1) == want
+    assert await tell(done=want["n"], on=False, radio="Casque") is None
+    assert not state("auto").attributes["en_attente_du_telephone"] and state("choice").state == "Casque"
+    # La version de l'adaptateur n'est connue qu'avec une application qui l'envoie
+    assert state("version").state == "unknown"
+    await tell(obd_version="ELM327 v1.5")
+    assert state("version").state == "ELM327 v1.5" and state("version").attributes["appareil"] == "OBDII"
+    # Changé ensuite dans l'application : Home Assistant suit, sans rien redemander
+    assert await tell(on=True, radio="Autoradio") is None and state("auto").state == "on"
+
+    # Chaque téléphone a ses réglages
+    await tell(CAMILLE, "Camille", radio="", on=True, link=False)
+    assert state("auto", "camille").state == "off" and state("choice", "camille").state == "Aucun" and state("auto").state == "on"
+    with pytest.raises(Exception, match="Choisis d'abord"):
+        await hass.services.async_call("switch", "turn_on", {"entity_id": state("auto", "camille").entity_id}, blocking=True)
+
+    # Sans nouvelles, la connexion s'éteint ; les réglages restent, même après un redémarrage
+    with patch("custom_components.obd2ha.radio.time.monotonic", return_value=time.monotonic() + 200):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=200))
+        await hass.async_block_till_done()
+        assert state("link").state == "off"
+    await hass.services.async_call("select", "select_option", {"entity_id": state("choice").entity_id, "option": "Aucun"}, blocking=True)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state("choice").state == "Aucun" and state("choice").attributes["en_attente_du_telephone"] and state("link").state == "off"
+    assert state("version").state == "ELM327 v1.5"
+    assert (await tell(radio="Autoradio"))["radio"] == ""
+
+    # Versions sur la fiche de la voiture, avec le prénom seulement si elles diffèrent
+    def card():
+        device = next(d for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) if (DOMAIN, "break") in d.identifiers)
+        return device.sw_version, device.hw_version
+
+    mine = "Intégration " + json.loads((Path(__file__).parent.parent / "custom_components/obd2ha/manifest.json").read_text())["version"]
+    assert card() == (mine, "ELM327 v1.5")
+    await tell(app="0.3.1")
+    assert card() == ("Appli 0.3.1 (Paul), inconnue (Camille) · " + mine, "ELM327 v1.5")
+    await tell(CAMILLE, "Camille")
+    assert card() == ("Appli 0.3.1 · " + mine, "ELM327 v1.5")
+    await tell(CAMILLE, "Camille", app="0.3.0 Lite", obd_version="ELM327 v2.1")
+    assert card() == ("Appli 0.3.1 (Paul), 0.3.0 Lite (Camille) · " + mine, "ELM327 v1.5 (Paul), ELM327 v2.1 (Camille)")
+
+    # Un envoi illisible ne casse rien
+    for bad in ("{", "[]", "x" * 9_000, json.dumps({"list": [1, None, {}], "done": True, "radio": 3})):
+        assert "Break" in await post(profileName="Break", phone=CAMILLE, bt=bad)
+    assert "\nbt:" not in await post(profileName="Break", phone="??", bt="{}")
+    device = next(d for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) if (DOMAIN, "break") in d.identifiers)
+    assert await async_remove_config_entry_device(hass, entry, device)
+    assert not entry.runtime_data.radios.phones("break")

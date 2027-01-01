@@ -27,6 +27,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er, 
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
@@ -64,10 +65,11 @@ from . import crash, danger
 from .book import Books
 from .counters import Counters
 from .fills import pending
+from .radio import Radios
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.DEVICE_TRACKER, Platform.GEO_LOCATION]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.DEVICE_TRACKER, Platform.GEO_LOCATION, Platform.SWITCH, Platform.SELECT]
 
 
 @dataclass
@@ -111,6 +113,7 @@ class Hub:
 
     counters: Counters
     books: Books
+    radios: Radios
     vehicles: dict[str, Vehicle] = field(default_factory=dict)
     # Envois déjà acceptés : un envoi recopié ne passe pas deux fois
     nonces: dict[str, float] = field(default_factory=dict)
@@ -118,6 +121,18 @@ class Hub:
     # Accidents déjà signalés : numéro -> « alert » ou « fine »
     crashes: dict[str, str] = field(default_factory=dict)
     dangers: danger.Dangers = field(default_factory=danger.Dangers)
+    version: str = ""
+
+    @callback
+    def show_versions(self, hass: HomeAssistant, slug: str) -> None:
+        """Application et intégration, puis adaptateur, sur la fiche de la voiture."""
+        registry = dr.async_get(hass)
+        if (device := registry.async_get_device(identifiers={(DOMAIN, slug)})) is None:
+            return
+        app, adapter = self.radios.versions(slug)
+        software = " · ".join([f"Appli {app}"] * bool(app) + [f"Intégration {self.version}"])
+        if (device.sw_version, device.hw_version) != (software, adapter or None):
+            registry.async_update_device(device.id, sw_version=software, hw_version=adapter or None)
 
 
 type Obd2haConfigEntry = ConfigEntry[Hub]
@@ -159,15 +174,19 @@ def _check(hub: Hub, key: str, headers: Mapping[str, str], body: str) -> str | N
 
 async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bool:
     """Reprend les voitures connues puis écoute l'adresse privée."""
-    hub = entry.runtime_data = Hub(Counters(hass), Books(hass))
+    hub = entry.runtime_data = Hub(Counters(hass), Books(hass), Radios(hass))
+    hub.version = str((await async_get_integration(hass, DOMAIN)).version)
     await hub.counters.async_load()
     await hub.books.async_load()
+    await hub.radios.async_load()
     for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id):
         for domain, slug in device.identifiers:
             if domain == DOMAIN and slug != SHARED:
                 hub.vehicles[slug] = Vehicle(slug, device.name or slug, device.model == MODEL_DEMO)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    for slug in hub.vehicles:
+        hub.show_versions(hass, slug)
 
     entry.async_on_unload(entry.add_update_listener(_options_changed))
     crash.ask(hass, entry, hub)
@@ -207,6 +226,7 @@ def _forget(hub: Hub, slug: str) -> None:
     hub.vehicles.pop(slug, None)
     hub.counters.forget(slug)
     hub.books.forget(slug)
+    hub.radios.forget(slug)
 
 
 @callback
@@ -322,6 +342,10 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     if "book" in data and (line := hub.books.exchange(slug, phone, data["book"])):
         answer += line
         async_dispatcher_send(hass, SIGNAL_BOOK.format(slug))
+    if "bt" in data:
+        answer += hub.radios.exchange(slug, phone, data["bt"], data.get("driver", ""))
+    if created or "bt" in data:
+        hub.show_versions(hass, slug)
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
 
@@ -331,6 +355,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> b
     entry.runtime_data.dangers.cancel()
     await entry.runtime_data.counters.async_save()
     await entry.runtime_data.books.async_save()
+    await entry.runtime_data.radios.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
@@ -350,3 +375,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> N
     ir.async_delete_issue(hass, DOMAIN, crash.ISSUE)
     await Counters(hass).async_remove()
     await Books(hass).async_remove()
+    await Radios(hass).async_remove()

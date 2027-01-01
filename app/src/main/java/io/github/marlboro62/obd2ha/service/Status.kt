@@ -37,6 +37,8 @@ object Live {
     @Volatile var place: Pair<Double, Double>? = null
     /** Dernière position du trajet, en mémoire seulement. */
     @Volatile var fix: Fix? = null
+    /** Le calculateur demande le voyant moteur, ou null s'il ne le dit pas. */
+    @Volatile var lamp: Boolean? = null
     /** Heure et vitesse (km/h) du GPS. */
     @Volatile var gps: Pair<Long, Double>? = null
     val journal = MutableStateFlow<List<String>>(emptyList())

@@ -108,9 +108,11 @@ class CrashTest {
     private val stage get() = app.emergency.state.value?.stage
 
     @Test fun jeVaisBienAvantLaFin() {
-        home(); app.emergency.raise(crash()); assertEquals(Stage.COUNT, stage)
+        home(); val id = "abcdef012345"; app.emergency.raise(crash(id = id)); assertEquals(Stage.COUNT, stage)
         app.emergency.close(); assertEquals("un vrai accident ne se ferme pas d'un geste", Stage.COUNT, stage)
-        app.emergency.fine(); assertNull(stage); Thread.sleep(300); assertTrue(received.isEmpty())
+        app.emergency.fine(); assertNull(stage); Thread.sleep(300)
+        // Le numéro distingue cet accident d'un message en retard d'un autre essai
+        assertTrue("$received", received.none { it["crash_id"] == id })
     }
 
     @Test fun sansReponse() {

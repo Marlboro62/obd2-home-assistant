@@ -109,7 +109,7 @@ fun LookScheme(theme: String, accent: Int, look: Look, mine: Mine, content: @Com
         primary = main, onPrimary = if (dark) Color(0xFF1B1B1B) else Color.White,
         primaryContainer = soft, onPrimaryContainer = base.onSurface, secondaryContainer = soft, onSecondaryContainer = base.onSurface,
     )
-    val colors = when (look) { Look.NIGHT -> Night; Look.DIALS -> Metal; Look.MINE -> remember(mine) { mineScheme(mine) }; else -> scheme }
+    val colors = when (look) { Look.NIGHT -> Night; Look.DIALS -> Metal; Look.MINE -> remember(mine) { mineScheme(mine) }; Look.CLUSTER -> remember(mine.tone) { toneScheme(tone(mine)) }; else -> scheme }
     CompositionLocalProvider(LocalDark provides dark, LocalLook provides look, LocalMine provides mine) { MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content) } }
 }
 

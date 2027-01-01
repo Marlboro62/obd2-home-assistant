@@ -1,0 +1,5 @@
+• Nouveau thème « Combiné numérique » : deux compteurs autour de la carte, voyants moteur, eau et réserve
+• Une page montre les PID que ta voiture reconnaît : tu choisis ceux à lire
+• Démarrage automatique quand le téléphone se connecte à l'autoradio ou au kit mains libres, même verrouillé, et arrêt après le trajet
+• Ce réglage se change aussi dans Home Assistant (intégration 0.3.2), qui affiche aussi la version de l'adaptateur
+• Dans la Lite, la position est envoyée une fois l'appli ouverte

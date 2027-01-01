@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
-from . import book_sensors
+from . import book_sensors, radio
 from . import Hub, Obd2haConfigEntry, Vehicle, unused_trim
 from .const import (
     DOMAIN,
@@ -72,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
     """Capteurs déjà connus, puis ceux que l'application fait découvrir."""
     registry = er.async_get(hass)
     async_add_entities([DangerCount(entry.runtime_data)])
+    radio.attach(hass, entry, (AdapterVersion,), async_add_entities)
 
     @callback
     def attach(vehicle: Vehicle) -> None:
@@ -471,3 +472,19 @@ class FaultDetailSensor(RestoreEntity, SensorEntity):
 
 def _kind(key: str) -> type[ObdSensor]:
     return FaultSensor if key == KEY_CODES else ObdSensor
+
+
+class AdapterVersion(radio.RadioEntity, SensorEntity):
+    """Version annoncée par l'adaptateur OBD2. Une copie peut en annoncer une qu'elle ne respecte pas."""
+
+    _domain, _kind, _title = "sensor", "obd_version", "Version de l'adaptateur OBD2"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:chip"
+
+    @property
+    def native_value(self) -> str | None:
+        return self._state.get("obd_version") or None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | None]:
+        return {"appareil": self._state.get("obd") or None}

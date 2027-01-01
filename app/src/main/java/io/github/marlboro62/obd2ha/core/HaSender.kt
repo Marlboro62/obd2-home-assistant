@@ -21,6 +21,8 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     var namesWanted = false; private set
     /** Carnet de la voiture : ce que savent les autres téléphones ; null si l'intégration est trop ancienne. */
     var book: String? = null; private set
+    /** Réglage du Bluetooth de la voiture demandé depuis Home Assistant. */
+    var radio: String? = null; private set
     /** Position laissée de côté : un autre téléphone lit la voiture en ce moment. */
     val readElsewhere: Boolean get() = "elsewhere" in status.split('+')
     /** Démo inconnue de Home Assistant : elle est à annoncer avant d'envoyer ses valeurs. */
@@ -66,10 +68,11 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     fun send(form: List<Pair<String, String>>): Result {
-        book = null; status = ""; car = ""
+        book = null; radio = null; status = ""; car = ""
         val r = request(form) { text ->
             val answer = text.removePrefix(PREFIX).substringBefore('\n')
             book = text.lines().drop(1).find { it.startsWith(BOOK) }?.removePrefix(BOOK)
+            radio = text.lines().drop(1).find { it.startsWith(RADIO) }?.removePrefix(RADIO)
             status = answer.substringBefore(':'); car = answer.substringAfter(':', "")
             namesWanted = "names" in status.split('+')
         }
@@ -127,6 +130,7 @@ class HaSender(private val url: String, private val timeoutMs: Int = 10_000) {
     }
 
     companion object {
+        private const val RADIO = "bt:"
         const val UNREACHABLE = "Connexion impossible"
         const val AWAY = "Home Assistant ne répond pas. Son adresse est locale : elle ne marche qu'avec le Wi-Fi de la maison ou un VPN"
         private val PRIVATE = Regex("""10\..+|192\.168\..+|172\.(1[6-9]|2\d|3[01])\..+|\[f[cde].+""")

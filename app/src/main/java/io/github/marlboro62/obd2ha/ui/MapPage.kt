@@ -19,7 +19,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -51,12 +53,15 @@ private const val HOST = "appassets.androidplatform.net"
 /** Réponses de la page de carte. Appelées hors du fil principal. */
 class MapBridge(private val post: (() -> Unit) -> Unit) {
     var ready by mutableStateOf(false); private set
+    /** Carte du combiné dessinée autour de la voiture. */
+    var drawn by mutableStateOf(false); private set
     var following by mutableStateOf(true); private set
     var online by mutableStateOf(true); private set
     var touched by mutableStateOf<String?>(null)
     var held by mutableStateOf<Pair<Double, Double>?>(null)
 
     @JavascriptInterface fun pret() = post { ready = true }
+    @JavascriptInterface fun montre() = post { drawn = true }
     @JavascriptInterface fun suivi(on: Boolean) = post { following = on }
     @JavascriptInterface fun reseau(on: Boolean) = post { online = on }
     @JavascriptInterface fun toucher(id: String) = post { touched = id }
@@ -88,17 +93,20 @@ class MapClient(private val gone: () -> Unit) : WebViewClient() {
 }
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-private fun mapView(c: Context, bridge: MapBridge, night: Boolean, gone: () -> Unit) = WebView(c).apply {
+private fun mapView(c: Context, bridge: MapBridge, night: Boolean, tone: Tone? = null, gone: () -> Unit) = WebView(c).apply {
     // Sans taille imposée, Android donne à la page une hauteur nulle : la carte resterait blanche
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     settings.apply {
         javaScriptEnabled = true; allowFileAccess = false; allowContentAccess = false; setGeolocationEnabled(false)
         userAgentString = "OBD2HA (Android)" // ni modèle du téléphone ni version au serveur de cartes
     }
+    tone?.let { setBackgroundColor(it.back.toArgb()) }
     webViewClient = MapClient(gone)
     addJavascriptInterface(bridge, "Pont")
-    loadUrl("https://$HOST/index.html" + if (night) "?nuit" else "")
+    loadUrl("https://$HOST/index.html" + if (tone != null) "?nuit&combine=${hex(tone.main)}&fond=${hex(tone.back)}" else if (night) "?nuit" else "")
 }
+
+private fun hex(c: androidx.compose.ui.graphics.Color) = String.format("%06x", c.toArgb() and 0xFFFFFF)
 
 /** Dangers en cours, tels que la page les attend. */
 internal fun mapHazards(all: List<Hazard>): String = JSONArray().apply {
@@ -130,6 +138,48 @@ fun MapPage(app: App, config: Config, status: Status) {
 
 @Composable private fun rememberSaveableInt() = androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
 
+/** Donne à la page la position, les zones et les dangers. */
+@Composable
+private fun Feed(app: App, config: Config, web: WebView, tell: (List<Hazard>) -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(config.zones) {
+        val list = if (config.zones) withContext(Dispatchers.IO) { JSONArray().apply { for (z in app.zones.zones().list) put(JSONArray().put(z.round(z.lat)).put(z.round(z.lon)).put(z.radius.toInt())) }.toString() } else "[]"
+        web.evaluateJavascript("carte.zones($list)", null)
+    }
+    LaunchedEffect(config.events, config.url) {
+        var sent: List<Hazard>? = null; var place: Fix? = null; var fresh: Boolean? = null
+        launch { while (true) { app.lookAround(); delay(60_000) } }
+        while (true) {
+            val now = System.currentTimeMillis()
+            val live = Live.fix?.takeIf { Live.status.value.running && now - it.at < 15_000 }
+            // Tunnel : la dernière position reste, grisée
+            val f = live ?: Live.fix ?: place ?: lastPlace(context)
+            if (f != null && (f != place || fresh != (live != null))) {
+                place = f; fresh = live != null
+                web.evaluateJavascript("carte.moi(${f.lat},${f.lon},${f.bearing?.takeIf { (f.speedKmh ?: 0.0) >= 5 }},${f.speedKmh ?: 0.0},$fresh)", null)
+            }
+            val all = ((if (config.events) app.events.events else emptyList()) + app.dangers).filter { it.until > now }
+            if (all != sent) { sent = all; tell(all); web.evaluateJavascript("carte.dangers(${mapHazards(all)})", null) }
+            delay(1_000)
+        }
+    }
+}
+
+/** La carte au centre du combiné : elle suit la voiture, sans bouton, aux couleurs du thème. */
+@Composable
+fun ClusterMap(app: App, config: Config, tone: Tone, modifier: Modifier, ready: (Boolean) -> Unit, broke: () -> Unit) {
+    val context = LocalContext.current; val scope = rememberCoroutineScope()
+    val bridge = remember { MapBridge { act -> scope.launch { act() } } }
+    val web = remember { runCatching { mapView(context, bridge, true, tone, broke) }.getOrNull() } ?: return
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(web) { web.onResume(); resumed = true; onPauseOrDispose { resumed = false; web.onPause() } }
+    LaunchedEffect(bridge.drawn) { ready(bridge.drawn) }
+    DisposableEffect(Unit) { onDispose { ready(false) } }
+    if (bridge.ready && resumed) Feed(app, config, web) {}
+    // Sans découpe, la page peut dessiner hors de sa place, surtout après une rotation
+    AndroidView({ web }, modifier.clipToBounds(), onRelease = { it.destroy() })
+}
+
 @Composable
 private fun LiveMap(app: App, config: Config, status: Status, broke: () -> Unit) {
     val context = LocalContext.current
@@ -137,35 +187,13 @@ private fun LiveMap(app: App, config: Config, status: Status, broke: () -> Unit)
     val scope = rememberCoroutineScope()
     val bridge = remember { MapBridge { act -> scope.launch { act() } } }
     // Un téléphone sans composant WebView, ou en cours de mise à jour, n'a pas de carte
-    val web = remember { runCatching { mapView(context, bridge, night, broke) }.getOrNull() }
+    val web = remember { runCatching { mapView(context, bridge, night, gone = broke) }.getOrNull() }
     if (web == null) { Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) { Text("Carte indisponible : le composant « Android System WebView » manque ou se met à jour.") }; return }
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(web) { web.onResume(); resumed = true; onPauseOrDispose { resumed = false; web.onPause() } }
 
     var shown by remember { mutableStateOf<List<Hazard>>(emptyList()) }
-    if (bridge.ready && resumed) {
-        LaunchedEffect(config.zones) {
-            val list = if (config.zones) withContext(Dispatchers.IO) { JSONArray().apply { for (z in app.zones.zones().list) put(JSONArray().put(z.round(z.lat)).put(z.round(z.lon)).put(z.radius.toInt())) }.toString() } else "[]"
-            web.evaluateJavascript("carte.zones($list)", null)
-        }
-        LaunchedEffect(config.events, config.url) {
-            var sent: List<Hazard>? = null; var place: Fix? = null; var fresh: Boolean? = null
-            launch { while (true) { app.lookAround(); delay(60_000) } }
-            while (true) {
-                val now = System.currentTimeMillis()
-                val live = Live.fix?.takeIf { Live.status.value.running && now - it.at < 15_000 }
-                // Tunnel : la dernière position reste, grisée
-                val f = live ?: Live.fix ?: place ?: lastPlace(context)
-                if (f != null && (f != place || fresh != (live != null))) {
-                    place = f; fresh = live != null
-                    web.evaluateJavascript("carte.moi(${f.lat},${f.lon},${f.bearing?.takeIf { (f.speedKmh ?: 0.0) >= 5 }},${f.speedKmh ?: 0.0},$fresh)", null)
-                }
-                val all = ((if (config.events) app.events.events else emptyList()) + app.dangers).filter { it.until > now }
-                if (all != sent) { sent = all; shown = all; web.evaluateJavascript("carte.dangers(${mapHazards(all)})", null) }
-                delay(1_000)
-            }
-        }
-    }
+    if (bridge.ready && resumed) Feed(app, config, web) { shown = it }
 
     Box(Modifier.fillMaxSize()) {
         AndroidView({ web }, Modifier.fillMaxSize(), onRelease = { it.destroy() })

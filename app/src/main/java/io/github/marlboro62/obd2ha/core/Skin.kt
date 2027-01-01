@@ -32,7 +32,7 @@ data class Skin(
         const val MAX_NAME = 30
         const val MAX = 50
         private const val MAX_DIALS = 200
-        private val LOOKS = setOf("couleurs", "nuit", "cadrans", "sport", "sobre", "perso")
+        private val LOOKS = setOf("couleurs", "nuit", "cadrans", "sport", "sobre", "perso", "combine")
         /** Mesures communes à toutes les voitures : « kc », « k5 », « kff1238 ». */
         private val COMMON = Regex("^k[0-9a-f]{1,8}$")
 

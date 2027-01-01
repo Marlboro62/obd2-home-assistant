@@ -33,6 +33,7 @@ import io.github.marlboro62.obd2ha.R
 import io.github.marlboro62.obd2ha.core.*
 import io.github.marlboro62.obd2ha.link.Links
 import io.github.marlboro62.obd2ha.ui.MainActivity
+import io.github.marlboro62.obd2ha.ui.alwaysLocated
 import io.github.marlboro62.obd2ha.ui.display
 import io.github.marlboro62.obd2ha.data.LastCrash
 import io.github.marlboro62.obd2ha.data.Report
@@ -52,6 +53,12 @@ class ObdService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { stop(); return START_NOT_STICKY }
+        val radio = intent?.getStringExtra(RADIO)
+        val fresh = job?.isActive != true
+        // Démarré par l'autoradio : la position attend l'ouverture de l'appli si elle n'est pas « toujours autorisée »
+        val waited = held
+        held = !visible && if (fresh) radio != null && !alwaysLocated() else waited
+        if (radio != null) { wanted = radio; lost = false; if (fresh) byRadio = true } else if (!waited) wanted = null
         try {
             foreground("Démarrage…")
         } catch (e: Exception) {
@@ -61,7 +68,7 @@ class ObdService : Service(), LocationListener {
             stopSelf(); return START_NOT_STICKY
         }
         if (speech == null) startSpeech()
-        if (job?.isActive != true) job = scope.launch { run() }
+        if (fresh) job = scope.launch { run() } else if (waited && !held) startGps()
         return START_NOT_STICKY
     }
 
@@ -75,7 +82,24 @@ class ObdService : Service(), LocationListener {
         stopSelf()
     }
 
+    /** Démarré sans l'utilisateur : le service s'arrête aussi sans lui. */
+    @Volatile private var byRadio = false
+    private val chosen: String get() = wanted?.takeIf { id -> config.vehicles.any { it.id == id } } ?: config.selected
+
+    /** Autoradio coupé et voiture muette : le trajet est fini, passé le temps d'un court arrêt. */
+    private suspend fun parked() {
+        var since = 0L
+        while (currentCoroutineContext().isActive) {
+            delay(1_000)
+            val now = System.currentTimeMillis()
+            if (!byRadio || !lost || reading) { since = 0; continue }
+            if (since == 0L) since = now
+            if (now - since >= parkedMs()) { Live.log("Voiture garée : arrêt automatique"); Handler(Looper.getMainLooper()).post(::stop); return }
+        }
+    }
+
     override fun onDestroy() {
+        held = false; lost = false; wanted = null
         transport?.close()
         scope.cancel()
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(this) }
@@ -94,13 +118,14 @@ class ObdService : Service(), LocationListener {
         startGps()
         (application as App).register(all = true)
         launch { presence() }
+        launch { parked() }
         launch { zones() }
         launch { hazards() }
         launch { crashes() }
         launch { endings() }
         var pause = 5_000L
         while (currentCoroutineContext().isActive) {
-            val candidates = config.vehicles.filter { it.ready && (config.selected.isEmpty() || it.id == config.selected) && (config.selected.isNotEmpty() || it.link != LinkType.DEMO || config.vehicles.size == 1) }
+            val candidates = config.vehicles.filter { it.ready && (chosen.isEmpty() || it.id == chosen) && (chosen.isNotEmpty() || it.link != LinkType.DEMO || config.vehicles.size == 1) }
             if (candidates.isEmpty()) {
                 Live.set { it.copy(adapter = Line(Light.WAIT, "À choisir dans Voitures")) }
                 delay(5_000); continue
@@ -124,11 +149,15 @@ class ObdService : Service(), LocationListener {
         }
     }
 
+    /** Note ce que la voiture a appris à l'appli ; sans rien de neuf, rien n'est écrit. */
+    private fun remember(id: String, change: (Vehicle) -> Vehicle) =
+        (application as App).store.update { c -> c.copy(vehicles = c.vehicles.map { if (it.id == id) change(it) else it }) }
+
     /** Une connexion, du branchement à la coupure. Renvoie true si la voiture a répondu. */
     private suspend fun session(v: Vehicle): Boolean = coroutineScope {
         var worked = false
         Live.readings.clear(all = lastRead != v.id || trips[v.id]?.resumable(System.currentTimeMillis()) != true)
-        if (lastRead != v.id) report = null
+        if (lastRead != v.id) { report = null; Live.lamp = null }
         Live.set { it.copy(vehicle = v.name, adapter = Line(Light.WAIT, "Connexion à ${v.adapterName.ifEmpty { "l'adaptateur" }}…"), car = Line(), groups = emptyList()) }
         Live.log("— ${v.name} : connexion à ${v.adapterName.ifEmpty { v.link.name }}")
         var sender: Job? = null
@@ -137,13 +166,21 @@ class ObdService : Service(), LocationListener {
             link.open()
             Live.set { it.copy(adapter = Line(Light.OK, "Connecté"), car = Line(Light.WAIT, "Recherche de la voiture…")) }
             val elm = ElmClient(link, log = ExchangeFilter(Live::log))
-            elm.start(v.protocol, v.lastProtocol)
+            // Contact coupé, la voiture se tait mais l'adaptateur a déjà donné sa version
+            try { elm.start(v.protocol, v.lastProtocol) } finally {
+                // Les réponses sont lues en majuscules
+                val version = elm.version.filter { it in ' '..'~' }.replace(" V", " v").trim().take(40)
+                if (version.isNotEmpty() && version != v.adapterVersion) remember(v.id) { if (it.address == v.address) it.copy(adapterVersion = version) else it }
+            }
             worked = true
             if (elm.protocol.isNotEmpty() && elm.protocol != v.lastProtocol) {
                 val store = (application as App).store
                 store.config.value.vehicles.find { it.id == v.id }?.let { store.save(it.copy(lastProtocol = elm.protocol)) }
             }
-            val reader = Reader(elm, v, elm.supported(), Live.readings, config.slowS * 1000L)
+            val heard = elm.supported()
+            // Une liste vide est une réponse perdue : celle de la dernière fois reste
+            if (heard.isNotEmpty()) remember(v.id) { it.copy(heard = heard) }
+            val reader = Reader(elm, v, heard, Live.readings, config.slowS * 1000L)
             Live.log("${reader.groups.size} requêtes à lire en boucle")
             if (v.peugeot && elm.protocol != "6") Live.log("Mesures Peugeot et Citroën ignorées : la voiture n'est pas en CAN 11 bits 500 kb/s")
             // Les calculs s'affichent et partent comme les mesures lues
@@ -190,7 +227,7 @@ class ObdService : Service(), LocationListener {
     /** Codes relus : seuls les nouveaux sont signalés, une fois. */
     private fun faults(v: Vehicle, r: FaultReport, tell: Boolean) {
         if (!r.known) return
-        report = r
+        report = r; Live.lamp = r.lamp
         val now = r.all.map { it.code }.toSet()
         val store = (application as App).store
         val seen = store.config.value.vehicles.find { it.id == v.id }?.seen ?: return
@@ -225,10 +262,11 @@ class ObdService : Service(), LocationListener {
         while (currentCoroutineContext().isActive) {
             delay(1_000)
             val c = config
-            if (reading || !c.gps) continue
+            // Autoradio coupé : le téléphone a pu quitter la voiture à pied
+            if (reading || !c.gps || byRadio && lost) continue
             val named = c.vehicles.filter { it.named }
             // Jamais au hasard : la voiture choisie, la dernière lue, ou la seule
-            val v = if (c.selected.isNotEmpty()) named.find { it.id == c.selected } else named.find { it.id == lastRead } ?: named.singleOrNull()
+            val v = if (chosen.isNotEmpty()) named.find { it.id == chosen } else named.find { it.id == lastRead } ?: named.singleOrNull()
             val f = fix
             if (v == null || f == null || System.currentTimeMillis() - f.at > 60_000) continue
             val problem = HaSender.problem(c.url)
@@ -237,7 +275,8 @@ class ObdService : Service(), LocationListener {
             val now = System.currentTimeMillis()
             if (!pacer.due(f, now)) continue
             val ha = HaSender(c.url)
-            val r = ha.send(payload!!.second.position(f) + Payload.mark(v) + ("via" to (application as App).via()) + who() + NEWS)
+            val r = ha.send(payload!!.second.position(f) + Payload.mark(v) + ("via" to (application as App).via()) + who() + (application as App).bluetooth.news(v) + NEWS)
+            (application as App).bluetooth.hear(v.id, ha)
             currentCoroutineContext().ensureActive()
             when (r) {
                 HaSender.Result.Ok -> { pacer.sent(f, now); (application as App).heardDangers(ha); Live.set { it.copy(ha = Line(Light.OK, if (ha.readElsewhere) "${v.name} est lue par un autre téléphone" else "Position de ${v.name} reçue"), sent = it.sent + 1) } }
@@ -498,7 +537,8 @@ class ObdService : Service(), LocationListener {
                 named = true
                 val values = payload.values(groups, Live.readings, fix, t)
                 if (values == null) { delay(500); continue }
-                result = ha.send(values + Payload.mark(v) + codes() + ("via" to (application as App).via()) + who() + NEWS)
+                result = ha.send(values + Payload.mark(v) + codes() + ("via" to (application as App).via()) + who() + (application as App).bluetooth.news(config.vehicles.find { it.id == v.id } ?: v) + NEWS)
+                (application as App).bluetooth.hear(v.id, ha)
                 if (ha.namesWanted) named = false
             }
             currentCoroutineContext().ensureActive()
@@ -523,11 +563,13 @@ class ObdService : Service(), LocationListener {
         Live.set { it.copy(ha = Line(Light.ERROR, text)) }
     }
 
+    private fun parkedMs() = parkedAfter ?: (30 * 60_000L)
     private fun locationAllowed() = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun startGps() {
         if (!config.gps) { Live.set { it.copy(gps = Line(Light.OFF, "Désactivé")) }; return }
         if (!locationAllowed()) { Live.set { it.copy(gps = Line(Light.OFF, "Non autorisé")) }; return }
+        if (held) { Live.set { it.copy(gps = Line(Light.WAIT, "Ouvre l'appli pour l'envoyer")) }; return }
         try {
             val manager = getSystemService(LocationManager::class.java)
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
@@ -581,7 +623,7 @@ class ObdService : Service(), LocationListener {
             .createNotificationChannel(NotificationChannel(ALARMS, "Alarmes", NotificationManager.IMPORTANCE_HIGH))
         val type = if (Build.VERSION.SDK_INT >= 29) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                if (config.gps && locationAllowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+                if (config.gps && locationAllowed() && !held) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         } else 0
         ServiceCompat.startForeground(this, 1, notification(text), type)
     }
@@ -600,6 +642,34 @@ class ObdService : Service(), LocationListener {
         /** Demande le numéro de la liste des dangers signalés avec la réponse. */
         private val NEWS = "dangers" to "rev"
         private const val STOP = "io.github.marlboro62.obd2ha.STOP"
+
+        private const val RADIO = "radio"
+        private const val OFFER = 15
+        /** L'appli est à l'écran : Android lui donne alors la position. */
+        @Volatile var visible = false
+        /** Position retenue jusqu'à l'ouverture de l'appli. */
+        @Volatile var held = false
+            private set
+        @Volatile private var lost = false
+        /** Voiture désignée par son autoradio : elle passe avant celle choisie dans l'appli. */
+        @Volatile private var wanted: String? = null
+        /** Attente après la coupure de l'autoradio ; les tests la raccourcissent. */
+        @Volatile var parkedAfter: Long? = null
+
+        fun radio(c: Context, car: String) {
+            // Déjà en route : redemander le service depuis l'arrière-plan pourrait lui retirer la position
+            if (Live.status.value.running) { wanted = car; lost = false } else ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java).putExtra(RADIO, car))
+        }
+        fun radioLost(car: String) { if (Live.status.value.running) { lost = true; Live.log("Bluetooth de la voiture coupé") } }
+
+        /** Démarrage refusé : un appui sur la notification suffit alors. */
+        fun offer(c: Context, car: String) {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel(ALARMS, "Alarmes", NotificationManager.IMPORTANCE_HIGH))
+            manager.notify(OFFER, NotificationCompat.Builder(c, ALARMS).setSmallIcon(R.drawable.ic_notif).setContentTitle("$car connectée")
+                .setContentText("Appuie pour démarrer la lecture.").setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setTimeoutAfter(600_000)
+                .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+        }
 
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java))
         fun stop(c: Context) { c.startService(Intent(c, ObdService::class.java).setAction(STOP)) }

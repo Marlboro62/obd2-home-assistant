@@ -1,8 +1,11 @@
 // Carte des dangers. L'application envoie les données par window.carte ; la page répond par window.Pont.
 import { Map, setWorkerUrl } from './maplibre-gl.mjs'
 
-const pont = window.Pont ?? { pret() {}, suivi() {}, toucher() {}, appui() {}, reseau() {} }
-const nuit = new URLSearchParams(location.search).has('nuit')
+const pont = window.Pont ?? { pret() {}, suivi() {}, toucher() {}, appui() {}, reseau() {}, montre() {} }
+const options = new URLSearchParams(location.search)
+const nuit = options.has('nuit')
+// Au centre du combiné : pas de geste ni de bouton, et les couleurs du thème
+const combine = /^[0-9a-f]{6}$/.exec(options.get('combine') ?? '')?.[0], fond = /^[0-9a-f]{6}$/.exec(options.get('fond') ?? '')?.[0] ?? '000000'
 document.documentElement.classList.toggle('nuit', nuit)
 setWorkerUrl(new URL('maplibre-gl-worker.mjs', location.href).href)
 
@@ -51,8 +54,27 @@ function cercle([lat, lon, r]) {
 
 // ---- Carte
 const style = await (await fetch(nuit ? 'nuit.json' : 'jour.json')).json()
+if (combine) {
+  for (const e of [document.documentElement, document.body, document.getElementById('fond')]) e.style.background = '#' + fond
+  const rvb = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), clair = rvb(combine), sombre = rvb(fond)
+  const c = document.createElement('canvas').getContext('2d'), entre = (a, b, k) => a.map((x, i) => Math.round(x + (b[i] - x) * k))
+  const mele = x => x < 1 ? entre(sombre, clair, Math.max(0, x)) : entre(clair, [255, 255, 255], Math.min(1, x - 1))
+  /** Garde l'ordre des clartés, plus contrasté : du fond du thème à sa lumière, puis au blanc. */
+  const teinte = s => {
+    c.fillStyle = '#000'; c.fillStyle = s
+    const n = c.fillStyle, [r, v, b, a = 1] = n[0] === '#' ? rvb(n.slice(1)) : n.match(/[\d.]+/g).map(Number)
+    return `rgba(${mele(((.3 * r + .59 * v + .11 * b) / 255 - .25) * 2.4).join()},${a})`
+  }
+  const passe = o => typeof o === 'string' ? (/^(#|rgb|hsl)/.test(o) ? teinte(o) : o) : Array.isArray(o) ? o.map(passe) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, passe(v)])) : o
+  for (const l of style.layers) {
+    l.paint = passe(l.paint ?? {})
+    // Les grands axes ressortent
+    const axe = /^highway_(major|motorway)_(inner|subtle)/.exec(l.id)?.[1]
+    if (axe) l.paint['line-color'] = `rgb(${mele(axe === 'major' ? .65 : .95).join()})`
+  }
+}
 const map = new Map({
-  container: 'fond', style, center: [2.4, 46.6], zoom: 4.6, maxPitch: 60, dragRotate: false, attributionControl: { compact: true }, fadeDuration: 0,
+  container: 'fond', style, center: [2.4, 46.6], zoom: 4.6, maxPitch: 60, dragRotate: false, interactive: !combine, attributionControl: combine ? false : { compact: true }, fadeDuration: 0,
   locale: { 'AttributionControl.ToggleAttribution': 'Sources de la carte', 'Map.Title': 'Carte' },
 })
 
@@ -67,13 +89,22 @@ map.on('load', () => {
   map.addLayer({ id: 'zones-bord', type: 'line', source: 'zones', minzoom: 8, paint: { 'line-color': '#ff8f00', 'line-width': 2, 'line-opacity': .7 } }, noms)
   const signe = (id, seul) => map.addLayer({ id, type: 'symbol', source: id, layout: { 'icon-image': ['get', 'genre'], 'icon-anchor': 'bottom', 'icon-allow-overlap': seul, 'icon-ignore-placement': seul, 'symbol-sort-key': ['get', 'rang'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, .6, 13, 1] } })
   signe('dangers', false); signe('signales', true)
-  map.addLayer({ id: 'moi', type: 'symbol', source: 'moi', layout: { 'icon-image': ['get', 'image'], 'icon-rotate': ['get', 'cap'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } })
+  // Sur le combiné, la voiture est dessinée par l'application
+  if (!combine) map.addLayer({ id: 'moi', type: 'symbol', source: 'moi', layout: { 'icon-image': ['get', 'image'], 'icon-rotate': ['get', 'cap'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } })
   map.on('click', e => {
     const p = e.point, t = 12
     const vu = map.queryRenderedFeatures([[p.x - t, p.y - t], [p.x + t, p.y + t]], { layers: ['signales', 'dangers'] })[0]
     if (vu) pont.toucher(vu.properties.id)
   })
   pont.pret()
+  // Le combiné garde sa route dessinée jusqu'à ce que le quartier soit là
+  let vue = 0
+  const guette = combine && setInterval(() => {
+    if (!but || map.getZoom() < 11 || !map.queryRenderedFeatures().length) return
+    // Un tour d'attente : juste après le saut, l'état est encore celui de l'ancienne vue
+    if (!vue) { vue = Date.now(); return }
+    if (map.areTilesLoaded() || Date.now() - vue > 4000) { clearInterval(guette); pont.montre() }
+  }, 400)
 })
 
 // ---- Suivi de la voiture : une position par seconde, glissée entre les deux
@@ -88,7 +119,7 @@ function avance(t) {
   if (suivi) cadre()
   if (k < 1) image = requestAnimationFrame(avance)
 }
-function cadre() { map.jumpTo({ center: [ici.lon, ici.lat], zoom: ici.zoom, bearing: but.frais ? ici.cap : 0, pitch: but.frais ? 45 : 0, padding: { top: but.frais ? map.getContainer().clientHeight * .35 : 0, bottom: 0, left: 0, right: 0 } }) }
+function cadre() { const suit = but.frais || combine; map.jumpTo({ center: [ici.lon, ici.lat], zoom: ici.zoom, bearing: suit ? ici.cap : 0, pitch: suit ? 45 : 0, padding: { top: suit ? map.getContainer().clientHeight * .35 : 0, bottom: 0, left: 0, right: 0 } }) }
 for (const geste of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart']) map.on(geste, e => { if (e.originalEvent) regler(false) })
 map.on('resize', () => { if (suivi && ici) cadre() })
 

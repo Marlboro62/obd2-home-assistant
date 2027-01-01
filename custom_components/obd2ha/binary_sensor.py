@@ -15,7 +15,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util, slugify
 
 from . import Obd2haConfigEntry, Vehicle
-from . import book_sensors
+from . import book_sensors, radio
 from .book import Books
 from .const import DOMAIN, KEY_GPS_SPEED, KEY_SPEED, MOVING_KMH, READING_SECONDS, SIGNAL_CAMERA, SIGNAL_CRASH, SIGNAL_NEW_VEHICLE, SIGNAL_UPDATE, TIMEOUT_SECONDS
 
@@ -28,6 +28,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry, async
         async_add_entities([Connected(vehicle), Moving(vehicle), Dashcam(vehicle), Microphone(vehicle), Recording(vehicle), Backup(vehicle), Accident(vehicle)])
         book_sensors.attach(hass, entry, vehicle, (CareDue,), async_add_entities)
 
+    radio.attach(hass, entry, (RadioConnected, AdapterConnected), async_add_entities)
     for vehicle in entry.runtime_data.vehicles.values():
         attach(vehicle)
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_VEHICLE, attach))
@@ -228,6 +229,29 @@ class Backup(_Setting):
     _key = "backup"
     _attr_name = "Sauvegarde vidéos activée"
     _attr_icon = "mdi:cloud-upload"
+
+
+class RadioConnected(radio.RadioLink, BinarySensorEntity):
+    """Le téléphone est relié à l'autoradio ou au kit mains libres de la voiture."""
+
+    _domain, _kind, _title = "binary_sensor", "radio_link", "Bluetooth voiture connecté"
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _device = "radio"
+
+    @property
+    def is_on(self) -> bool:
+        return self._on()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"appareil": self._state.get(self._device) or None}
+
+
+class AdapterConnected(RadioConnected):
+    """Le téléphone est relié à l'adaptateur OBD2."""
+
+    _kind, _title, _device, _rank = "obd_link", "Adaptateur OBD2 connecté", "obd", 1
 
 
 class Accident(RestoreEntity, BinarySensorEntity):

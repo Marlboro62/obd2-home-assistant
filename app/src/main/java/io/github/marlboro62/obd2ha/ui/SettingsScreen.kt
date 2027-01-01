@@ -59,7 +59,7 @@ enum class Page(val title: String, val hint: String) {
     VOICE("Voix", "Annonces parlées"),
     ALARMS("Alarmes", "Seuils à surveiller"),
     ZONES("Vitesse et zones de danger", "Sécurité routière"),
-    PIDS("PID et capteurs", "Mesures standard"),
+    PIDS("PID et capteurs", "PID reconnus par la voiture"),
     GPS("Position GPS", "Envoi de la position"),
     CHRONO("Chronos", "0 à 100, reprises, freinage, sur circuit"),
     BACKUP("Sauvegarde", "Tout garder ou changer de téléphone"),
@@ -80,7 +80,7 @@ enum class Page(val title: String, val hint: String) {
 }
 
 @Composable
-fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: Page?, open: (Page) -> Unit) {
+fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: Page?, list: PidList? = null, openList: (PidList?) -> Unit = {}, open: (Page) -> Unit) {
     when (page) {
         null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             for (p in Page.entries) {
@@ -92,7 +92,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
             Box(Modifier.padding(16.dp)) { Hint(Edition.MORE) }
         }
         Page.ADAPTER -> ForVehicle(store, config, running, Part.ADAPTER)
-        Page.PIDS -> ForVehicle(store, config, running, Part.PIDS)
+        Page.PIDS -> ForVehicle(store, config, running, Part.PIDS, list, openList)
         Page.ALARMS -> Alarms(store, config)
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val locked = page.locked
@@ -166,13 +166,13 @@ fun <T> Choice(options: List<Pair<T, String>>, current: T, choose: (T) -> Unit) 
 
 /** Réglages propres à une voiture : on choisit laquelle s'il y en a plusieurs. */
 @Composable
-private fun ForVehicle(store: ConfigStore, config: Config, running: Boolean, part: Part) {
+private fun ForVehicle(store: ConfigStore, config: Config, running: Boolean, part: Part, list: PidList? = null, openList: (PidList?) -> Unit = {}) {
     var id by rememberSaveable { mutableStateOf(config.selected) }
     val v = config.vehicles.find { it.id == id } ?: config.vehicles.firstOrNull()
     if (v == null) { Box(Modifier.padding(16.dp)) { Hint("Ajoute d'abord une voiture dans l'onglet Voitures.") }; return }
     Column(Modifier.fillMaxSize()) {
         if (config.vehicles.size > 1) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { Choice(config.vehicles.map { it.id to it.name.ifBlank { "Sans nom" } }, v.id) { id = it } }
-        key(v.id) { VehicleScreen(store, v, running, part) }
+        key(v.id) { VehicleScreen(store, v, running, part, list, openList) }
     }
 }
 

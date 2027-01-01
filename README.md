@@ -60,7 +60,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Détection d'accident et SOS.
 - Chronos de reprise et de freinage, à réserver au circuit.
 - Sauvegarde de tous les réglages dans un fichier, pour changer de téléphone.
-- Six tableaux de bord : clair et coloré, cockpit de nuit, cadrans à aiguilles, sport, sobre et « Mon thème », avec son fond, sa couleur et ses compteurs ; un autre tableau de bord possible la nuit.
+- Sept tableaux de bord : clair et coloré, cockpit de nuit, cadrans à aiguilles, sport, sobre, « Combiné numérique » (la carte entre deux compteurs, des voyants en cas de souci) et « Mon thème », avec son fond, sa couleur et ses compteurs ; un autre tableau de bord possible la nuit.
 - Un cadran réglable pour chaque mesure : aiguille, arc, barre, chiffres ou courbe, couleur, étendue, zone rouge et largeur.
 - Mes thèmes : plusieurs apparences gardées sous un nom, à partager dans un petit fichier ou à importer.
 - Thème clair ou sombre, couleur, unités d'affichage.
@@ -179,6 +179,10 @@ Un essai complet se lance depuis cette page ou depuis la voiture de démonstrati
 4. Dans **Voitures**, ajoutez la voiture : elle est créée aussitôt dans Home Assistant.
 5. Choisissez l'adaptateur.
 6. Dans **Direct**, appuyez sur la tuile de la voiture, ou sur **Démarrer**. À côté, **Quitter** ferme l'appli et **Journal** montre en direct les échanges avec la voiture. La position part tout de suite, les mesures une fois le contact mis.
+
+**Démarrage automatique.** Dans la fiche de la voiture, **Choisir le Bluetooth de la voiture** désigne l'autoradio ou le kit mains libres. La lecture démarre alors quand le téléphone s'y connecte, même verrouillé, et s'arrête une demi-heure après la coupure si la voiture ne répond plus. La position est envoyée une fois l'application ouverte. Sur Xiaomi, Redmi et POCO, activez aussi « Démarrage automatique » et choisissez « Aucune restriction » pour la batterie dans les réglages Android de l'application.
+
+Dans Home Assistant, chaque téléphone relié à la voiture a son interrupteur **Démarrage automatique**, sa liste **Bluetooth de la voiture** l'état des connexions à l'autoradio et à l'adaptateur, et la version que celui-ci annonce (`ELM327 v1.5` par exemple, une copie pouvant en annoncer une qu'elle ne respecte pas). La fiche de la voiture indique aussi les versions de l'application et de l'intégration. Un changement y est appliqué au prochain contact avec l'application : pendant la lecture, à son ouverture, ou à la connexion de l'autoradio déjà choisi. Android ne permet pas d'allumer le Bluetooth ni de forcer une connexion à distance.
 
 Fermez Torque avant : un adaptateur ne parle qu'à une application à la fois.
 

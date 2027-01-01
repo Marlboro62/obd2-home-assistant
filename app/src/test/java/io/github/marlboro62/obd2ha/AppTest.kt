@@ -70,6 +70,21 @@ class AppTest {
         }
     }
 
+    /** Contact coupé : la voiture se tait, mais l'adaptateur a donné sa version. */
+    @Test fun versionDeLAdaptateurSansLaVoiture() {
+        val port = serve { c ->
+            val buf = StringBuilder()
+            while (true) {
+                val b = c.getInputStream().read(); if (b < 0) break
+                if (b == 13) { val q = buf.toString(); buf.clear(); c.getOutputStream().write(((if (q == "ATI") "ELM327 v2.1" else if (q.startsWith("AT")) "OK" else "NO DATA") + "\r\r>").toByteArray()) } else buf.append(b.toChar())
+            }
+        }
+        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Break", LinkType.WIFI, "127.0.0.1:$port", "Wi-Fi"))) }
+        val service = service().create().startCommand(0, 1)
+        try { waitFor("version") { app.store.config.value.vehicles.single().adapterVersion == "ELM327 v2.1" } } finally { service.destroy() }
+        assertEquals("", app.store.config.value.vehicles.single().unplugged().adapterVersion)
+    }
+
     private val received = CopyOnWriteArrayList<String>()
     @Volatile private var haDown = false
     private fun homeAssistant(status: String = "existing") = serve { c ->
@@ -135,6 +150,7 @@ class AppTest {
         app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
         val service = service().create().startCommand(0, 1)
         waitFor("lecture") { Live.status.value.car.light == Light.OK }
+        assertEquals("ELM327 v1.5", app.store.config.value.vehicles.single().adapterVersion)
         ui.mainClock.autoAdvance = false
         fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
         fun shown(text: String) = waitFor(text) { turn(); ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -420,9 +436,10 @@ class AppTest {
      * Un champ de saisie dans une fenêtre empêche Robolectric de se déclarer au repos, même avec
      * un simple champ vide : l'horloge est donc avancée à la main.
      */
-    private fun dialogue(bouton: String, vararg attendus: String) {
+    private fun dialogue(bouton: String, vararg attendus: String, page: String = "") {
         app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault"))) }
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        if (page.isNotEmpty()) { ui.onNodeWithText(page).performScrollTo().performClick(); ui.waitForIdle() }
         ui.onNodeWithText(bouton).performScrollTo()
         ui.mainClock.autoAdvance = false
         ui.onNodeWithText(bouton).performClick()
@@ -471,5 +488,29 @@ class AppTest {
         assertEquals(110.0, app.draft.config.value.alarms.single().threshold, 0.0)
     }
 
-    @Test fun mesuresStandard() = dialogue("Choisir les mesures", "Régime moteur", "Fermer")
+    @Test fun mesuresStandard() = dialogue("Choisir les mesures", "Régime moteur", "Fermer", page = "PID reconnus")
+
+    /** La voiture annonce ses mesures : elles sont gardées, à part de celles qui sont ajoutées. */
+    @Test fun pagesDePid() {
+        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
+        fun car() = app.store.config.value.vehicles.single()
+        fun open(card: String) { ui.onNodeWithText(card).performScrollTo().performClick(); ui.waitForIdle() }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        open("PID reconnus"); ui.onNodeWithText("Pas encore de liste").assertIsDisplayed(); shot("70_pid_vide")
+        val service = service().create().startCommand(0, 1)
+        waitFor("liste de la voiture") { car().heard.isNotEmpty() }
+        ui.waitForIdle(); assertTrue(0x0C in car().heard)
+        ui.onNodeWithText("Reconnus par Renault").assertIsDisplayed(); ui.onNodeWithText("PID 010C").assertIsDisplayed()
+        ui.onNodeWithText("tr/min", substring = true).assertExists(); shot("70_pid_reconnus")
+        service.destroy(); Live.set { io.github.marlboro62.obd2ha.service.Status() }; ui.waitForIdle()
+        ui.onNodeWithText("Régime moteur").assertIsDisplayed(); ui.onNodeWithText("tr/min", substring = true).assertDoesNotExist()
+        ui.onAllNodes(isToggleable())[0].performClick(); ui.waitForIdle(); ui.onNodeWithText("Enregistrer").performClick(); ui.waitForIdle()
+        assertEquals(setOf("kc"), car().disabledStandard)
+        assertEquals(car(), Json.read(Json.write(app.store.config.value)).vehicles.single())
+        ui.onNodeWithText("Retour").performClick(); ui.waitForIdle(); ui.onNodeWithText("Nom du véhicule").assertExists()
+        ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle(); open("PID et capteurs"); shot("70_pid_accueil")
+        open("PID reconnus"); ui.onNodeWithText("Reconnus par Renault").assertIsDisplayed()
+        ui.onNodeWithText("Retour").performClick(); ui.waitForIdle(); ui.onNodeWithText("PID reconnus").assertIsDisplayed()
+        ui.onNodeWithText("Retour").performClick(); ui.waitForIdle(); ui.onNodeWithText("Unités").assertExists()
+    }
 }

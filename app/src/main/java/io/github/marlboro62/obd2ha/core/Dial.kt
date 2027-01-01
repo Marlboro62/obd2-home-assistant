@@ -43,8 +43,8 @@ data class Dial(
 }
 
 /** « Mon thème » : un fond, une couleur, la forme du grand compteur et celle des cadrans. */
-data class Mine(val back: Int = 1, val hue: Int = 170, val hero: DialShape = DialShape.ARC, val tiles: DialShape = DialShape.ARC) {
-    fun json(): JSONObject = JSONObject().put("back", back).put("hue", hue).put("hero", hero.id).put("tiles", tiles.id)
+data class Mine(val back: Int = 1, val hue: Int = 170, val hero: DialShape = DialShape.ARC, val tiles: DialShape = DialShape.ARC, /** Couleur du combiné numérique. */ val tone: Int = 0) {
+    fun json(): JSONObject = JSONObject().put("back", back).put("hue", hue).put("hero", hero.id).put("tiles", tiles.id).put("tone", tone)
 
     companion object {
         val HEROES = listOf(DialShape.ARC, DialShape.NEEDLE, DialShape.BAR, DialShape.NUMBER)
@@ -52,7 +52,7 @@ data class Mine(val back: Int = 1, val hue: Int = 170, val hero: DialShape = Dia
 
         fun read(o: JSONObject?): Mine = if (o == null) Mine() else Mine(
             o.optInt("back", 1).coerceAtLeast(0), o.optInt("hue", 170).coerceIn(0, 359),
-            DialShape.of(o.optString("hero")).takeIf { it in HEROES } ?: DialShape.ARC, DialShape.of(o.optString("tiles")).takeIf { it in TILES } ?: DialShape.ARC,
+            DialShape.of(o.optString("hero")).takeIf { it in HEROES } ?: DialShape.ARC, DialShape.of(o.optString("tiles")).takeIf { it in TILES } ?: DialShape.ARC, o.optInt("tone").coerceIn(0, 99),
         )
     }
 }

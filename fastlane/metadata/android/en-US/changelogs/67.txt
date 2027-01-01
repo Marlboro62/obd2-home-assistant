@@ -1,0 +1,5 @@
+• New "Digital cluster" theme: two dials around the map, with engine, coolant and low-fuel lights
+• A new page lists the PIDs your car supports: choose which ones to read
+• Automatic start when the phone connects to your car stereo or hands-free kit, even when locked, and stop after the trip
+• This setting can also be changed in Home Assistant (integration 0.3.2), which also shows the adapter version
+• In Lite, the location is sent once the app has been opened

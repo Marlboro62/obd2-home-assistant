@@ -114,14 +114,14 @@ class LiteTest {
         shot("lite_1_voitures"); locked("Ajouter une autre voiture", false)
         ui.onNodeWithText("Renault").performClick(); ui.waitForIdle()
         for (t in listOf("Options du véhicule", "Choisir le logo", "Importer un CSV", "Listes fournies")) ui.onNodeWithText(t).assertDoesNotExist()
-        ui.onNodeWithText("Choisir les mesures").assertExists()
+        ui.onNodeWithText("PID reconnus").assertExists()
         shot("lite_2_fiche")
         assertFalse(app.store.config.value.vehicles[0].peugeot)
         ui.onNode(isToggleable()).performScrollTo().performClick(); ui.waitForIdle(); ui.onNodeWithText("Enregistrer").performClick(); ui.waitForIdle()
         ui.onNode(isToggleable()).performScrollTo(); shot("lite_2_peugeot")
         assertTrue(app.store.config.value.vehicles[0].peugeot)
         assertTrue(Backup.read(Backup.write(app.store.config.value, false))!!.vehicles[0].peugeot)
-        for (t in listOf("Logo de la voiture", "Consommation et coûts", "PID constructeur")) locked(t)
+        for (t in listOf("Logo de la voiture", "Consommation et coûts", "PID ajoutés")) locked(t)
         ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
         for (t in listOf("Dashcam", "Envoi des vidéos", "Trajets")) ui.onNodeWithText(t).assertDoesNotExist()
         shot("lite_3_reglages")
@@ -249,7 +249,8 @@ class LiteTest {
     @Test fun carnet() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val now = System.currentTimeMillis()
-        val old = Ride(now - 90_000_000, now - 88_000_000, 42.0, 50.0, "Camille", 42.0, 2.9, 5.1)
+        // Juste avant : plus ancien, il tomberait dans le mois précédent en début de mois
+        val old = Ride(now - 1_600_000, now - 1_520_000, 42.0, 50.0, "Camille", 42.0, 2.9, 5.1)
         val book = Book().add(old).start(Start(now - 9, 12.6, 10.2, 14.1)).start(Start(now - 8, 12.5, 10.1, 14.1)).start(Start(now - 7, 12.4, 10.0, 14.2))
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", gps = false, remind = false, driver = "Paul", selected = "r",
             vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", haName = "Renault", book = book, trip = "${now - 60_000};13.1;${now - 1_500_000};0.4"))) }

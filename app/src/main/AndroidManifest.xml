@@ -87,6 +87,17 @@
             android:screenOrientation="fullSensor"
             tools:replace="android:screenOrientation" />
 
+        <!-- Connexion de l'autoradio choisi. « exported » est obligatoire : le Bluetooth d'Android n'est pas le système lui-même ;
+             ces deux messages sont protégés, aucune autre appli ne peut les envoyer. -->
+        <receiver
+            android:name=".service.CarRadio"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".service.ObdService"
             android:exported="false"

@@ -7,7 +7,8 @@ class ElmClient(private val transport: Transport, private val settleMs: Long = 5
     private var engineHeader = ""
     private var current: String? = null
     private var timeouts = 0
-    private var version = ""
+    /** Ce que l'adaptateur dit de lui-même, « ELM327 v1.5 » par exemple ; vide tant qu'il n'a pas répondu. */
+    var version = ""; private set
     /** Une réponse manque : elle peut encore arriver et passer pour celle de la commande suivante. */
     private var unsure = false
     /** Mesures annoncées par la voiture à la connexion. */

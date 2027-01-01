@@ -97,7 +97,7 @@ private fun point(cx: Float, cy: Float, r: Float, degrees: Float): Offset {
 }
 
 /** Texte centré sur ([x], [y]) ; [size] en unités du dessin, sans suivre la taille de police du téléphone : il doit tenir dans le cadran. */
-private fun DrawScope.write(m: TextMeasurer, text: String, x: Float, y: Float, size: Float, color: Color, weight: FontWeight = FontWeight.Normal, room: Float = Float.MAX_VALUE) {
+internal fun DrawScope.write(m: TextMeasurer, text: String, x: Float, y: Float, size: Float, color: Color, weight: FontWeight = FontWeight.Normal, room: Float = Float.MAX_VALUE) {
     var t = m.measure(text, TextStyle(color = color, fontSize = size.toSp(), fontWeight = weight), softWrap = false, maxLines = 1)
     if (t.size.width > room) t = m.measure(text, TextStyle(color = color, fontSize = (size * room / t.size.width).coerceAtLeast(size * 0.62f).toSp(), fontWeight = weight), overflow = TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = androidx.compose.ui.unit.Constraints(maxWidth = room.toInt()))
     drawText(t, topLeft = Offset(x - t.size.width / 2, y - t.size.height / 2))

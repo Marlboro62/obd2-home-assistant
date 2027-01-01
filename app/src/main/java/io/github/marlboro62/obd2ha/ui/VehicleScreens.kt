@@ -60,14 +60,14 @@ fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) =
 enum class Part { ALL, ADAPTER, PIDS }
 
 @Composable
-fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part = Part.ALL, close: () -> Unit = {}) {
+fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part = Part.ALL, list: PidList? = null, openList: (PidList?) -> Unit = {}, close: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as App
     val saved = !app.draft.dirty.collectAsStateWithLifecycle().value
     var dialog by rememberSaveable { mutableStateOf("") }
     fun save(n: Vehicle) = store.save(n)
     when (dialog) {
-        "adapter" -> AdapterDialog(v, { dialog = "" }) { save(it); dialog = "" }
+        "adapter" -> AdapterDialog(v, { dialog = "" }) { save(if (v.link == LinkType.DEMO) it.copy(heard = emptySet()) else it); dialog = "" }
         "standard" -> StandardDialog(v, { dialog = "" }, ::save)
         "delete" -> Confirm("Supprimer ${v.name.ifBlank { "cette voiture" }} ?", if (v.link == LinkType.DEMO && v.haName.isNotEmpty()) "Elle est effacée du téléphone, et ses capteurs sont retirés de Home Assistant." else "Ses réglages sont effacés du téléphone. Home Assistant n'est pas touché.", "Supprimer", { dialog = "" }) {
             if (running && v.link == LinkType.DEMO) ObdService.stop(context)
@@ -75,6 +75,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
         }
     }
 
+    if (list == PidList.KNOWN) { KnownPage(v, running, { dialog = "standard" }, ::save); return }
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,23 +98,24 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 if (part != Part.PIDS) {
                 Section("Adaptateur OBD2")
                 if (v.link == LinkType.DEMO) Text("Voiture de démonstration : valeurs inventées, envoyées à Home Assistant pour essayer. En la supprimant, tu retires aussi ses capteurs. Choisis un adaptateur pour en faire une vraie voiture.")
-                if (v.address.isNotBlank()) Text(listOf(v.adapterName, v.address).filter { it.isNotBlank() }.distinct().joinToString(" · "))
+                if (v.address.isNotBlank()) Text(listOf(v.adapterName, v.adapterVersion, v.address).filter { it.isNotBlank() }.distinct().joinToString(" · "))
                 if (v.address.isBlank()) Button({ dialog = "adapter" }, Modifier.fillMaxWidth()) { Text("Rechercher l'adaptateur") }
                 else {
                     OutlinedButton({ dialog = "adapter" }) { Text("Changer d'adaptateur") }
                     TextButton({ save(v.unplugged()) }) { Text("Retirer l'adaptateur") }
                 }
                 Protocol(v, ::save)
+                if (v.link != LinkType.DEMO) RadioStart(v, store.config.collectAsStateWithLifecycle().value.gps, ::save)
                 }
                 if (part != Part.ADAPTER) {
-                Section("Mesures standard")
-                Hint("L'appli demande à la voiture ce qu'elle sait donner et lit tout ce qui est coché.")
-                OutlinedButton({ dialog = "standard" }) { Text("Choisir les mesures") }
+                if (part == Part.ALL) Section("PID et capteurs")
+                KnownCard(v) { openList(PidList.KNOWN) }
                 SwitchLine("Mesures Peugeot et Citroën (essai)", "Température d'huile, température d'eau et kilométrage des moteurs 1.6 HDi à calculateur Bosch EDC17. À cocher seulement sur une Peugeot ou une Citroën. Pris en compte à la prochaine connexion.", v.peugeot) { save(v.copy(peugeot = it)) }
-                Locked("PID constructeur", "Les mesures propres à ta voiture, comme la pression des pneus, le couple ou la température d'huile : import d'un fichier CSV, listes fournies, ou ajout à la main.")
+                Locked("PID ajoutés", "Les PID constructeur, propres à ta voiture, comme la pression des pneus, le couple ou la température d'huile : import d'un fichier CSV, listes fournies, ou ajout à la main.")
                 }
             }
         }
+        if (part == Part.ALL) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { GuardSection(v, store.config.collectAsStateWithLifecycle().value.units, ::save) } }
         if (part == Part.ALL) item { TextButton({ dialog = "delete" }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Supprimer cette voiture") } }
     }
 }
@@ -131,10 +133,10 @@ private fun Protocol(v: Vehicle, save: (Vehicle) -> Unit) {
     }
 }
 
-private data class Found(val name: String, val address: String, val link: LinkType)
+internal data class Found(val name: String, val address: String, val link: LinkType)
 
 @SuppressLint("MissingPermission")
-private fun paired(context: Context): List<Found> = runCatching {
+internal fun paired(context: Context): List<Found> = runCatching {
     context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
         .map { Found(it.name ?: it.address, it.address, if (it.type == BluetoothDevice.DEVICE_TYPE_LE) LinkType.BLE else LinkType.CLASSIC) }.sortedBy { it.name.lowercase() }
 }.getOrDefault(emptyList())
@@ -165,7 +167,7 @@ private fun AdapterDialog(v: Vehicle, dismiss: () -> Unit, choose: (Vehicle) -> 
         runCatching { scanner?.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback) }
         onDispose { runCatching { scanner?.stopScan(callback) } }
     }
-    fun take(f: Found) = choose(v.copy(link = f.link, address = f.address, adapterName = f.name, lastProtocol = ""))
+    fun take(f: Found) = choose(v.copy(link = f.link, address = f.address, adapterName = f.name, adapterVersion = "", lastProtocol = ""))
 
     AlertDialog(dismiss, { TextButton(dismiss) { Text("Fermer") } }, title = { Text("Choisir l'adaptateur") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -183,14 +185,14 @@ private fun AdapterDialog(v: Vehicle, dismiss: () -> Unit, choose: (Vehicle) -> 
             }
             Section("Wi-Fi")
             OutlinedTextField(wifi, { wifi = it.trim() }, label = { Text("Adresse:port") }, singleLine = true)
-            OutlinedButton({ choose(v.copy(link = LinkType.WIFI, address = wifi, adapterName = "Wi-Fi", lastProtocol = "")) }, enabled = Regex("[^:\\s]+:\\d{1,5}").matches(wifi)) { Text("Utiliser en Wi-Fi") }
+            OutlinedButton({ choose(v.copy(link = LinkType.WIFI, address = wifi, adapterName = "Wi-Fi", adapterVersion = "", lastProtocol = "")) }, enabled = Regex("[^:\\s]+:\\d{1,5}").matches(wifi)) { Text("Utiliser en Wi-Fi") }
             Hint("Un adaptateur Wi-Fi peut empêcher le téléphone d'utiliser Internet. Le Bluetooth est préférable.")
         }
     })
 }
 
 @Composable
-private fun DeviceRow(f: Found, click: () -> Unit) = Column(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 48.dp).padding(vertical = 6.dp)) {
+internal fun DeviceRow(f: Found, click: () -> Unit) = Column(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 48.dp).padding(vertical = 6.dp)) {
     Text(f.name); Hint(f.address)
 }
 

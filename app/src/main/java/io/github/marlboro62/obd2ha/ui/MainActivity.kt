@@ -69,12 +69,15 @@ private fun Root(app: App) {
     val draft by app.draft.config.collectAsStateWithLifecycle()
     val dirty by app.draft.dirty.collectAsStateWithLifecycle()
     val revision by app.draft.revision.collectAsStateWithLifecycle()
+    var list by rememberSaveable { mutableStateOf<PidList?>(null) }
     var quitting by rememberSaveable { mutableStateOf(false) }
     val vehicle = draft.vehicles.find { it.id == editing }
+    // Page de PID ouverte, depuis la fiche de la voiture ou depuis les réglages
+    val pids = list.takeIf { tab == 1 && vehicle != null || tab == 2 && page == Page.PIDS }
     // Voiture affichée : celle qui est lue, sinon celle qui est choisie
     val shownCar = config.shown(status.vehicle.takeIf { status.running })
     val received by app.received.collectAsStateWithLifecycle()
-    LaunchedEffect(received) { if (received != null) { tab = 2; page = Page.THEME } }
+    LaunchedEffect(received) { if (received != null) { list = null; tab = 2; page = Page.THEME } }
     var details by rememberSaveable { mutableStateOf(false) }
 
     val window = (androidx.activity.compose.LocalActivity.current)?.window
@@ -83,7 +86,7 @@ private fun Root(app: App) {
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     BackHandler(tab != 0) {
-        when { tab == 1 && vehicle != null -> editing = null; tab == 2 && page != null -> page = null; else -> tab = 0 }
+        when { pids != null -> list = null; tab == 1 && vehicle != null -> editing = null; tab == 2 && page != null -> page = null; else -> tab = 0 }
     }
     val context = LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
@@ -97,7 +100,13 @@ private fun Root(app: App) {
     }, title = { Text("Modifications non enregistrées") }, text = { Text("Veux-tu les garder avant de quitter ?") }, dismissButton = {
         TextButton({ app.draft.discard(); quit() }) { Text("Quitter sans enregistrer") }
     })
-    LifecycleResumeEffect(Unit) { app.register(); onPauseOrDispose { } }
+    LifecycleResumeEffect(Unit) {
+        app.register()
+        ObdService.visible = true
+        // Lecture démarrée par l'autoradio : la position peut maintenant suivre
+        if (ObdService.held) ObdService.start(context)
+        onPauseOrDispose { ObdService.visible = false }
+    }
     var autoDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // Une seule fois par ouverture : « Arrêter » n'est pas suivi d'un redémarrage
@@ -110,15 +119,21 @@ private fun Root(app: App) {
     LaunchedEffect(alert?.crash?.id) { if (alert != null) activity?.startActivity(android.content.Intent(activity, EmergencyActivity::class.java)) }
 
     val look = LocalLook.current
+    // Combiné numérique : tout l'écran pendant la lecture, « Mesures » ramène à l'écran habituel
+    var measures by rememberSaveable { mutableStateOf(false) }
+    val cluster = look == Look.CLUSTER && status.running && tab == 0
+    val alone = cluster && !measures && androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    BackHandler(cluster && measures) { measures = false }
     Scaffold(
         Modifier.backdrop(look), containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            TopAppBar(
+            if (!alone) TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
-                title = { Text(if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: Edition.NAME else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS.getValue(tab) else TABS.getValue(tab), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
+                title = { Text(if (pids != null) pids.title else if (tab == 1 && vehicle != null) vehicle.name.ifBlank { "Nouvelle voiture" } else if (tab == 0) status.vehicle.takeIf { status.running && it.isNotEmpty() } ?: Edition.NAME else if (tab == 4) "Codes défaut" else if (tab == 2) page?.title ?: TABS.getValue(tab) else TABS.getValue(tab), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
-                    if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }
+                    if (pids != null) TextButton({ list = null }) { Text("Retour") }
+                    else if (tab == 1 && vehicle != null) TextButton({ editing = null }) { Text("Retour") }
+                    else if (tab == 2 && page != null) TextButton({ page = null }) { Text("Retour") }
                 },
                 actions = {
                     if (status.running && tab !in 1..2) StatePill(status) { tab = 0; details = !details }
@@ -128,7 +143,7 @@ private fun Root(app: App) {
             )
         },
         bottomBar = {
-            Column {
+            if (!alone) Column {
             if (dirty) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Non enregistré", Modifier.weight(1f))
@@ -136,23 +151,25 @@ private fun Root(app: App) {
                     Button({ app.draft.commit() }) { Text("Enregistrer") }
                 }
             }
-            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); else -> NavigationBarDefaults.containerColor }) {
+            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); Look.CLUSTER -> MaterialTheme.colorScheme.background; else -> NavigationBarDefaults.containerColor }) {
                 TABS.forEach { (i, label) ->
-                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; tab = i }, icon = { TabIcon(i) }, label = { Text(label, maxLines = 1) })
+                    NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; list = null; tab = i }, icon = { TabIcon(i) }, label = { Text(label, maxLines = 1) })
                 }
             }
             }
         },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
+        Column(Modifier.fillMaxSize().padding(if (alone) evenPadding() else pad)) {
             status.ahead?.let { a -> HazardBanner(a) { app.clearDanger(a.hazard.id) } }
+            if (cluster && measures) OutlinedButton({ measures = false }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text("Revenir au combiné") }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
+                cluster && !measures -> ClusterScreen(app, config, status, shownCar, { tab = it }) { measures = true }
                 tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }, { if (dirty) quitting = true else quit() }) { editing = it; tab = 1 }
                 tab == 5 -> MapPage(app, config, status)
                 tab == 4 -> FaultScreen(status, config.units)
-                tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, close = { editing = null }) }
+                tab == 1 && vehicle != null -> key(revision) { VehicleScreen(app.draft, vehicle, status.running, list = pids, openList = { list = it }, close = { editing = null }) }
                 tab == 1 -> VehiclesScreen(app.draft, draft) { editing = it }
-                else -> key(revision) { SettingsScreen(app.draft, draft, status.running, page) { page = it } }
+                else -> key(revision) { SettingsScreen(app.draft, draft, status.running, page, pids, { list = it }) { page = it } }
             } }
         }
     }

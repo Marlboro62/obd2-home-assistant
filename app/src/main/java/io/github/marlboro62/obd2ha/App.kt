@@ -39,6 +39,8 @@ open class App : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
 
+    val bluetooth by lazy { io.github.marlboro62.obd2ha.service.CarBluetooth(this) }
+
     val emergency by lazy { io.github.marlboro62.obd2ha.service.Emergency(this, scope) }
     /** Quelqu'un est choisi dans Home Assistant en cas d'accident ; null tant qu'il ne l'a pas dit. */
     val alertReady = MutableStateFlow<Boolean?>(null)
@@ -106,12 +108,20 @@ open class App : Application() {
         scope.launch { lock.withLock { swapBooks() } }
     }
 
+    /** Dit à Home Assistant ce qui est connecté, puis exécute [then] ; [done] est appelé au plus tard après 8 secondes, limite d'Android. */
+    fun tellBluetooth(id: String, done: () -> Unit, then: () -> Unit) {
+        val once = java.util.concurrent.atomic.AtomicBoolean(); val end = { if (once.compareAndSet(false, true)) done() }
+        scope.launch { delay(8_000); end() }
+        scope.launch { try { bluetooth.exchange(id); then() } finally { end() } }
+    }
+
     private fun swapBooks() {
         val c = store.config.value
         if (HaSender.problem(c.url) != null) return
         for (v in c.vehicles.filter { it.named && it.haName.isNotEmpty() }) {
             val ha = HaSender(c.url)
-            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "book" to v.book.ask()) + Payload.mark(v)) != HaSender.Result.Ok) continue
+            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to c.driver.trim(), "book" to v.book.ask()) + bluetooth.news(v, force = true) + Payload.mark(v)) != HaSender.Result.Ok) continue
+            if (bluetooth.hear(v.id, ha)) bluetooth.exchange(v.id)
             val answer = ha.book
             bookShared.value = answer != null
             if (answer != null) try { store.update { now -> now.copy(vehicles = now.vehicles.map { if (it.id == v.id && now.phone == c.phone) it.copy(book = it.book.hear(answer)) else it }) } } catch (e: IOException) { Live.log("Carnet non enregistré : plus de place ?") }

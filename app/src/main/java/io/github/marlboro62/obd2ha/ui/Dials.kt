@@ -110,7 +110,8 @@ fun ThemePage(config: Config, save: ((Config) -> Config) -> Unit) {
     Hint("Le choix s'applique et reste enregistré tout de suite.")
     OutlinedButton({ skins = true }, Modifier.fillMaxWidth()) { Text("Mes thèmes : garder, partager, importer") }
     val look = Look.of(config.look)
-    if (look == Look.MINE) Hint("Le fond, la couleur et les formes de ton thème se règlent sous son aperçu, plus bas.")
+    if (look == Look.CLUSTER) Hint("La couleur et la carte du combiné se règlent sous les aperçus, plus bas.")
+    else if (look == Look.MINE) Hint("Le fond, la couleur et les formes de ton thème se règlent sous son aperçu, plus bas.")
     else if (look.own) Hint("« ${look.label} » a son propre fond sombre et ses propres couleurs. Choisis un autre tableau de bord pour régler le clair, le sombre et la couleur.")
     else {
         Section("Aspect")
@@ -121,6 +122,7 @@ fun ThemePage(config: Config, save: ((Config) -> Config) -> Unit) {
     Section("Tableau de bord")
     LookPicker(look, config.theme, config.accent, config.mine) { l -> save { it.copy(look = l.id) } }
     if (look == Look.MINE) MineEditor(config.mine) { m -> save { it.copy(mine = m) } }
+    if (look == Look.CLUSTER || config.nightLook == Look.CLUSTER.id) ClusterSettings(config, save)
     Section("La nuit")
     Hint("Entre le coucher et le lever du soleil, en version sombre.")
     Choice(listOf("" to "Comme le jour") + Look.entries.map { it.id to it.label }, config.nightLook) { v -> save { it.copy(nightLook = v) } }

@@ -1,6 +1,6 @@
 # Politique de confidentialité d'OBD2HA et OBD2HA Lite
 
-Mise à jour : 29 décembre 2026
+Mise à jour : 31 décembre 2026
 
 Cette politique de confidentialité concerne les applications Android **OBD2HA** et **OBD2HA Lite**, éditées par **M62 Apps**.
 Contact : **m62apps@proton.me**
@@ -32,6 +32,8 @@ Contact : **m62apps@proton.me**
 
 La position est recueillie **entre Démarrer et Arrêter seulement**, y compris quand l'application est fermée, qu'elle n'est pas utilisée ou que l'écran est éteint. Une notification reste visible pendant tout ce temps. La position part même si aucun adaptateur n'est connecté.
 
+Si vous choisissez un autoradio ou un kit mains libres pour le **démarrage automatique**, sa connexion remplace l'appui sur Démarrer. Dans la version Lite, la position n'est alors lue qu'une fois l'application ouverte. Dans la version complète, elle ne l'est application fermée que si vous l'avez réglée sur « Toujours autoriser ». Quand le Bluetooth de la voiture est coupé et que la voiture ne répond plus, la position n'est plus envoyée. Le nom de cet appareil et ceux des autres appareils Bluetooth associés au téléphone sont envoyés à votre Home Assistant, pour y faire ce choix à distance. Les versions de l'application et de l'adaptateur OBD2 y sont envoyées aussi, pour la fiche de la voiture. Leurs adresses restent sur le téléphone.
+
 L'application explique cet usage avant de demander l'autorisation. Vous pouvez refuser, choisir « Sans position », ou désactiver l'envoi dans **Réglages > Position GPS**. Par défaut, la lecture commence à l'ouverture de l'application une fois les autorisations données ; ce réglage se désactive dans **Réglages > Général**.
 
 ### Accident et SOS
@@ -55,6 +57,7 @@ Comme pour toute connexion à Internet, ces services voient l'adresse IP du tél
 - **Dashcam** : désactivée d'office. Les vidéos restent dans l'espace de l'application, hors de la galerie, et disparaissent avec elle. Le micro n'est ouvert que si vous activez le son.
 - **Envoi des vidéos** : seulement si vous le configurez, et directement vers le serveur ou le service que vous avez choisi. Avec Google Drive, l'application n'accède qu'aux fichiers qu'elle a créés et ne voit pas votre mot de passe ; la connexion passe par les services Google Play du téléphone.
 - **Plusieurs téléphones** : les compteurs de consommation, les litres et le coût des trajets sont aussi envoyés à votre Home Assistant, avec le même numéro tiré au hasard, pour additionner ceux d'une même voiture.
+- **Flèches de Google Maps**, si vous les choisissez pour le combiné numérique et donnez vous-même l'accès aux notifications dans Android : l'application lit la prochaine manœuvre, la distance, la rue et l'heure d'arrivée dans la notification de Google Maps. Elle ignore les notifications des autres applications. Rien n'est enregistré ni envoyé.
 - **VPN** : si vous activez l'option, l'application demande à l'appli WireGuard d'allumer ou de couper le tunnel dont vous avez donné le nom. Elle n'a accès ni à ses clés, ni à sa configuration.
 
 ## Partage
