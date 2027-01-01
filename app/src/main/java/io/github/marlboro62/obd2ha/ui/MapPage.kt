@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marlboro62.obd2ha.App
 import io.github.marlboro62.obd2ha.core.Ahead
+import io.github.marlboro62.obd2ha.core.DemoRoute
 import io.github.marlboro62.obd2ha.core.Fix
 import io.github.marlboro62.obd2ha.core.Hazard
 import io.github.marlboro62.obd2ha.core.HazardKind
@@ -146,14 +147,14 @@ private fun Feed(app: App, config: Config, web: WebView, tell: (List<Hazard>) ->
         val list = if (config.zones) withContext(Dispatchers.IO) { JSONArray().apply { for (z in app.zones.zones().list) put(JSONArray().put(z.round(z.lat)).put(z.round(z.lon)).put(z.radius.toInt())) }.toString() } else "[]"
         web.evaluateJavascript("carte.zones($list)", null)
     }
-    LaunchedEffect(config.events, config.url) {
+    LaunchedEffect(config.events, config.url, config.demo) {
         var sent: List<Hazard>? = null; var place: Fix? = null; var fresh: Boolean? = null
         launch { while (true) { app.lookAround(); delay(60_000) } }
         while (true) {
             val now = System.currentTimeMillis()
             val live = Live.fix?.takeIf { Live.status.value.running && now - it.at < 15_000 }
             // Tunnel : la dernière position reste, grisée
-            val f = live ?: Live.fix ?: place ?: lastPlace(context)
+            val f = live ?: Live.fix ?: place ?: if (config.demo) DemoRoute.at(0.0, 0) else lastPlace(context)
             if (f != null && (f != place || fresh != (live != null))) {
                 place = f; fresh = live != null
                 web.evaluateJavascript("carte.moi(${f.lat},${f.lon},${f.bearing?.takeIf { (f.speedKmh ?: 0.0) >= 5 }},${f.speedKmh ?: 0.0},$fresh)", null)

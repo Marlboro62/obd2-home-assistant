@@ -18,8 +18,9 @@ from homeassistant.helpers.selector import (
 from homeassistant.util import dt as dt_util
 
 from . import new_credentials, pairing_url
-from .const import DOMAIN
+from .const import DOMAIN, MAX_VEHICLES
 from .crash import CONF_ALERT, CONF_TEST, phones, schema, send_test
+from .demo import CONF_DEMO, SLUG
 from .fills import CONF_ENTITY, CONF_FILLS, CONF_SINCE, EMPTY, parse
 
 
@@ -65,7 +66,7 @@ class Obd2haOptionsFlow(OptionsFlow):
     """Revoir l'adresse, ou en changer si elle a fuité."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["address", "alert", "fills", "new_address"])
+        return self.async_show_menu(step_id="init", menu_options=["address", "alert", "fills", "demo", "new_address"])
 
     async def async_step_address(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is None:
@@ -109,6 +110,19 @@ class Obd2haOptionsFlow(OptionsFlow):
         entity = EntitySelector(EntitySelectorConfig(domain=["input_text", "sensor"]))
         schema = {vol.Optional(v.name, description={"suggested_value": shown.get(v.name)}): entity for v in vehicles.values()}
         return self.async_show_form(step_id="fills", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_demo(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Une voiture inventée, pour essayer sans téléphone ni adaptateur."""
+        active = self.config_entry.options.get(CONF_DEMO, False)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            vehicles = self.config_entry.runtime_data.vehicles
+            known = vehicles.get(SLUG)
+            if user_input[CONF_DEMO] and not active and (len(vehicles) >= MAX_VEHICLES if known is None else not known.demo):
+                errors["base"] = "demo_refused"
+            else:
+                return self.async_create_entry(data={**self.config_entry.options, CONF_DEMO: user_input[CONF_DEMO]})
+        return self.async_show_form(step_id="demo", data_schema=vol.Schema({vol.Required(CONF_DEMO, default=active): bool}), errors=errors)
 
     async def async_step_new_address(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is None:

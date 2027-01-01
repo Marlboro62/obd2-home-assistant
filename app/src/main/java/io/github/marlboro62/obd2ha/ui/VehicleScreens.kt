@@ -36,6 +36,7 @@ import java.util.UUID
 fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) = LazyColumn(
     Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
+    if (config.demo) item(key = "demo") { DemoCard() }
     items(config.vehicles, key = { it.id }) { v ->
         Card(Modifier.fillMaxWidth().clickable { open(v.id) }) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { TabIcon(1, 44.dp); Column(Modifier.padding(start = 16.dp)) {
@@ -45,14 +46,16 @@ fun VehiclesScreen(store: ConfigStore, config: Config, open: (String) -> Unit) =
         }
     }
     // La Lite s'arrête à une voiture
-    if (config.vehicles.isNotEmpty()) item {
+    if (config.demo) Unit
+    else if (config.vehicles.isNotEmpty()) item {
         Locked("Ajouter une autre voiture", "Autant de voitures que tu veux, chacune avec son adaptateur et ses mesures. L'appli peut aussi trouver seule celle qui répond.")
         Hint("La version Lite gère une voiture. Pour en changer, renomme celle-ci ou supprime-la.")
     }
     else item {
         fun add(v: Vehicle) { store.save(v); open(v.id) }
         Button({ add(Vehicle(UUID.randomUUID().toString(), "")) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture") }
-        TextButton({ store.save(Vehicle(UUID.randomUUID().toString(), "Démo", LinkType.DEMO)) }, Modifier.fillMaxWidth()) { Text("Ajouter une voiture de démonstration") }
+        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as io.github.marlboro62.obd2ha.App
+        TextButton({ app.demo(true) }, Modifier.fillMaxWidth()) { Text("Essayer le mode démo") }
     }
 }
 
@@ -82,7 +85,7 @@ fun VehicleScreen(store: ConfigStore, v: Vehicle, running: Boolean, part: Part =
                 if (running) Hint("Les changements s'appliquent au prochain démarrage.")
                 var name by rememberSaveable(v.id) { mutableStateOf(v.name) }
                 if (part == Part.ALL) OutlinedTextField(name, { name = it; if (it.trim() != v.name) save(v.copy(name = it.trim(), haName = "")) }, Modifier.fillMaxWidth(), label = { Text("Nom du véhicule") }, singleLine = true,
-                    supportingText = { Text("Il désigne la voiture dans Home Assistant, par exemple Renault") })
+                    supportingText = { Text("Il désigne la voiture dans Home Assistant, par exemple Fiat") })
                 if (part == Part.ALL && v.named) {
                     val answers by app.registrations.collectAsStateWithLifecycle()
                     if (v.haName.isNotEmpty()) Text("Dans Home Assistant : ${v.haName}", color = io.github.marlboro62.obd2ha.service.Light.OK.color())

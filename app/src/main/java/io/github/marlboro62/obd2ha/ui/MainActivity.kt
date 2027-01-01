@@ -161,6 +161,7 @@ private fun Root(app: App) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(if (alone) evenPadding() else pad)) {
             status.ahead?.let { a -> HazardBanner(a) { app.clearDanger(a.hazard.id) } }
+            if (config.demo && tab == 0 && (!cluster || measures)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { DemoCard() }
             if (cluster && measures) OutlinedButton({ measures = false }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text("Revenir au combiné") }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
                 cluster && !measures -> ClusterScreen(app, config, status, shownCar, { tab = it }) { measures = true }

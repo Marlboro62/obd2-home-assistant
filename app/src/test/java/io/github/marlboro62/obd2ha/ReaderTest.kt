@@ -10,7 +10,7 @@ import java.net.URLDecoder
 import kotlin.concurrent.thread
 
 class ReaderTest {
-    private val vehicle = Vehicle("1", "Renault", LinkType.DEMO)
+    private val vehicle = Vehicle("1", "Fiat", LinkType.DEMO)
 
     @Test fun litEtEnvoie() {
         var now = 1_000_000L
@@ -32,7 +32,7 @@ class ReaderTest {
         assertTrue(log.any { it.startsWith("> 010C") && "410C" in it })
         assertTrue(log.none { "0105" in it })
 
-        val payload = Payload("Renault")
+        val payload = Payload("Fiat")
         val names = payload.names(reader.groups)
         val values = payload.values(reader.groups, readings, Fix(49.4, 2.2, 4.0, 110.0, 61.0, 171.0, now), now)!!
         assertEquals("°C", names.toMap()["unit.k5"]); assertEquals("V", names.toMap()["unit." + Reader.VOLTAGE.key])
@@ -114,7 +114,7 @@ class ReaderTest {
             r!!.name
         }
         assertEquals("Citroën C3", registered("OBD2HA created:Citroën C3"))
-        assertEquals("Renault", registered("OBD2HA existing:Renault"))
+        assertEquals("Fiat", registered("OBD2HA existing:Fiat"))
         assertNull("intégration Torque", registered("OK!"))
         assertNull(registered("OBD2HA invalid")); assertNull(registered(""))
         for ((why, says) in listOf("signature" to "Clé refusée", "clock" to "heure")) {

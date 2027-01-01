@@ -1,0 +1,2 @@
+• Demo mode in Settings: a made-up car to discover the app, show it or take screenshots. Your car, position and first name stay out of it, and everything comes back at the end
+• Home Assistant has its own demo mode too, with no phone or adapter: Configure > Demo mode (integration 0.3.3)

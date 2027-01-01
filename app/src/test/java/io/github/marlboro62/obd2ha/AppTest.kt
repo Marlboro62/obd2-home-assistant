@@ -96,7 +96,7 @@ class AppTest {
         if (haDown) c.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         else {
             received += String(body)
-            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault".toByteArray())
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Fiat".toByteArray())
         }
         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
     }
@@ -147,7 +147,7 @@ class AppTest {
     }
 
     @Test fun codesDefautLus() {
-        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
+        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
         val service = service().create().startCommand(0, 1)
         waitFor("lecture") { Live.status.value.car.light == Light.OK }
         assertEquals("ELM327 v1.5", app.store.config.value.vehicles.single().adapterVersion)
@@ -173,7 +173,7 @@ class AppTest {
 
     /** Une mesure s'ouvre, s'épingle et reste épinglée. */
     @Test fun mesuresEpinglees() {
-        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault", address = "00:11:22:33:44:56"))) }
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Fiat", address = "00:11:22:33:44:56"))) }
         val pids = StandardPids.ALL.filter { it.key in setOf("kc", "kd", "k5", "k4", "kf", "kb") }
         val now = System.currentTimeMillis(); Live.readings.clear()
         for (s in 0..40) pids.forEach { Live.readings.put(io.github.marlboro62.obd2ha.core.Reading(it, 50.0 + s, now - (40 - s) * 1000)) }
@@ -181,7 +181,7 @@ class AppTest {
         ui.mainClock.autoAdvance = false
         fun turn() { repeat(6) { ui.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle() } }
         val ok = io.github.marlboro62.obd2ha.service.Line(Light.OK, "Connecté")
-        Live.set { it.copy(running = true, vehicle = "Renault", adapter = ok, car = ok, ha = ok, groups = listOf(io.github.marlboro62.obd2ha.core.PidGroup(pids))) }; turn()
+        Live.set { it.copy(running = true, vehicle = "Fiat", adapter = ok, car = ok, ha = ok, groups = listOf(io.github.marlboro62.obd2ha.core.PidGroup(pids))) }; turn()
         shot("23_direct")
         val air = pids.first { it.key == "kb" }
         ui.mainClock.autoAdvance = true; ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(air.name)); ui.onNodeWithText(air.name).performClick(); ui.mainClock.autoAdvance = false; turn(); shot("24_detail")
@@ -194,7 +194,7 @@ class AppTest {
 
     @Test fun trajetComplet() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
-        val v = Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi")
+        val v = Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi")
         // Sous Windows seulement, un renommage ne remplace pas un fichier existant
         java.io.File(app.filesDir, "config.json").delete()
         app.store.update { it.copy(url = url, intervalS = 1, vehicles = listOf(v)) }
@@ -213,7 +213,7 @@ class AppTest {
         waitFor("trois envois") { received.count { "kc=" in it } >= 3 && Live.status.value.ha.light == Light.OK }
         assertEquals(Light.OK, Live.status.value.ha.light)
         assertTrue("les noms partent d'abord", "name.k5=" in received.first { "k5=" in it })
-        assertTrue(received.any { "k5=89.0" in it && "kd=" in it && "kcalc_trajet_km=" in it && "kc=" in it && "profileName=Renault" in it })
+        assertTrue(received.any { "k5=89.0" in it && "kd=" in it && "kcalc_trajet_km=" in it && "kc=" in it && "profileName=Fiat" in it })
         ui.mainClock.autoAdvance = false; ui.mainClock.advanceTimeBy(600)
         shot("2_direct")
         ui.mainClock.autoAdvance = true
@@ -233,7 +233,7 @@ class AppTest {
 
     @Test fun scanDuQrCode() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
-        app.store.update { it.copy(url = "", vehicles = listOf(Vehicle("r", "Renault"))) }
+        app.store.update { it.copy(url = "", vehicles = listOf(Vehicle("r", "Fiat"))) }
         ui.onNodeWithText("Réglages").performClick()
         ui.onNodeWithText("Enregistrement et envoi").performClick()
         fun scan(text: String?) {
@@ -249,7 +249,7 @@ class AppTest {
         scan(url)
         waitFor("connexion testée") { ui.onAllNodesWithText("Home Assistant répond et accepte cette application.").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(url, app.store.config.value.url)
-        waitFor("voiture créée") { received.any { "profileName=Renault" in it } }
+        waitFor("voiture créée") { received.any { "profileName=Fiat" in it } }
         shot("9_scan")
         scan("https://exemple.fr/menu"); scan(null)
         assertEquals("adresse gardée", url, app.store.config.value.url)
@@ -273,14 +273,14 @@ class AppTest {
 
     @Test fun positionSansAdaptateur() {
         val url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY"
-        app.store.update { it.copy(url = url, gps = true, vehicles = listOf(Vehicle("r", "Renault"))) }
+        app.store.update { it.copy(url = url, gps = true, vehicles = listOf(Vehicle("r", "Fiat"))) }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         ui.onNodeWithText("Démarrer").assertIsDisplayed()
         val service = service().create().startCommand(0, 1)
         fun at(lat: Double, provider: String, accuracy: Float) = ui.runOnUiThread {
             service.get().onLocationChanged(android.location.Location(provider).apply { latitude = lat; longitude = 2.2; this.accuracy = accuracy; speed = 10f })
         }
-        waitFor("création demandée") { received.any { "kff" !in it && "name." !in it && "profileName=Renault" in it } }
+        waitFor("création demandée") { received.any { "kff" !in it && "name." !in it && "profileName=Fiat" in it } }
         at(49.0, "network", 1500f) // trop imprécise
         at(49.4, "gps", 5f)
         waitFor("position") { received.any { "kff1006=49.4" in it } }
@@ -308,7 +308,7 @@ class AppTest {
 
     @Test fun zoneDeDanger() {
         app.zones = ZoneSource(app.cacheDir, { "x\n1;ETF;;80;+49.4;+2.2\n".byteInputStream() }, "http://127.0.0.1:1/", "http://127.0.0.1:1/")
-        app.store.update { it.copy(url = "", gps = true, autoStart = false, vehicles = listOf(Vehicle("r", "Renault"))) }
+        app.store.update { it.copy(url = "", gps = true, autoStart = false, vehicles = listOf(Vehicle("r", "Fiat"))) }
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         val service = service().create().startCommand(0, 1)
         val notifications = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
@@ -360,7 +360,7 @@ class AppTest {
 
     /** Un nouveau code est annoncé une seule fois, et sa liste part vers Home Assistant. */
     @Test fun surveillanceDesCodes() {
-        val v = Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", seen = setOf("P0133"))
+        val v = Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", seen = setOf("P0133"))
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", gps = false, intervalS = 1, selected = "r", vehicles = listOf(v)) }
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val notes = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
@@ -410,10 +410,10 @@ class AppTest {
         app.store.update { it.copy(vehicles = emptyList(), url = "") }
         shot("0_vide")
         ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Ajouter une voiture").performClick()
-        ui.onNodeWithText("Nom du véhicule").performTextInput("Renault")
+        ui.onNodeWithText("Nom du véhicule").performTextInput("Fiat")
         assertEquals("rien n'est enregistré tout seul", 0, app.store.config.value.vehicles.size)
         enregistrer()
-        assertEquals("Renault", app.store.config.value.vehicles.single().name)
+        assertEquals("Fiat", app.store.config.value.vehicles.single().name)
         shot("3_voiture")
         ui.onNodeWithText("Réglages").performClick()
         shot("11_menu")
@@ -437,8 +437,8 @@ class AppTest {
      * un simple champ vide : l'horloge est donc avancée à la main.
      */
     private fun dialogue(bouton: String, vararg attendus: String, page: String = "") {
-        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault"))) }
-        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Fiat"))) }
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Fiat").performClick()
         if (page.isNotEmpty()) { ui.onNodeWithText(page).performScrollTo().performClick(); ui.waitForIdle() }
         ui.onNodeWithText(bouton).performScrollTo()
         ui.mainClock.autoAdvance = false
@@ -458,9 +458,9 @@ class AppTest {
 
     /** Mauvais appareil choisi : il se retire, et la voiture garde ses réglages. */
     @Test fun adaptateurRetire() {
-        val v = Vehicle("r", "Renault", LinkType.BLE, "02:00:00:00:00:01", adapterName = "Imprimante", lastProtocol = "6", disabledStandard = setOf("k5"))
+        val v = Vehicle("r", "Fiat", LinkType.BLE, "02:00:00:00:00:01", adapterName = "Imprimante", lastProtocol = "6", disabledStandard = setOf("k5"))
         app.store.update { it.copy(vehicles = listOf(v)) }
-        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Fiat").performClick()
         ui.onNodeWithText("Retirer l'adaptateur").performScrollTo(); shot("60_retirer_adaptateur"); ui.onNodeWithText("Retirer l'adaptateur").performClick()
         ui.onNodeWithText("Rechercher l'adaptateur").performScrollTo().assertIsDisplayed()
         assertEquals("Imprimante", app.store.config.value.vehicles.single().adapterName) // rien avant Enregistrer
@@ -471,13 +471,13 @@ class AppTest {
     }
 
     @Test fun adaptateurManquantSignale() {
-        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault"))) }
-        ui.onNodeWithText("Régler Renault").performClick()
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Fiat"))) }
+        ui.onNodeWithText("Régler Fiat").performClick()
         ui.onNodeWithText("Rechercher l'adaptateur").assertIsDisplayed()
     }
 
     @Test fun ajoutAlarme() {
-        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Renault")), alarms = emptyList()) }
+        app.store.update { it.copy(vehicles = listOf(Vehicle("r", "Fiat")), alarms = emptyList()) }
         ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Alarmes").performScrollTo().performClick()
         ui.waitForIdle()
         ui.mainClock.autoAdvance = false
@@ -492,15 +492,15 @@ class AppTest {
 
     /** La voiture annonce ses mesures : elles sont gardées, à part de celles qui sont ajoutées. */
     @Test fun pagesDePid() {
-        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
+        app.store.update { it.copy(url = "", gps = false, selected = "r", vehicles = listOf(Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
         fun car() = app.store.config.value.vehicles.single()
         fun open(card: String) { ui.onNodeWithText(card).performScrollTo().performClick(); ui.waitForIdle() }
-        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Renault").performClick()
+        ui.onNodeWithText("Voitures").performClick(); ui.onNodeWithText("Fiat").performClick()
         open("PID reconnus"); ui.onNodeWithText("Pas encore de liste").assertIsDisplayed(); shot("70_pid_vide")
         val service = service().create().startCommand(0, 1)
         waitFor("liste de la voiture") { car().heard.isNotEmpty() }
         ui.waitForIdle(); assertTrue(0x0C in car().heard)
-        ui.onNodeWithText("Reconnus par Renault").assertIsDisplayed(); ui.onNodeWithText("PID 010C").assertIsDisplayed()
+        ui.onNodeWithText("Reconnus par Fiat").assertIsDisplayed(); ui.onNodeWithText("PID 010C").assertIsDisplayed()
         ui.onNodeWithText("tr/min", substring = true).assertExists(); shot("70_pid_reconnus")
         service.destroy(); Live.set { io.github.marlboro62.obd2ha.service.Status() }; ui.waitForIdle()
         ui.onNodeWithText("Régime moteur").assertIsDisplayed(); ui.onNodeWithText("tr/min", substring = true).assertDoesNotExist()
@@ -509,7 +509,7 @@ class AppTest {
         assertEquals(car(), Json.read(Json.write(app.store.config.value)).vehicles.single())
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle(); ui.onNodeWithText("Nom du véhicule").assertExists()
         ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle(); open("PID et capteurs"); shot("70_pid_accueil")
-        open("PID reconnus"); ui.onNodeWithText("Reconnus par Renault").assertIsDisplayed()
+        open("PID reconnus"); ui.onNodeWithText("Reconnus par Fiat").assertIsDisplayed()
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle(); ui.onNodeWithText("PID reconnus").assertIsDisplayed()
         ui.onNodeWithText("Retour").performClick(); ui.waitForIdle(); ui.onNodeWithText("Unités").assertExists()
     }

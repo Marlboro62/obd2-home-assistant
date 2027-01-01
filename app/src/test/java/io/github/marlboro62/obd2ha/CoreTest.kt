@@ -181,8 +181,8 @@ class CoreTest {
 
     @Test fun positionSeule() {
         val f = Fix(49.4, 2.2, 8.0, null, 0.0, null, 0)
-        val form = Payload("Renault").position(f)
-        assertTrue(form.containsAll(listOf("profileName" to "Renault", "kff1006" to "49.4", "kff1005" to "2.2", "kff1001" to "0.0")))
+        val form = Payload("Fiat").position(f)
+        assertTrue(form.containsAll(listOf("profileName" to "Fiat", "kff1006" to "49.4", "kff1005" to "2.2", "kff1001" to "0.0")))
         val p = PositionPacer()
         assertTrue(p.due(f, 0)); p.sent(f, 0)
         assertFalse("immobile", p.due(f.copy(lat = 49.40005), 5_000))

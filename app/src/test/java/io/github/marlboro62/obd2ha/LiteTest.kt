@@ -82,7 +82,7 @@ class LiteTest {
         else {
             received += String(body)
             val status = when { "demo=delete" in String(body) -> "deleted"; "demo=" in String(body) -> "$status+demo"; else -> status }
-            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Renault".toByteArray())
+            c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${15 + status.length}\r\nConnection: close\r\n\r\nOBD2HA $status:Fiat".toByteArray())
         }
         c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit // sinon Windows peut perdre la réponse
     }
@@ -103,16 +103,16 @@ class LiteTest {
         }
         // Comme une sauvegarde de la version complète reprise ici
         val full = """{"app":"obd2ha","backup":1,"config":{"format":2,"selected":"m","cam":true,"limits":true,"logTrips":true,"look":"nuit","nightLook":"nuit","vpn":true,"vpnTunnel":"maison","theme":"sombre",
-            "vehicles":[{"id":"r","name":"Renault","link":"WIFI","address":"127.0.0.1:1","adapterName":"Wi-Fi","brand":"audi","profile":{"tankL":60},"pids":[{"key":"k2176","name":"Pneu","request":"2176","equation":"A"}]},{"id":"m","name":"Volvo"}]}}"""
+            "vehicles":[{"id":"r","name":"Fiat","link":"WIFI","address":"127.0.0.1:1","adapterName":"Wi-Fi","brand":"audi","profile":{"tankL":60},"pids":[{"key":"k2176","name":"Pneu","request":"2176","equation":"A"}]},{"id":"m","name":"Volvo"}]}}"""
         app.store.update { Backup.restore(it, Backup.read(full)!!) }
         val c = app.store.config.value
-        assertEquals(listOf("Renault"), c.vehicles.map { it.name }); assertEquals("127.0.0.1:1", c.vehicles[0].address)
+        assertEquals(listOf("Fiat"), c.vehicles.map { it.name }); assertEquals("127.0.0.1:1", c.vehicles[0].address)
         assertEquals("", c.selected); assertEquals("sombre", c.theme); assertEquals("nuit" to "nuit", c.look to c.nightLook); app.store.update { it.copy(theme = "auto", look = "couleurs", nightLook = "") }
 
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
-        ui.onNodeWithText("Ajouter une voiture").assertDoesNotExist(); ui.onNodeWithText("Ajouter une voiture de démonstration").assertDoesNotExist()
+        ui.onNodeWithText("Ajouter une voiture").assertDoesNotExist(); ui.onNodeWithText("Essayer le mode démo").assertDoesNotExist()
         shot("lite_1_voitures"); locked("Ajouter une autre voiture", false)
-        ui.onNodeWithText("Renault").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Fiat").performClick(); ui.waitForIdle()
         for (t in listOf("Options du véhicule", "Choisir le logo", "Importer un CSV", "Listes fournies")) ui.onNodeWithText(t).assertDoesNotExist()
         ui.onNodeWithText("PID reconnus").assertExists()
         shot("lite_2_fiche")
@@ -148,7 +148,7 @@ class LiteTest {
 
     @Test fun lectureEtEnvoi() {
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = false,
-            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
+            vehicles = listOf(Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi"))) }
         val service = service().create().startCommand(0, 1)
         waitFor("trois envois") { received.count { "kc=" in it } >= 3 && Live.status.value.ha.light == Light.OK }
         ui.mainClock.autoAdvance = false
@@ -196,13 +196,44 @@ class LiteTest {
         ui.onNodeWithText("Annuler").performClick(); ui.waitForIdle()
     }
 
+    /** Mode démo : la vraie voiture, sa position et son prénom restent à l'écart, et tout revient à la fin. */
+    @Test fun modeDemo() {
+        val real = Vehicle("r", "Clio", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi", haName = "Clio", pinned = listOf("kc"))
+        app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = true, driver = "Paul", selected = "r", vehicles = listOf(real)) }
+        Live.fix = Fix(48.0, 2.0, 5.0, null, null, null, System.currentTimeMillis())
+        ui.onNodeWithText("Réglages").performClick(); ui.onNodeWithText("Mode démo").performScrollTo().performClick(); ui.waitForIdle(); shot("lite_30_demo_page")
+        ui.onNodeWithText("Activer le mode démo").performClick(); ui.waitForIdle()
+        assertTrue(app.store.config.value.demo); assertNull(Live.fix); assertEquals(listOf("Voiture démo"), app.store.config.value.vehicles.map { it.name })
+        assertEquals(listOf(real), app.store.config.value.parked); assertFalse(app.canReport)
+        // Gardé après un redémarrage ; une sauvegarde faite pendant la démo contient la vraie voiture
+        assertEquals(app.store.config.value, Json.read(Json.write(app.store.config.value)))
+        Backup.read(Backup.write(app.store.config.value, true))!!.let { assertFalse(it.demo); assertEquals(listOf("Clio"), it.vehicles.map { v -> v.name }) }
+        ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle(); ui.onNodeWithText("Mode démo : tout est inventé").assertExists(); ui.onNodeWithText("Clio").assertDoesNotExist(); shot("lite_31_demo_voitures")
+
+        received.clear(); val service = service().create().startCommand(0, 1)
+        waitFor("valeurs de la démo") { received.count { "kc=" in it && "kff1006=" in it } >= 2 }
+        assertTrue(received.all { "demo=" in it && "Clio" !in it && "Paul" !in it }); assertTrue(received.filter { "kff1006=" in it }.all { "kff1006=45." in it }); assertTrue(received.any { "driver=Camille" in it })
+        ui.onNodeWithText("Direct").performClick(); ui.waitForIdle(); ui.onNodeWithText("Mode démo : tout est inventé").assertExists(); ui.onNodeWithText("Signaler un danger").assertDoesNotExist(); shot("lite_32_demo_direct")
+        service.destroy(); Thread.sleep(500); received.clear()
+        ui.onNodeWithText("Quitter la démo").performClick(); ui.waitForIdle()
+        app.store.config.value.let { assertFalse(it.demo); assertEquals(listOf(real), it.vehicles); assertEquals("Paul", it.driver) }
+        waitFor("démo retirée") { app.store.config.value.gone.isEmpty() }; assertTrue(received.any { "demo=delete" in it })
+    }
+
+    @Test fun trajetDemo() {
+        for (s in 0..2600 step 20) { val a = DemoRoute.at(s.toDouble(), 0); val b = DemoRoute.at(s + 1.0, 0); val v = a.speedKmh!! / 3.6; val d = a.metersTo(b)
+            assertTrue("$a", a.lat in 45.7..45.95 && a.lon in 6.1..6.3)
+            // Dans un virage, la ligne droite est plus courte que la route
+            assertTrue("à $s s : $d m pour $v m/s", d < v + 1 && d > v * 0.5)
+        }
+    }
+
     /** La démo crée ses capteurs dans Home Assistant ; supprimée ici, elle en est retirée, même après une coupure. */
     @Test fun demo() {
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", intervalS = 1, gps = false) }
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle()
-        ui.onNodeWithText("Ajouter une voiture de démonstration").performClick(); ui.waitForIdle()
-        app.draft.commit()
-        waitFor("démo créée") { app.store.config.value.vehicles.singleOrNull()?.haName == "Renault" }
+        app.store.save(Vehicle("x", "Démo", LinkType.DEMO)); app.register(); ui.waitForIdle()
+        waitFor("démo créée") { app.store.config.value.vehicles.singleOrNull()?.haName == "Fiat" }
         assertTrue(received.any { "demo=new" in it })
         // Sans l'avoir choisie : c'est la seule voiture
         val service = service().create().startCommand(0, 1)
@@ -253,7 +284,7 @@ class LiteTest {
         val old = Ride(now - 1_600_000, now - 1_520_000, 42.0, 50.0, "Camille", 42.0, 2.9, 5.1)
         val book = Book().add(old).start(Start(now - 9, 12.6, 10.2, 14.1)).start(Start(now - 8, 12.5, 10.1, 14.1)).start(Start(now - 7, 12.4, 10.0, 14.2))
         app.store.update { it.copy(url = "http://127.0.0.1:${homeAssistant()}/api/webhook/0123456789abcdef#$KEY", gps = false, remind = false, driver = "Paul", selected = "r",
-            vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", haName = "Renault", book = book, trip = "${now - 60_000};13.1;${now - 1_500_000};0.4"))) }
+            vehicles = listOf(Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:${adapter()}", "Wi-Fi", haName = "Fiat", book = book, trip = "${now - 60_000};13.1;${now - 1_500_000};0.4"))) }
         val service = service().create().startCommand(0, 1)
         waitFor("lecture") { Live.status.value.car.light == Light.OK && Live.readings.get("kd") != null }
         Thread.sleep(1500)
@@ -263,9 +294,9 @@ class LiteTest {
         assertEquals(13.1, saved().last!!.km, 0.5); assertEquals(2, saved().all.values.sumOf { it.size })
         val notes = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
         val note = notes.getNotification(12)
-        assertTrue("" + note.extras.getCharSequence("android.title"), note.extras.getCharSequence("android.title").toString().startsWith("Renault : 13,"))
+        assertTrue("" + note.extras.getCharSequence("android.title"), note.extras.getCharSequence("android.title").toString().startsWith("Fiat : 13,"))
         assertTrue(note.extras.getCharSequence("android.text").toString().contains("Au volant : Paul"))
-        waitFor("carnet envoyé") { received.any { "book=" in it && "phone=" in it && "profileName=Renault" in it } }
+        waitFor("carnet envoyé") { received.any { "book=" in it && "phone=" in it && "profileName=Fiat" in it } }
 
         ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle()
         ui.onNodeWithText("Carnet de la voiture").performScrollTo().performClick(); ui.waitForIdle()

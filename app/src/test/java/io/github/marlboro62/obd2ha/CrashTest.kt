@@ -92,7 +92,7 @@ class CrashTest {
             val form = body.split('&').associate { java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
             // Réponse perdue : l'appli renvoie la même alerte, et Home Assistant la reconnaît à son identifiant (crash.py)
             if ("crash_id" !in form || form !in received) received += form
-            val text = "OBD2HA $answer:Renault"
+            val text = "OBD2HA $answer:Fiat"
             c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${text.length}\r\nConnection: close\r\n\r\n$text".toByteArray())
             c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
         } } }
@@ -104,7 +104,7 @@ class CrashTest {
         while (!ok()) { if (System.currentTimeMillis() > end) fail("$what — ${app.emergency.state.value} $received"); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
     }
 
-    private fun crash(test: Boolean = false, id: String = "0123456789ab") = Crash(id, "Renault", false, test, 1_800_000_000_000, 78.4, 9.5, 48.85, 2.35)
+    private fun crash(test: Boolean = false, id: String = "0123456789ab") = Crash(id, "Fiat", false, test, 1_800_000_000_000, 78.4, 9.5, 48.85, 2.35)
     private val stage get() = app.emergency.state.value?.stage
 
     @Test fun jeVaisBienAvantLaFin() {
@@ -173,7 +173,7 @@ class CrashTest {
 
     /** Du capteur à l'alerte, avec le vrai service et le GPS seul. */
     @Test fun parLeService() {
-        app.store.update { it.copy(gps = false, vehicles = listOf(Vehicle("r", "Renault", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi")), selected = "r") }
+        app.store.update { it.copy(gps = false, vehicles = listOf(Vehicle("r", "Fiat", LinkType.WIFI, "127.0.0.1:1", "Wi-Fi")), selected = "r") }
         val sensors = app.getSystemService(android.hardware.SensorManager::class.java)
         val sensor = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_ACCELEROMETER); shadowOf(sensor).setMaximumRange(78f); shadowOf(sensors).addSensor(sensor)
         val service = org.robolectric.Robolectric.buildService(io.github.marlboro62.obd2ha.service.ObdService::class.java, Intent()).create().startCommand(0, 1)
@@ -186,7 +186,7 @@ class CrashTest {
             val end = System.currentTimeMillis() + 16_000
             while (stage == null && System.currentTimeMillis() < end) { speed(0.0); shake(1f); Thread.sleep(250) }
             val c = app.emergency.state.value!!.crash
-            assertEquals("Renault", c.car); assertFalse(c.test); assertFalse(c.demo); assertEquals(70.0, c.speed!!, 0.1); assertEquals(9.0, c.g!!, 0.1)
+            assertEquals("Fiat", c.car); assertFalse(c.test); assertFalse(c.demo); assertEquals(70.0, c.speed!!, 0.1); assertEquals(9.0, c.g!!, 0.1)
         } finally { service.destroy(); io.github.marlboro62.obd2ha.service.Live.gps = null; io.github.marlboro62.obd2ha.service.Live.set { io.github.marlboro62.obd2ha.service.Status() } }
     }
 

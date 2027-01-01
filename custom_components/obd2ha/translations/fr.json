@@ -29,6 +29,7 @@
           "address": "Afficher le QR code",
           "alert": "Prévenir en cas d'accident",
           "fills": "Recevoir les pleins",
+          "demo": "Mode démonstration",
           "new_address": "Créer une nouvelle adresse"
         }
       },
@@ -54,10 +55,18 @@
           "alert": "Téléphones à prévenir",
           "test": "Envoyer un essai maintenant"
         }
+      },
+      "demo": {
+        "title": "Mode démonstration",
+        "description": "Une voiture inventée roule autour d'un lac et envoie de fausses mesures, pour découvrir OBD2HA ou faire des captures d'écran. Ni téléphone ni adaptateur, et tes voitures ne changent pas.\n\nEn le coupant, cette voiture et ses capteurs sont supprimés.",
+        "data": {
+          "demo": "Afficher la voiture de démonstration"
+        }
       }
     },
     "error": {
-      "not_a_fill": "Cette entité ne contient pas un plein reconnu."
+      "not_a_fill": "Cette entité ne contient pas un plein reconnu.",
+      "demo_refused": "Impossible d'ajouter la voiture de démonstration : une de tes voitures porte déjà ce nom, ou il y en a trop."
     },
     "abort": {
       "no_vehicle": "Aucune voiture : ajoute-la d'abord dans l'application.",

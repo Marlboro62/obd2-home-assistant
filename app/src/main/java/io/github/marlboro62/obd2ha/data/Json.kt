@@ -66,7 +66,24 @@ data class Config(
     val sosNumber: String = "",
     /** L'explication du premier démarrage a été lue. */
     val crashSeen: Boolean = false,
-)
+    /** Mode démo : les vraies voitures, mises de côté telles quelles ; null hors démo. */
+    val parked: List<Vehicle>? = null,
+) {
+    val demo: Boolean get() = parked != null
+
+    /** Remplace les voitures par une voiture inventée, sans toucher aux vraies. */
+    fun enterDemo(): Config = if (demo) this else copy(parked = vehicles, selected = "", vehicles = listOf(Vehicle(DEMO_ID, DEMO_NAME, LinkType.DEMO)))
+
+    /** Rend les vraies voitures ; la voiture inventée disparaît avec ses trajets. */
+    fun leaveDemo(): Config = parked?.let { copy(parked = null, selected = "", vehicles = it, alarms = alarms.filter { a -> a.vehicleId != DEMO_ID }) } ?: this
+
+    companion object {
+        const val DEMO_ID = "mode-demo"
+        const val DEMO_NAME = "Voiture démo"
+        /** Le vrai prénom ne part pas avec des valeurs inventées. */
+        const val DEMO_DRIVER = "Camille"
+    }
+}
 
 object Json {
     fun write(c: Config): String = JSONObject()
@@ -81,7 +98,7 @@ object Json {
         .put("driver", c.driver).put("phone", c.phone).put("gone", JSONArray(c.gone.toList()))
         .put("crash", c.crash).put("sosName", c.sosName).put("sosNumber", c.sosNumber).put("crashSeen", c.crashSeen)
         .put("alarms", JSONArray(c.alarms.map(::alarm)))
-        .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).toString(1)
+        .put("vehicles", JSONArray(c.vehicles.map(::vehicle))).apply { c.parked?.let { put("parked", JSONArray(it.map(::vehicle))) } }.toString(1)
 
     fun read(text: String): Config {
         val o = JSONObject(text)
@@ -101,6 +118,7 @@ object Json {
             driver = o.optString("driver"), phone = o.optString("phone"),
             gone = o.optJSONArray("gone")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
             crash = o.optBoolean("crash", true), sosName = o.optString("sosName"), sosNumber = o.optString("sosNumber"), crashSeen = o.optBoolean("crashSeen"),
+            parked = o.optJSONArray("parked")?.let { objects(it).map(::vehicle) },
         )
     }
 
@@ -138,7 +156,7 @@ object Json {
 object Backup {
     /** Sans [address], l'adresse privée de Home Assistant n'y figure pas : le QR code la redonne. */
     fun write(c: Config, address: Boolean): String = JSONObject().put("app", "obd2ha").put("backup", 1)
-        .put("config", JSONObject(Json.write(c.copy(url = if (address) c.url else "", sosName = "", sosNumber = "")))).toString(1)
+        .put("config", JSONObject(Json.write(c.leaveDemo().copy(url = if (address) c.url else "", sosName = "", sosNumber = "")))).toString(1)
 
     /** Réglages du fichier, ou null si ce n'est pas une sauvegarde d'OBD2HA. */
     fun read(text: String): Config? = try {
@@ -147,5 +165,5 @@ object Backup {
     } catch (e: org.json.JSONException) { null }
 
     /** Remplace tout, sauf le conducteur : la sauvegarde peut venir du téléphone d'un autre. L'adresse actuelle reste si la sauvegarde n'en contient pas, et la voiture est annoncée à nouveau. */
-    fun restore(now: Config, saved: Config): Config = saved.copy(url = saved.url.ifEmpty { now.url }, sosName = now.sosName, sosNumber = now.sosNumber, driver = now.driver, phone = java.util.UUID.randomUUID().toString(), gone = now.gone, vehicles = saved.vehicles.map { it.copy(haName = "", book = it.book.handOver()) })
+    fun restore(now: Config, saved: Config): Config = saved.leaveDemo().copy(url = saved.url.ifEmpty { now.url }, sosName = now.sosName, sosNumber = now.sosNumber, driver = now.driver, phone = java.util.UUID.randomUUID().toString(), gone = now.gone, vehicles = saved.leaveDemo().vehicles.map { it.copy(haName = "", book = it.book.handOver()) })
 }

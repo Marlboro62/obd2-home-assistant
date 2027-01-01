@@ -63,6 +63,7 @@ enum class Page(val title: String, val hint: String) {
     GPS("Position GPS", "Envoi de la position"),
     CHRONO("Chronos", "0 à 100, reprises, freinage, sur circuit"),
     BACKUP("Sauvegarde", "Tout garder ou changer de téléphone"),
+    DEMO("Mode démo", "Essayer ou montrer l'appli avec une voiture inventée"),
     HELP("Aide et à propos", "Signaler un bug, idée, journal, version");
 
     companion object {
@@ -129,6 +130,7 @@ fun SettingsScreen(store: ConfigStore, config: Config, running: Boolean, page: P
                 }
                 Page.CHRONO -> Chrono(running)
                 Page.BACKUP -> BackupPage(running)
+                Page.DEMO -> DemoPage(config, running)
                 Page.VOICE -> {
                     SwitchLine("Dire les alarmes", "Par la voix du téléphone, ou de l'autoradio s'il est relié.", config.voice) { on -> store.update { it.copy(voice = on) } }
                     SwitchLine("Dire quand la voiture est connectée", "", config.voiceLink) { on -> store.update { it.copy(voiceLink = on) } }

@@ -43,7 +43,7 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 
 ## Ce qu'elle fait
 
-- Une voiture et son adaptateur ELM327 (Bluetooth, Bluetooth basse consommation ou Wi-Fi), ou une voiture de démonstration.
+- Une voiture et son adaptateur ELM327 (Bluetooth, Bluetooth basse consommation ou Wi-Fi), ou le [mode démo](#mode-démo).
 - Mesures OBD2 standard détectées automatiquement.
 - À l'essai : huile, eau et kilométrage des Peugeot et Citroën 1.6 HDi à calculateur Bosch EDC17, à cocher dans la voiture.
 - Envoi toutes les 1, 2, 5 ou 10 secondes, écran éteint compris, par le Wi-Fi ou les données mobiles.
@@ -70,46 +70,40 @@ Elle lit la voiture et n'y modifie rien.
 
 ## Captures d'écran
 
-Toutes les valeurs sont inventées : voiture de démonstration dans Home Assistant, données d'exemple dans l'application (écrans produits par ses tests automatiques).
-
-### Dans Home Assistant
-
-<table>
-<tr>
-<td align="center" valign="top"><img src="docs/images/ha_integration.webp" width="420" alt="L'intégration et ses voitures"><br>L'intégration et ses voitures</td>
-<td align="center" valign="top"><img src="docs/images/ha_voiture.webp" width="420" alt="Une voiture et ses capteurs"><br>Une voiture et ses capteurs</td>
-</tr>
-</table>
-
-<details>
-<summary><b>Diagnostic, historique, codes défaut et réglages</b></summary>
-
-<table>
-<tr>
-<td align="center" valign="top"><img src="docs/images/ha_diagnostic.webp" width="400" alt="Diagnostic, avec la version complète"><br>Diagnostic, avec la version complète</td>
-<td align="center" valign="top"><img src="docs/images/ha_historique.webp" width="400" alt="Historique des mesures"><br>Historique des mesures</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="docs/images/ha_regime.webp" width="400" alt="Une mesure en détail"><br>Une mesure en détail</td>
-<td align="center" valign="top"><img src="docs/images/ha_codes.webp" width="400" alt="Nombre de codes défaut"><br>Nombre de codes défaut</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="docs/images/ha_capteur_accident.webp" width="400" alt="Capteur « Accident »"><br>Capteur « Accident »</td>
-<td align="center" valign="top"><img src="docs/images/ha_configurer.webp" width="400" alt="Configurer"><br>Configurer</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="docs/images/ha_accident.webp" width="400" alt="Qui prévenir en cas d'accident"><br>Qui prévenir en cas d'accident</td>
-</tr>
-</table>
-
-</details>
+Tout est inventé : la voiture, les prénoms, les valeurs et le trajet. Les écrans de Home Assistant viennent du [mode démo](#mode-démo), sur une installation vide ; ceux de l'application sont produits par ses tests automatiques.
 
 ### Dans l'application
 
+**Combiné numérique**
+
 <table>
 <tr>
-<td align="center" valign="top"><img src="docs/images/app_voitures_lite.webp" width="200" alt="Une seule voiture"><br>Une seule voiture</td>
-<td align="center" valign="top"><img src="docs/images/app_reserve_lite.webp" width="200" alt="Réservé à la version complète"><br>Réservé à la version complète</td>
+<td align="center" valign="top"><img src="docs/images/app_combine_largeur.webp" width="620" alt="Téléphone à l'horizontale"><br>Téléphone à l'horizontale</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_combine_voyants.webp" width="620" alt="Un souci : les voyants s'allument"><br>Un souci : les voyants s'allument</td>
+</tr>
+</table>
+
+**Autres tableaux de bord**
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_combine_hauteur.webp" width="200" alt="Combiné numérique, à la verticale"><br>Combiné numérique, à la verticale</td>
+<td align="center" valign="top"><img src="docs/images/app_cadrans.webp" width="200" alt="Cadrans à aiguilles"><br>Cadrans à aiguilles</td>
+<td align="center" valign="top"><img src="docs/images/app_mon_theme.webp" width="200" alt="Mon thème : arc"><br>Mon thème : arc</td>
+<td align="center" valign="top"><img src="docs/images/app_mon_theme_barres.webp" width="200" alt="Mon thème : barres"><br>Mon thème : barres</td>
+</tr>
+</table>
+
+**PID reconnus et mode démo**
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_pid.webp" width="200" alt="PID et capteurs"><br>PID et capteurs</td>
+<td align="center" valign="top"><img src="docs/images/app_pid_reconnus.webp" width="200" alt="Ceux que la voiture reconnaît"><br>Ceux que la voiture reconnaît</td>
+<td align="center" valign="top"><img src="docs/images/app_demo.webp" width="200" alt="Le mode démo"><br>Le mode démo</td>
+<td align="center" valign="top"><img src="docs/images/app_demo_direct.webp" width="200" alt="Toujours signalé à l'écran"><br>Toujours signalé à l'écran</td>
 </tr>
 </table>
 
@@ -125,6 +119,54 @@ Toutes les valeurs sont inventées : voiture de démonstration dans Home Assista
 </table>
 
 </details>
+
+<details>
+<summary><b>Ce que la Lite ne fait pas</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/app_voitures_lite.webp" width="200" alt="Une seule voiture"><br>Une seule voiture</td>
+<td align="center" valign="top"><img src="docs/images/app_reserve_lite.webp" width="200" alt="Réservé à la version complète"><br>Réservé à la version complète</td>
+</tr>
+</table>
+
+</details>
+
+### Dans Home Assistant
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_integration.webp" width="420" alt="L'intégration et ses voitures"><br>L'intégration et ses voitures</td>
+<td align="center" valign="top"><img src="docs/images/ha_carte.webp" width="420" alt="La voiture sur la carte"><br>La voiture sur la carte</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_voiture.webp" width="420" alt="Une voiture : mesures, versions et démarrage automatique"><br>Une voiture : mesures, versions et démarrage automatique</td>
+<td align="center" valign="top"><img src="docs/images/ha_historique.webp" width="420" alt="Historique des mesures"><br>Historique des mesures</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Réglages, mode démonstration et accident</b></summary>
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_configurer.webp" width="400" alt="Configurer"><br>Configurer</td>
+<td align="center" valign="top"><img src="docs/images/ha_demo.webp" width="400" alt="Mode démonstration"><br>Mode démonstration</td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/images/ha_accident.webp" width="400" alt="Qui prévenir en cas d'accident"><br>Qui prévenir en cas d'accident</td>
+<td align="center" valign="top"><img src="docs/images/ha_capteur_accident.webp" width="400" alt="Capteur « Accident »"><br>Capteur « Accident »</td>
+</tr>
+</table>
+
+</details>
+
+## Mode démo
+
+Pour découvrir OBD2HA, le montrer ou faire des captures d'écran sans rien dévoiler. Une voiture inventée roule autour du lac d'Annecy (tracé © contributeurs OpenStreetMap).
+
+- **Dans Home Assistant**, sans téléphone ni adaptateur : Paramètres > Appareils et services > OBD2HA > Configurer > « Mode démonstration ». « Voiture de démonstration » apparaît avec ses capteurs, sa position et son carnet. En le coupant, elle est supprimée. Il faut l'intégration 0.3.3.
+- **Dans l'application** : Réglages > « Mode démo ». La vraie voiture est mise de côté et revient telle quelle à la fin. Ni la vraie position ni le prénom ne sont envoyés, et aucun danger ne peut être signalé. Si Home Assistant est relié, « Voiture démo » y apparaît, puis en est retirée. Il faut l'application 0.3.2.
 
 ## Codes défaut
 
@@ -182,7 +224,7 @@ Un essai complet se lance depuis cette page ou depuis la voiture de démonstrati
 
 **Démarrage automatique.** Dans la fiche de la voiture, **Choisir le Bluetooth de la voiture** désigne l'autoradio ou le kit mains libres. La lecture démarre alors quand le téléphone s'y connecte, même verrouillé, et s'arrête une demi-heure après la coupure si la voiture ne répond plus. La position est envoyée une fois l'application ouverte. Sur Xiaomi, Redmi et POCO, activez aussi « Démarrage automatique » et choisissez « Aucune restriction » pour la batterie dans les réglages Android de l'application.
 
-Dans Home Assistant, chaque téléphone relié à la voiture a son interrupteur **Démarrage automatique**, sa liste **Bluetooth de la voiture** l'état des connexions à l'autoradio et à l'adaptateur, et la version que celui-ci annonce (`ELM327 v1.5` par exemple, une copie pouvant en annoncer une qu'elle ne respecte pas). La fiche de la voiture indique aussi les versions de l'application et de l'intégration. Un changement y est appliqué au prochain contact avec l'application : pendant la lecture, à son ouverture, ou à la connexion de l'autoradio déjà choisi. Android ne permet pas d'allumer le Bluetooth ni de forcer une connexion à distance.
+Dans Home Assistant, chaque téléphone relié à la voiture a son interrupteur **Démarrage automatique**, sa liste **Bluetooth de la voiture**, l'état des connexions à l'autoradio et à l'adaptateur, et la version que celui-ci annonce (`ELM327 v1.5` par exemple, une copie pouvant en annoncer une qu'elle ne respecte pas). La fiche de la voiture indique aussi les versions de l'application et de l'intégration. Un changement y est appliqué au prochain contact avec l'application : pendant la lecture, à son ouverture, ou à la connexion de l'autoradio déjà choisi. Android ne permet pas d'allumer le Bluetooth ni de forcer une connexion à distance.
 
 Fermez Torque avant : un adaptateur ne parle qu'à une application à la fois.
 

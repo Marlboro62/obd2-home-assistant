@@ -29,6 +29,7 @@
           "address": "Show the QR code",
           "alert": "Who to alert after a crash",
           "fills": "Receive fill-ups",
+          "demo": "Demo mode",
           "new_address": "Create a new address"
         }
       },
@@ -54,10 +55,18 @@
           "alert": "Phones to alert",
           "test": "Send a test now"
         }
+      },
+      "demo": {
+        "title": "Demo mode",
+        "description": "A made-up car drives around a lake and sends fake readings, to discover OBD2HA or take screenshots. No phone or adapter needed, and your cars are not changed.\n\nTurning it off removes this car and its sensors.",
+        "data": {
+          "demo": "Show the demo car"
+        }
       }
     },
     "error": {
-      "not_a_fill": "This entity does not hold a recognised fill-up."
+      "not_a_fill": "This entity does not hold a recognised fill-up.",
+      "demo_refused": "The demo car cannot be added: one of your cars already has this name, or there are too many."
     },
     "abort": {
       "no_vehicle": "No car yet: add it in the app first.",

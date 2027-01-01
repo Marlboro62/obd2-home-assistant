@@ -553,7 +553,7 @@ class ObdService : Service(), LocationListener {
     }
 
     /** Ce téléphone, et qui conduit avec. */
-    private fun who() = listOf("phone" to config.phone, "driver" to config.driver.trim())
+    private fun who() = listOf("phone" to config.phone, "driver" to if (config.demo) io.github.marlboro62.obd2ha.data.Config.DEMO_DRIVER else config.driver.trim())
 
     /** Détail des codes, joint au capteur « Codes défaut » par l'intégration. */
     private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) + r.all.distinctBy { it.code }.map { "fault.${it.code}" to it.meaning } }.orEmpty()
@@ -568,6 +568,7 @@ class ObdService : Service(), LocationListener {
 
     private fun startGps() {
         if (!config.gps) { Live.set { it.copy(gps = Line(Light.OFF, "Désactivé")) }; return }
+        if (config.demo) { scope.launch { wander() }; return }
         if (!locationAllowed()) { Live.set { it.copy(gps = Line(Light.OFF, "Non autorisé")) }; return }
         if (held) { Live.set { it.copy(gps = Line(Light.WAIT, "Ouvre l'appli pour l'envoyer")) }; return }
         try {
@@ -582,6 +583,18 @@ class ObdService : Service(), LocationListener {
             Live.set { it.copy(gps = Line(Light.OFF, "Non autorisé")) }
         } catch (e: IllegalArgumentException) {
             Live.set { it.copy(gps = Line(Light.ERROR, "GPS indisponible")) }
+        }
+    }
+
+    /** Mode démo : une position inventée, le GPS reste éteint. */
+    private suspend fun wander() {
+        val start = System.currentTimeMillis()
+        while (currentCoroutineContext().isActive && config.demo) {
+            val now = System.currentTimeMillis()
+            val f = DemoRoute.at((now - start) / 1000.0, now)
+            fix = f; Live.fix = f; Live.place = f.lat to f.lon; Live.gps = now to f.speedKmh!!
+            Live.set { it.copy(gps = Line(Light.OK, "Position inventée")) }
+            delay(1_000)
         }
     }
 
@@ -623,7 +636,7 @@ class ObdService : Service(), LocationListener {
             .createNotificationChannel(NotificationChannel(ALARMS, "Alarmes", NotificationManager.IMPORTANCE_HIGH))
         val type = if (Build.VERSION.SDK_INT >= 29) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                if (config.gps && locationAllowed() && !held) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+                if (config.gps && !config.demo && locationAllowed() && !held) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         } else 0
         ServiceCompat.startForeground(this, 1, notification(text), type)
     }
@@ -672,6 +685,8 @@ class ObdService : Service(), LocationListener {
         }
 
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, ObdService::class.java))
+        /** Sans réveiller un service déjà arrêté. */
+        fun leave(c: Context) { if (Live.status.value.running) stop(c) }
         fun stop(c: Context) { c.startService(Intent(c, ObdService::class.java).setAction(STOP)) }
     }
 }

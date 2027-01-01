@@ -57,8 +57,8 @@ def schema(hass: HomeAssistant, chosen: Iterable[str]) -> vol.Schema:
 
 @callback
 def ask(hass: HomeAssistant, entry: ConfigEntry, hub: Hub) -> None:
-    """Tant qu'il y a une voiture et personne à prévenir, la question reste dans Paramètres."""
-    if hub.vehicles and not entry.options.get(CONF_ALERT):
+    """Tant qu'il y a une vraie voiture et personne à prévenir, la question reste dans Paramètres."""
+    if any(not v.demo for v in hub.vehicles.values()) and not entry.options.get(CONF_ALERT):
         ir.async_create_issue(
             hass, DOMAIN, ISSUE, data={"entry_id": entry.entry_id}, is_fixable=True, severity=ir.IssueSeverity.WARNING, translation_key=ISSUE
         )

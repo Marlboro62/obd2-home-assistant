@@ -1,0 +1,2 @@
+• Mode démo dans Réglages : une voiture inventée pour découvrir l'appli, la montrer ou faire des captures. Ta voiture, ta position et ton prénom restent à l'écart, et tout revient à la fin
+• Home Assistant a aussi son mode démonstration, sans téléphone ni adaptateur : Configurer > Mode démonstration (intégration 0.3.3)

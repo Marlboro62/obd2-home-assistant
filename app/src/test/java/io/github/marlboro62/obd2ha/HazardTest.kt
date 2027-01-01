@@ -106,7 +106,7 @@ class HazardTest {
             c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${text.length}\r\nConnection: close\r\n\r\n$text".toByteArray())
             c.shutdownOutput(); while (c.getInputStream().read() >= 0) Unit
         } } }
-        app.store.update { it.copy(url = "http://127.0.0.1:${s.localPort}/api/webhook/0123456789abcdef#$KEY", autoStart = false, vehicles = listOf(Vehicle("r", "Renault"))) }
+        app.store.update { it.copy(url = "http://127.0.0.1:${s.localPort}/api/webhook/0123456789abcdef#$KEY", autoStart = false, vehicles = listOf(Vehicle("r", "Fiat"))) }
     }
 
     private fun waitFor(what: String, ms: Long = 10_000, tick: () -> Unit = {}, ok: () -> Boolean) {
@@ -124,22 +124,22 @@ class HazardTest {
         app.reportDanger(48.0, 2.0); waitFor("sans Home Assistant") { "Non signalé" in app.report.value?.second.orEmpty() }
         home(); answer = "dangers+r7:"; Live.fix = fix()
         app.reportDanger(); waitFor("signalé") { "signalé à" in app.report.value?.second.orEmpty() }
-        val sent = received.last { it["dangers"] == "add" }; assertEquals(listOf("48.85", "2.35", "Renault"), listOf("lat", "lon", "profileName").map { sent[it] })
+        val sent = received.last { it["dangers"] == "add" }; assertEquals(listOf("48.85", "2.35", "Fiat"), listOf("lat", "lon", "profileName").map { sent[it] })
         // Le sien n'est pas annoncé, celui d'un autre téléphone si
         answer = "dangers+r8:${sent["id"]},48.85,2.35,3000;0123456789ab,48.86,2.35,3000"
-        fun hear() = HaSender(app.store.config.value.url).also { it.send(listOf("profileName" to "Renault", "dangers" to "rev")); app.heardDangers(it) }
+        fun hear() = HaSender(app.store.config.value.url).also { it.send(listOf("profileName" to "Fiat", "dangers" to "rev")); app.heardDangers(it) }
         hear(); waitFor("liste relue") { app.othersDangers.map { it.id } == listOf("0123456789ab") }
         val n = received.count { it["dangers"] == "list" }; hear(); Thread.sleep(300); assertEquals("liste inchangée : pas relue", n, received.count { it["dangers"] == "list" })
         app.clearDanger("0123456789ab"); assertTrue(app.othersDangers.isEmpty()); waitFor("retiré") { received.any { it["dangers"] == "clear" && it["id"] == "0123456789ab" } }
         // Une intégration plus ancienne ne connaît pas les dangers
-        answer = "existing:Renault"; app.reportDanger(); waitFor("ancienne intégration") { "mets d'abord à jour" in app.report.value?.second.orEmpty() }
+        answer = "existing:Fiat"; app.reportDanger(); waitFor("ancienne intégration") { "mets d'abord à jour" in app.report.value?.second.orEmpty() }
         hear(); assertTrue(app.dangers.isEmpty())
         Live.fix = null; app.reportDanger(); assertTrue("Position inconnue" in app.report.value!!.second)
     }
 
     /** Le service annonce le danger d'un autre téléphone, avec les seuls envois de position. */
     @Test fun pendantLeTrajet() {
-        home(); answer = "existing+r3:Renault"; listed = "dangers+r3:0123456789ab,48.86,2.35,3000"
+        home(); answer = "existing+r3:Fiat"; listed = "dangers+r3:0123456789ab,48.86,2.35,3000"
         shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
         val s = Robolectric.buildService(ObdService::class.java, android.content.Intent()).also { service = it }.create().startCommand(0, 1)
         val shade = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
@@ -148,7 +148,7 @@ class HazardTest {
         waitFor("annoncé", tick = { at(48.85, 0f) }) { Live.status.value.ahead?.hazard?.kind == HazardKind.REPORTED && shade.getNotification(11) != null }
         ui.waitForIdle(); ui.onNodeWithText("À 1,1 km").assertExists(); ui.onNodeWithText("Signaler un danger").assertExists(); shot("carte_direct")
         at(48.87, 0f); waitFor("dépassé", tick = { at(48.87, 0f) }) { Live.status.value.ahead == null && shade.getNotification(11) == null }
-        val v = Vehicle("r", "Renault"); assertTrue(v.named)
+        val v = Vehicle("r", "Fiat"); assertTrue(v.named)
     }
 
     @Test fun reglages() {

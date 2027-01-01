@@ -56,7 +56,7 @@ class SkinTest {
     private val racing = Skin("a", "Course", "perso", "sombre", 2, Mine(3, 20, DialShape.NEEDLE, DialShape.CURVE), mapOf("k5" to water, "kc" to Dial(max = 6000.0, red = 5000.0)))
 
     @Test fun gardePartageImporte() {
-        val car = Vehicle("r", "Renault", dials = mapOf("k5" to water))
+        val car = Vehicle("r", "Fiat", dials = mapOf("k5" to water))
         app.store.update { it.copy(autoStart = false, look = "sport", vehicles = listOf(car), selected = "r") }
         ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle(); tap("Thème et cadrans"); tap("Mes thèmes : garder, partager, importer")
         ui.onNodeWithText("Garder ce thème").performScrollTo().assertIsNotEnabled(); shot("skin_1_vide")

@@ -88,12 +88,12 @@ fun LiveScreen(store: Store, config: Config, status: Status, car: Vehicle?, deta
     fun launch() {
         val wanted = buildList {
             if (config.vehicles.any { it.link == LinkType.CLASSIC || it.link == LinkType.BLE }) addAll(bluetoothPermissions())
-            if (config.gps) { add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION) }
+            if (config.gps && !config.demo) { add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION) }
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filterNot(context::granted)
         if (wanted.isEmpty()) ObdService.start(context) else ask.launch(wanted.toTypedArray())
     }
-    fun start() { if (config.gps && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) explainGps = true else launch() }
+    fun start() { if (config.gps && !config.demo && !context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) explainGps = true else launch() }
     if (explainGps) AlertDialog(
         onDismissRequest = { explainGps = false },
         title = { Text("Position du véhicule") },

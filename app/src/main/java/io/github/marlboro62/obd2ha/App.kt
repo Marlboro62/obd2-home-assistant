@@ -100,6 +100,14 @@ open class App : Application() {
         }
     }
 
+    /** Mode démo : une voiture inventée à la place des vraies, qui reviennent intactes. */
+    fun demo(on: Boolean) {
+        try { store.update { if (on) it.enterDemo() else it.leaveDemo() } } catch (e: IOException) { Live.log("Mode démo : réglage non enregistré, plus de place ?"); return }
+        // La dernière position réelle ne doit pas rester à l'écran pendant la démo, ni l'inventée après
+        Live.fix = null; Live.place = null; Live.gps = null
+        register()
+    }
+
     /** Ce que Home Assistant a répondu au carnet : null avant toute réponse, false s'il est trop ancien pour lui. */
     val bookShared = MutableStateFlow<Boolean?>(null)
 
@@ -120,7 +128,7 @@ open class App : Application() {
         if (HaSender.problem(c.url) != null) return
         for (v in c.vehicles.filter { it.named && it.haName.isNotEmpty() }) {
             val ha = HaSender(c.url)
-            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to c.driver.trim(), "book" to v.book.ask()) + bluetooth.news(v, force = true) + Payload.mark(v)) != HaSender.Result.Ok) continue
+            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to (if (c.demo) io.github.marlboro62.obd2ha.data.Config.DEMO_DRIVER else c.driver.trim()), "book" to v.book.ask()) + bluetooth.news(v, force = true) + Payload.mark(v)) != HaSender.Result.Ok) continue
             if (bluetooth.hear(v.id, ha)) bluetooth.exchange(v.id)
             val answer = ha.book
             bookShared.value = answer != null
@@ -150,7 +158,8 @@ open class App : Application() {
         val c = store.config.value; val named = c.vehicles.filter { it.named }; val s = Live.status.value
         return named.find { s.running && it.name == s.vehicle } ?: named.find { it.id == c.selected } ?: named.firstOrNull()
     }
-    val canReport: Boolean get() = HaSender.problem(store.config.value.url) == null && driven != null
+    // Un danger signalé arrive sur les autres téléphones : jamais depuis la démo
+    val canReport: Boolean get() = !store.config.value.demo && HaSender.problem(store.config.value.url) == null && driven != null
 
     /** À chaque réponse de Home Assistant : la liste n'est relue que si son numéro a changé. */
     fun heardDangers(ha: HaSender) {

@@ -50,7 +50,10 @@ class Store(context: Context) : ConfigStore {
 
     @Synchronized
     override fun update(change: (Config) -> Config) {
-        val next = Edition.allowed(change(state.value)).let { c -> c.copy(gone = gone(state.value, c)) }
+        val next = Edition.allowed(change(state.value)).let { c ->
+            // Autre Home Assistant pendant la démo : les vraies voitures devront aussi s'y annoncer
+            c.copy(gone = gone(state.value, c), parked = if (state.value.url == c.url) c.parked else c.parked?.map { it.copy(haName = "") })
+        }
         if (next == state.value) return
         val out = file.startWrite()
         try {

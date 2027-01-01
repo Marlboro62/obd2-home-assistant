@@ -104,7 +104,7 @@ class LookTest {
 
     @Test fun reglagesGardes() {
         val dials = mapOf("k5" to Dial(DialShape.BAR, 359, -5.5, 120.0, 100.0, true), "kd" to Dial(max = 130.0))
-        val c = io.github.marlboro62.obd2ha.data.Config(look = "perso", nightLook = "sport", mine = Mine(3, 42, DialShape.NEEDLE, DialShape.CURVE), vehicles = listOf(Vehicle("r", "Renault", dials = dials)))
+        val c = io.github.marlboro62.obd2ha.data.Config(look = "perso", nightLook = "sport", mine = Mine(3, 42, DialShape.NEEDLE, DialShape.CURVE), vehicles = listOf(Vehicle("r", "Fiat", dials = dials)))
         assertEquals(c, Json.read(Json.write(c)))
         val kept = Backup.read(Backup.write(c, false))!!; assertEquals(listOf(c.mine, dials, "perso", "sport"), listOf(kept.mine, kept.vehicles[0].dials, kept.look, kept.nightLook))
         // Sauvegarde ancienne ou abîmée : les réglages habituels

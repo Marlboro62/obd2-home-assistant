@@ -62,6 +62,7 @@ from .const import (
     VALID_LINK,
 )
 from . import crash, danger
+from .demo import CONF_DEMO, Demo
 from .book import Books
 from .counters import Counters
 from .fills import pending
@@ -122,12 +123,14 @@ class Hub:
     crashes: dict[str, str] = field(default_factory=dict)
     dangers: danger.Dangers = field(default_factory=danger.Dangers)
     version: str = ""
+    demo: Demo | None = None
 
     @callback
-    def show_versions(self, hass: HomeAssistant, slug: str) -> None:
+    def show_versions(self, hass: HomeAssistant, entry: ConfigEntry, slug: str) -> None:
         """Application et intégration, puis adaptateur, sur la fiche de la voiture."""
         registry = dr.async_get(hass)
-        if (device := registry.async_get_device(identifiers={(DOMAIN, slug)})) is None:
+        devices = dr.async_entries_for_config_entry(registry, entry.entry_id)
+        if (device := next((d for d in devices if (DOMAIN, slug) in d.identifiers), None)) is None:
             return
         app, adapter = self.radios.versions(slug)
         software = " · ".join([f"Appli {app}"] * bool(app) + [f"Intégration {self.version}"])
@@ -186,10 +189,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     for slug in hub.vehicles:
-        hub.show_versions(hass, slug)
+        hub.show_versions(hass, entry, slug)
 
     entry.async_on_unload(entry.add_update_listener(_options_changed))
     crash.ask(hass, entry, hub)
+
+    @callback
+    def demo_ended() -> None:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_DEMO: False})
+
+    hub.demo = Demo(hass, lambda data: _receive(hass, entry, data), demo_ended)
+    entry.async_on_unload(hub.demo.pause)
+    if entry.options.get(CONF_DEMO):
+        hub.demo.start()
 
     async def handle(hass: HomeAssistant, _hook: str, request: web.Request) -> web.Response:
         body = await request.text()
@@ -211,6 +223,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2haConfigEntry) -> bo
 
 async def _options_changed(hass: HomeAssistant, entry: Obd2haConfigEntry) -> None:
     crash.ask(hass, entry, entry.runtime_data)
+    if (demo := entry.runtime_data.demo) is None:
+        return
+    if entry.options.get(CONF_DEMO):
+        demo.start()
+    elif demo.running:
+        demo.remove()
 
 
 def unused_trim(key: str, value: str) -> bool:
@@ -275,6 +293,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
         # La démo est devenue une vraie voiture : l'application ne peut plus la retirer
         vehicle.demo = False
         vehicle.register(hass, entry)
+        crash.ask(hass, entry, hub)
 
     described: dict[str, tuple[str, str]] = {}
     for key, value in data.items():
@@ -345,7 +364,7 @@ def _receive(hass: HomeAssistant, entry: Obd2haConfigEntry, data: dict[str, str]
     if "bt" in data:
         answer += hub.radios.exchange(slug, phone, data["bt"], data.get("driver", ""))
     if created or "bt" in data:
-        hub.show_versions(hass, slug)
+        hub.show_versions(hass, entry, slug)
     # « fill » : dernier plein déjà reçu par l'application ; une ancienne version ne l'envoie pas
     return answer + pending(hass, entry.options, slug, data["fill"]) if "fill" in data else answer
 
