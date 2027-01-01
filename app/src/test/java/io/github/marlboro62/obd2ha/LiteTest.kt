@@ -210,9 +210,13 @@ class LiteTest {
         Backup.read(Backup.write(app.store.config.value, true))!!.let { assertFalse(it.demo); assertEquals(listOf("Clio"), it.vehicles.map { v -> v.name }) }
         ui.onNodeWithText("Voitures").performClick(); ui.waitForIdle(); ui.onNodeWithText("Mode démo : tout est inventé").assertExists(); ui.onNodeWithText("Clio").assertDoesNotExist(); shot("lite_31_demo_voitures")
 
+        // Un trajet de démo d'avant une coupure : noté dans le carnet, sans le vrai prénom
+        val begun = System.currentTimeMillis() - 7_200_000
+        app.store.update { c -> c.copy(vehicles = c.vehicles.map { it.copy(trip = "${begun + 1_500_000};12.5;$begun;0.4") }) }
         received.clear(); val service = service().create().startCommand(0, 1)
         waitFor("valeurs de la démo") { received.count { "kc=" in it && "kff1006=" in it } >= 2 }
         assertTrue(received.all { "demo=" in it && "Clio" !in it && "Paul" !in it }); assertTrue(received.filter { "kff1006=" in it }.all { "kff1006=45." in it }); assertTrue(received.any { "driver=Camille" in it })
+        waitFor("trajet de démo noté") { app.store.config.value.vehicles[0].book.last != null }; assertEquals("Camille", app.store.config.value.vehicles[0].book.last!!.driver)
         ui.onNodeWithText("Direct").performClick(); ui.waitForIdle(); ui.onNodeWithText("Mode démo : tout est inventé").assertExists(); ui.onNodeWithText("Signaler un danger").assertDoesNotExist(); shot("lite_32_demo_direct")
         service.destroy(); Thread.sleep(500); received.clear()
         ui.onNodeWithText("Quitter la démo").performClick(); ui.waitForIdle()

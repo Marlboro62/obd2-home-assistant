@@ -128,7 +128,7 @@ open class App : Application() {
         if (HaSender.problem(c.url) != null) return
         for (v in c.vehicles.filter { it.named && it.haName.isNotEmpty() }) {
             val ha = HaSender(c.url)
-            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to (if (c.demo) io.github.marlboro62.obd2ha.data.Config.DEMO_DRIVER else c.driver.trim()), "book" to v.book.ask()) + bluetooth.news(v, force = true) + Payload.mark(v)) != HaSender.Result.Ok) continue
+            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to c.who, "book" to v.book.ask()) + bluetooth.news(v, force = true) + Payload.mark(v)) != HaSender.Result.Ok) continue
             if (bluetooth.hear(v.id, ha)) bluetooth.exchange(v.id)
             val answer = ha.book
             bookShared.value = answer != null

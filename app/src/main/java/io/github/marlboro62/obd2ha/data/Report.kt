@@ -17,11 +17,11 @@ object Report {
     /** Le ticket est public : tout ce qui désigne la personne, sa voiture, sa maison ou son réseau est remplacé. */
     fun clean(text: String, c: Config): String {
         val names = buildList {
-            c.vehicles.forEachIndexed { i, v ->
+            (c.vehicles + c.parked.orEmpty()).forEachIndexed { i, v ->
                 val car = if (c.vehicles.size > 1) "voiture ${i + 1}" else "voiture"
                 add(v.name to car); add(v.haName to car); add(v.address to "adresse"); add(v.adapterName to "adaptateur"); add(v.radio to "adresse"); add(v.radioName to "autoradio")
             }
-            add(c.sosName to "contact"); add(c.sosNumber to "numéro")
+            add(c.driver to "conducteur"); add(c.sosName to "contact"); add(c.sosNumber to "numéro")
             add(c.url to "adresse"); host(c.url)?.let { add(it to "adresse") }
         }.filter { it.first.isNotBlank() }.sortedByDescending { it.first.length }
         var out = text

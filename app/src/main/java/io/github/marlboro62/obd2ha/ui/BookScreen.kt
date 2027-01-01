@@ -49,7 +49,7 @@ fun BookPage(config: Config, driver: () -> Unit) {
     }
     SwitchLine("Résumé de fin de trajet", "Une notification deux minutes après la coupure du contact, ou dès « Arrêter ».", config.rideNote) { on -> app.draft.update { it.copy(rideNote = on) } }
 
-    Tallies(b, config.driver.isBlank(), driver)
+    Tallies(b, config.who.isBlank(), driver)
     Battery(b)
     Cares(app, v, b)
 }

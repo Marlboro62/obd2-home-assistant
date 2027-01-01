@@ -71,6 +71,9 @@ data class Config(
 ) {
     val demo: Boolean get() = parked != null
 
+    /** Nom envoyé, noté dans le carnet et écrit sur les vidéos : pendant la démo, jamais le vrai prénom. */
+    val who: String get() = if (demo) DEMO_DRIVER else driver.trim()
+
     /** Remplace les voitures par une voiture inventée, sans toucher aux vraies. */
     fun enterDemo(): Config = if (demo) this else copy(parked = vehicles, selected = "", vehicles = listOf(Vehicle(DEMO_ID, DEMO_NAME, LinkType.DEMO)))
 

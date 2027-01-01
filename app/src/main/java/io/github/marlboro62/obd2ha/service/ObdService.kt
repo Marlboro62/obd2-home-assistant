@@ -413,7 +413,7 @@ class ObdService : Service(), LocationListener {
         }
     }
 
-    private fun rideOf(id: String, trip: TripComputer): Ride? = config.let { c -> trip.ride(c.driver.trim(), appeared[id].orEmpty().sorted()) }
+    private fun rideOf(id: String, trip: TripComputer): Ride? = config.let { c -> trip.ride(c.who, appeared[id].orEmpty().sorted()) }
 
     /** Note un trajet dans le carnet et en donne le résumé. */
     private fun finish(id: String, trip: TripComputer) {
@@ -553,7 +553,7 @@ class ObdService : Service(), LocationListener {
     }
 
     /** Ce téléphone, et qui conduit avec. */
-    private fun who() = listOf("phone" to config.phone, "driver" to if (config.demo) io.github.marlboro62.obd2ha.data.Config.DEMO_DRIVER else config.driver.trim())
+    private fun who() = listOf("phone" to config.phone, "driver" to config.who)
 
     /** Détail des codes, joint au capteur « Codes défaut » par l'intégration. */
     private fun codes() = report?.let { r -> listOfNotNull("codes" to r.all.map { it.code }.distinct().joinToString(","), r.lamp?.let { "lamp" to if (it) "1" else "0" }) + r.all.distinctBy { it.code }.map { "fault.${it.code}" to it.meaning } }.orEmpty()

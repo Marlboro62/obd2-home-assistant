@@ -1,0 +1,1 @@
+• Demo mode: your first name is no longer written in the made-up car's log, nor sent to your Home Assistant

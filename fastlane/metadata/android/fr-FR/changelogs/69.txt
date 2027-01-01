@@ -1,0 +1,1 @@
+• Mode démo : ton prénom n'est plus noté dans le carnet de la voiture inventée, ni envoyé à ton Home Assistant

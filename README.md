@@ -166,7 +166,7 @@ Tout est inventé : la voiture, les prénoms, les valeurs et le trajet. Les écr
 Pour découvrir OBD2HA, le montrer ou faire des captures d'écran sans rien dévoiler. Une voiture inventée roule autour du lac d'Annecy (tracé © contributeurs OpenStreetMap).
 
 - **Dans Home Assistant**, sans téléphone ni adaptateur : Paramètres > Appareils et services > OBD2HA > Configurer > « Mode démonstration ». « Voiture de démonstration » apparaît avec ses capteurs, sa position et son carnet. En le coupant, elle est supprimée. Il faut l'intégration 0.3.3.
-- **Dans l'application** : Réglages > « Mode démo ». La vraie voiture est mise de côté et revient telle quelle à la fin. Ni la vraie position ni le prénom ne sont envoyés, et aucun danger ne peut être signalé. Si Home Assistant est relié, « Voiture démo » y apparaît, puis en est retirée. Il faut l'application 0.3.2.
+- **Dans l'application** : Réglages > « Mode démo ». La vraie voiture est mise de côté et revient telle quelle à la fin. Ni la vraie position ni le prénom ne sont envoyés, et aucun danger ne peut être signalé. Si Home Assistant est relié, « Voiture démo » y apparaît, puis en est retirée. Il faut l'application 0.3.3.
 
 ## Codes défaut
 

@@ -82,7 +82,7 @@ class CarBluetooth(private val app: App) {
             if (HaSender.problem(c.url) != null) return
             val form = news(v, force = true).ifEmpty { return }
             val ha = HaSender(c.url)
-            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to c.driver.trim()) + form + Payload.mark(v)) != HaSender.Result.Ok || !hear(id, ha)) return
+            if (ha.sendPatiently(listOf("profileName" to v.name, "phone" to c.phone, "driver" to c.who) + form + Payload.mark(v)) != HaSender.Result.Ok || !hear(id, ha)) return
         }
     }
 }
