@@ -36,6 +36,7 @@ enum class Look(val id: String, val label: String, val hint: String, /** Couleur
     SPORT("sport", "Sport", "Grands chiffres et barre de régime"),
     PLAIN("sobre", "Sobre", "Sans couleur de fond, facile à lire"),
     CLUSTER("combine", "Combiné numérique", "Deux compteurs autour de la carte, et des voyants en cas de souci", true),
+    NITRO("nitro", "Nitro", "Cadrans lumineux reliés et arcs chromés, façon voiture préparée", true),
     MINE("perso", "Mon thème", "Ton fond, ta couleur et tes cadrans", true);
 
     companion object { fun of(id: String) = entries.find { it.id == id } ?: COLORS }
@@ -54,7 +55,7 @@ private fun alert() = Kind.TEMP.colors().second
 
 /** Vitesse et régime. */
 @Composable
-fun Hero(look: Look, accent: Int, mine: Mine, speed: Gauge?, rpm: Gauge?): Unit = when (look) {
+fun Hero(look: Look, accent: Int, mine: Mine, speed: Gauge?, rpm: Gauge?, live: Boolean = false): Unit = when (look) {
     Look.MINE -> when (mine.hero) {
         DialShape.NEEDLE -> NeedleHero(speed, rpm, MaterialTheme.colorScheme.primary)
         DialShape.BAR -> Hero(Look.SPORT, accent, mine, speed, rpm)
@@ -75,6 +76,7 @@ fun Hero(look: Look, accent: Int, mine: Mine, speed: Gauge?, rpm: Gauge?): Unit 
     }
     Look.NIGHT -> NightHero(speed, rpm)
     Look.CLUSTER -> ClusterPreview(speed, rpm)
+    Look.NITRO -> NitroPreview(speed, rpm, live)
     Look.DIALS -> NeedleHero(speed, rpm)
     Look.SPORT -> Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {

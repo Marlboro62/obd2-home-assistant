@@ -108,9 +108,10 @@ fun ThemePage(config: Config, save: ((Config) -> Config) -> Unit) {
     LaunchedEffect(received) { if (received != null) skins = true }
     if (skins) return SkinsPage(config, save) { skins = false }
     Hint("Le choix s'applique et reste enregistré tout de suite.")
-    OutlinedButton({ skins = true }, Modifier.fillMaxWidth()) { Text("Mes thèmes : garder, partager, importer") }
+    OutlinedButton({ skins = true }, Modifier.fillMaxWidth()) { Text("Mes thèmes : garder, partager, télécharger") }
     val look = Look.of(config.look)
     if (look == Look.CLUSTER) Hint("La couleur et la carte du combiné se règlent sous les aperçus, plus bas.")
+    else if (look == Look.NITRO) Hint("« Nitro » s'affiche en grand pendant la lecture. « Mesures » montre toutes les autres valeurs.")
     else if (look == Look.MINE) Hint("Le fond, la couleur et les formes de ton thème se règlent sous son aperçu, plus bas.")
     else if (look.own) Hint("« ${look.label} » a son propre fond sombre et ses propres couleurs. Choisis un autre tableau de bord pour régler le clair, le sombre et la couleur.")
     else {

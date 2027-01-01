@@ -1,0 +1,11 @@
+{
+ "app": "obd2ha",
+ "kind": "theme",
+ "version": 2,
+ "name": "Nitro",
+ "look": "nitro",
+ "theme": "auto",
+ "accent": 0,
+ "mine": { "back": 1, "hue": 170, "hero": "arc", "tiles": "arc", "tone": 0 },
+ "dials": {}
+}

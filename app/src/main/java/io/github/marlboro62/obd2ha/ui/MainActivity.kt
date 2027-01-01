@@ -121,7 +121,7 @@ private fun Root(app: App) {
     val look = LocalLook.current
     // Combiné numérique : tout l'écran pendant la lecture, « Mesures » ramène à l'écran habituel
     var measures by rememberSaveable { mutableStateOf(false) }
-    val cluster = look == Look.CLUSTER && status.running && tab == 0
+    val cluster = (look == Look.CLUSTER || look == Look.NITRO) && status.running && tab == 0
     val alone = cluster && !measures && androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     BackHandler(cluster && measures) { measures = false }
     Scaffold(
@@ -151,7 +151,7 @@ private fun Root(app: App) {
                     Button({ app.draft.commit() }) { Text("Enregistrer") }
                 }
             }
-            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); Look.CLUSTER -> MaterialTheme.colorScheme.background; else -> NavigationBarDefaults.containerColor }) {
+            NavigationBar(containerColor = when (look) { Look.NIGHT -> Color(0xFF0A1119); Look.DIALS -> Color(0xFF0D0E10); Look.CLUSTER, Look.NITRO -> MaterialTheme.colorScheme.background; else -> NavigationBarDefaults.containerColor }) {
                 TABS.forEach { (i, label) ->
                     NavigationBarItem(tab == i, { if (tab == i) { page = null; editing = null }; list = null; tab = i }, icon = { TabIcon(i) }, label = { Text(label, maxLines = 1) })
                 }
@@ -162,8 +162,9 @@ private fun Root(app: App) {
         Column(Modifier.fillMaxSize().padding(if (alone) evenPadding() else pad)) {
             status.ahead?.let { a -> HazardBanner(a) { app.clearDanger(a.hazard.id) } }
             if (config.demo && tab == 0 && (!cluster || measures)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { DemoCard() }
-            if (cluster && measures) OutlinedButton({ measures = false }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text("Revenir au combiné") }
+            if (cluster && measures) OutlinedButton({ measures = false }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(if (look == Look.NITRO) "Revenir aux cadrans" else "Revenir au combiné") }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
+                cluster && !measures && look == Look.NITRO -> NitroScreen(app, config, status, shownCar) { measures = true }
                 cluster && !measures -> ClusterScreen(app, config, status, shownCar, { tab = it }) { measures = true }
                 tab == 0 -> LiveScreen(app.store, config, status, shownCar, details, { tab = it }, { if (dirty) quitting = true else quit() }) { editing = it; tab = 1 }
                 tab == 5 -> MapPage(app, config, status)

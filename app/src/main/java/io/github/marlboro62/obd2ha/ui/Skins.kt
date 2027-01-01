@@ -64,6 +64,7 @@ fun SkinsPage(config: Config, save: ((Config) -> Config) -> Unit, close: () -> U
     var name by rememberSaveable { mutableStateOf("") }
     var open by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
+    var shelf by remember { mutableStateOf<List<Gallery.Entry>?>(null) }; var busy by remember { mutableStateOf(false) }; var trouble by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<Skin?>(null) }
     // Le bouton peut être loin du haut de la page
     fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
@@ -99,6 +100,21 @@ fun SkinsPage(config: Config, save: ((Config) -> Config) -> Unit, close: () -> U
             HorizontalDivider()
         }
     }
+
+    Section("Thèmes à télécharger")
+    val found = shelf
+    if (found == null) Hint("La liste vient de la page GitHub d'OBD2HA, contactée seulement quand tu appuies. Rien de tes voitures n'est envoyé.")
+    else if (found.isEmpty()) Hint("Aucun thème pour l'instant.")
+    else for (e in found) Card(Modifier.fillMaxWidth(), shape = CARD, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (e.about.isNotEmpty()) Hint(e.about)
+            if (e.by.isNotEmpty()) Hint("Par ${e.by}")
+            OutlinedButton({ busy = true; scope.launch { app.received.value = withContext(Dispatchers.IO) { app.gallery.open(e) }; busy = false } }, enabled = !busy) { Text("Voir « ${e.name} »") }
+        }
+    }
+    if (trouble.isNotEmpty()) Text(trouble, color = MaterialTheme.colorScheme.error)
+    if (found == null) OutlinedButton({ busy = true; trouble = ""; scope.launch { try { shelf = withContext(Dispatchers.IO) { app.gallery.list() } } catch (x: java.io.IOException) { trouble = Gallery.OFFLINE }; busy = false } }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) "Chargement…" else "Voir les thèmes à télécharger") }
 
     Section("Garder l'apparence actuelle")
     Hint("Le tableau de bord, les couleurs" + if (car == null) ". Choisis une voiture pour garder aussi ses cadrans." else if (config.vehicles.size > 1) " et les cadrans de « ${car.name} »." else " et les cadrans.")

@@ -45,6 +45,7 @@ Si un choc est détecté et que vous ne répondez pas en 30 secondes, l'heure, l
 - **Zones de danger** : la position est comparée à une liste gardée sur le téléphone. Chaque semaine, si la fonction est activée, l'application demande à `data.gouv.fr` s'il existe une nouvelle liste, **sans envoyer de position**. Les lieux ajoutés dans OpenStreetMap sont demandés pour toute la France à `overpass-api.de`, au plus une fois par semaine, sans position non plus.
 - **Accidents et travaux en direct** : un fichier national est lu sur `tipi.bison-fute.gouv.fr`, au plus toutes les dix minutes pendant le trajet ou quand la carte est ouverte. Aucune position n'est envoyée. Désactivable dans **Réglages > Vitesse et zones de danger**.
 - **Carte**, si vous acceptez de l'afficher : les fonds sont demandés à `tiles.openfreemap.org` (OpenFreeMap). Ce service reçoit la zone affichée, donc à peu près votre position quand la carte vous suit. Aucun nom, danger ni identifiant n'est joint. Les endroits déjà affichés restent dans la mémoire de l'application. Ouverte hors trajet, la carte montre la dernière position connue d'Android, sans allumer le GPS. Désactivable au même endroit.
+- **Thèmes à télécharger** : quand vous appuyez sur **Voir les thèmes à télécharger**, la liste et le thème choisi sont demandés à `raw.githubusercontent.com` (GitHub). Rien n'est envoyé sur vous ni sur votre voiture.
 
 Comme pour toute connexion à Internet, ces services voient l'adresse IP du téléphone. Ce sont les seuls services extérieurs interrogés par OBD2HA Lite.
 

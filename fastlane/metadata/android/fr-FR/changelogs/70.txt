@@ -1,0 +1,2 @@
+- Nouveau tableau de bord « Nitro » : cadrans lumineux reliés, arcs chromés, alertes en rouge ou en orange
+- Thèmes à télécharger depuis l'application, dans Réglages > Thème et cadrans > Mes thèmes

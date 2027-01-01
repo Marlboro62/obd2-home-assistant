@@ -58,7 +58,7 @@ class SkinTest {
     @Test fun gardePartageImporte() {
         val car = Vehicle("r", "Fiat", dials = mapOf("k5" to water))
         app.store.update { it.copy(autoStart = false, look = "sport", vehicles = listOf(car), selected = "r") }
-        ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle(); tap("Thème et cadrans"); tap("Mes thèmes : garder, partager, importer")
+        ui.onNodeWithText("Réglages").performClick(); ui.waitForIdle(); tap("Thème et cadrans"); tap("Mes thèmes : garder, partager, télécharger")
         ui.onNodeWithText("Garder ce thème").performScrollTo().assertIsNotEnabled(); shot("skin_1_vide")
         ui.onNodeWithText("Nom du thème").performTextInput("Piste"); tap("Garder ce thème")
         assertEquals(listOf("Piste" to "sport"), now.skins.map { it.name to it.look }); assertEquals(car.dials, now.skins[0].dials)
@@ -109,7 +109,7 @@ class SkinTest {
     @Test fun fichiersDouteux() {
         fun open(change: JSONObject.() -> Unit) = Skin.open(JSONObject(racing.file()).apply(change).toString())
         for (t in listOf("", "[]", "{}", "{\"app\":\"obd2ha\"}", "[".repeat(60_000), "{\"a\":".repeat(10_000), "\u0000PNG")) { val r = Skin.open(t); assertNull(r.skin); assertEquals("Ce fichier n'est pas un thème d'OBD2HA.", r.problem) }
-        assertTrue("sauvegarde" in Skin.open(Backup.write(Settings(), false)).problem); assertTrue("plus récente" in open { put("version", 2) }.problem)
+        assertTrue("sauvegarde" in Skin.open(Backup.write(Settings(), false)).problem); assertTrue("plus récente" in open { put("version", 3) }.problem)
         assertEquals("Thème reçu", open { put("name", " \u202E\n ") }.skin!!.name); assertEquals(30, open { put("name", "a".repeat(999)) }.skin!!.name.length)
         val odd = open { put("look", "?"); put("theme", 4); put("accent", -7); put("mine", "x"); put("dials", JSONObject("""{"k5":{"min":9,"max":1},"kc":{"max":1e300},"<b>":{"hue":1},"k4":{"hue":9999,"shape":"zz"},"kd":7}""")) }.skin!!
         assertEquals(listOf("couleurs", "auto", 0, Mine(), mapOf("k4" to Dial(hue = 359))), listOf(odd.look, odd.theme, odd.accent, odd.mine, odd.dials))

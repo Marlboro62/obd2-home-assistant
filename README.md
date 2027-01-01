@@ -60,9 +60,9 @@ L'intégration n'écoute que l'application OBD2HA : chaque envoi est signé avec
 - Détection d'accident et SOS.
 - Chronos de reprise et de freinage, à réserver au circuit.
 - Sauvegarde de tous les réglages dans un fichier, pour changer de téléphone.
-- Sept tableaux de bord : clair et coloré, cockpit de nuit, cadrans à aiguilles, sport, sobre, « Combiné numérique » (la carte entre deux compteurs, des voyants en cas de souci) et « Mon thème », avec son fond, sa couleur et ses compteurs ; un autre tableau de bord possible la nuit.
+- Huit tableaux de bord : clair et coloré, cockpit de nuit, cadrans à aiguilles, sport, sobre, « Combiné numérique » (la carte entre deux compteurs, des voyants en cas de souci), « Nitro » (cadrans lumineux et arcs chromés) et « Mon thème », avec son fond, sa couleur et ses compteurs ; un autre tableau de bord possible la nuit.
 - Un cadran réglable pour chaque mesure : aiguille, arc, barre, chiffres ou courbe, couleur, étendue, zone rouge et largeur.
-- Mes thèmes : plusieurs apparences gardées sous un nom, à partager dans un petit fichier ou à importer.
+- Mes thèmes : plusieurs apparences gardées sous un nom, à partager dans un petit fichier, à importer ou à télécharger depuis le [dossier des thèmes](themes/README.md).
 - Thème clair ou sombre, couleur, unités d'affichage.
 - Reprise automatique après une coupure de la voiture ou du réseau.
 

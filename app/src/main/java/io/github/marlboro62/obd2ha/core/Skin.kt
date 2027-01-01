@@ -19,20 +19,22 @@ data class Skin(
     val kept: Int get() = dials.keys.count { !COMMON.matches(it) }
 
     /** Contenu du fichier à partager. */
-    fun file(): String = JSONObject().put("app", "obd2ha").put("kind", "theme").put("version", VERSION).put("name", name).put("look", look).put("theme", theme).put("accent", accent)
+    fun file(): String = JSONObject().put("app", "obd2ha").put("kind", "theme").put("version", if (look in RECENT) VERSION else 1).put("name", name).put("look", look).put("theme", theme).put("accent", accent)
         .put("mine", mine.json()).put("dials", Dial.json(dials.filterKeys(COMMON::matches))).toString(1)
 
     /** Nom de fichier accepté partout. */
     val fileName: String get() = "OBD2HA " + name.map { if (it.isLetterOrDigit() || it in "-_") it else ' ' }.joinToString("").trim().replace(Regex(" +"), " ").ifEmpty { "theme" } + ".json"
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         /** Au-delà, ce n'est pas un thème. */
         const val MAX_BYTES = 64 * 1024
         const val MAX_NAME = 30
         const val MAX = 50
         private const val MAX_DIALS = 200
-        private val LOOKS = setOf("couleurs", "nuit", "cadrans", "sport", "sobre", "perso", "combine")
+        private val LOOKS = setOf("couleurs", "nuit", "cadrans", "sport", "sobre", "perso", "combine", "nitro")
+        /** Tableaux de bord inconnus des versions qui lisent seulement les fichiers 1 : elles demandent alors une mise à jour. */
+        private val RECENT = setOf("nitro")
         /** Mesures communes à toutes les voitures : « kc », « k5 », « kff1238 ». */
         private val COMMON = Regex("^k[0-9a-f]{1,8}$")
 

@@ -246,7 +246,7 @@ private fun Hero(board: Board, config: Config, car: Vehicle?, tick: Long) {
         val (v, u) = config.units.convert(r?.value ?: Double.NaN, p.unit)
         return Gauge(label, v, u, config.units.convert(d?.max ?: max, p.unit).first, r == null || tick - r.at > 30_000, (d?.red ?: red)?.let { config.units.convert(it, p.unit).first })
     }
-    Hero(LocalLook.current, config.accent, LocalMine.current, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", 7000.0, null) })
+    Hero(LocalLook.current, config.accent, LocalMine.current, board.speed?.let { gauge(it, "Vitesse", 240.0, null) }, board.rpm?.let { gauge(it, "Régime", 7000.0, null) }, live = true)
 }
 
 @Composable

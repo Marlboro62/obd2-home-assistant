@@ -1,0 +1,2 @@
+- New "Nitro" dashboard: linked glowing dials, chrome arcs, red or amber alerts
+- Themes can be downloaded from the app, in Settings > Theme and dials > My themes
